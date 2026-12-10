@@ -17,7 +17,9 @@
 #endif
 #ifdef _WIN32
 #define WIN32_LEAN_AND_MEAN
+#ifndef NOMINMAX // CMakeLists.txt defines it for fm_window on Windows already
 #define NOMINMAX
+#endif
 #include <windows.h>
 #endif
 
@@ -85,6 +87,8 @@ bool WindowOpened(const char* program, const std::shared_ptr<Fast::Fast3dWindow>
 }
 
 // Whether the program runs under WSL: /proc/sys/kernel/osrelease names WSL's kernel ("...-microsoft-standard-WSL2").
+// Nothing asks on Windows, so it is not built there.
+#ifndef _WIN32
 bool OnWsl() {
 #ifdef __linux__
     std::ifstream release("/proc/sys/kernel/osrelease");
@@ -95,6 +99,7 @@ bool OnWsl() {
     return false;
 #endif
 }
+#endif
 
 } // namespace
 
