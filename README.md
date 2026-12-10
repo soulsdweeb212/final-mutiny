@@ -7,7 +7,8 @@ It is not an emulator. An emulator pretends to be the Nintendo 64 and runs the c
 takes the game's own C code from the decompilation ([wwf-no-mercy](https://github.com/soulsdweeb212/wwf-no-mercy)),
 compiles it for the PC, and runs it there directly.
 
-**Status:** groundwork. Nothing is playable yet. At this stage the program only finds your ROM and checks it.
+**Status:** groundwork. Nothing is playable yet. At this stage the program only finds your ROM and checks it, and a
+test program, `hello`, opens a LibUltraShip window and draws a test picture.
 
 ## No game data included
 
@@ -28,31 +29,40 @@ the file into `.z64` order in memory, then checks the checksum.
 
 ## Building (Linux, or WSL on Windows)
 
-These steps were written on Ubuntu 24.04. Later steps add LibUltraShip and its libraries, and this list will grow.
+These steps were written on Ubuntu 24.04. The first build needs an internet connection: it downloads SDL3 and a few
+small libraries that LibUltraShip uses, at fixed versions.
 
 ### Step 1: install the tools
 
 ```
 sudo apt update
-sudo apt install git build-essential gdb cmake ninja-build
+sudo apt install git build-essential gdb cmake ninja-build pkg-config libpng-dev libglew-dev libgl-dev libegl-dev \
+    libgles-dev libzip-dev zipcmp zipmerge ziptool nlohmann-json3-dev libtinyxml2-dev libspdlog-dev libx11-dev \
+    libxext-dev libxrandr-dev libxcursor-dev libxfixes-dev libxi-dev libxss-dev libxtst-dev libxkbcommon-dev \
+    libwayland-dev libdecor-0-dev libpulse-dev libasound2-dev libudev-dev libdbus-1-dev
 ```
 
-This installs git, the C compiler (GCC), the build tools (CMake and Ninja) and the debugger (gdb).
+This installs git, the C and C++ compiler (GCC), the build tools (CMake and Ninja), the debugger (gdb), and the
+libraries LibUltraShip uses for its window, graphics, sound and game pads.
 
 ### Step 2: get the code
 
 The port is built from two repositories, side by side in one folder:
 
-- **final-mutiny** (this repository): the port.
+- **final-mutiny** (this repository): the port. It brings in LibUltraShip as a *git submodule*, a repository inside
+  this one, in `lib/libultraship`.
 - **source**: the decompilation, the game's own C code. Later steps compile the game's C straight from this folder;
   for now the build only looks there for your ROM.
 
 ```
 mkdir no-mercy-port
 cd no-mercy-port
-git clone https://github.com/soulsdweeb212/final-mutiny.git
+git clone --recursive https://github.com/soulsdweeb212/final-mutiny.git
 git clone https://github.com/soulsdweeb212/wwf-no-mercy.git source
 ```
+
+`--recursive` downloads the submodule as well. If you cloned without it, run `git submodule update --init` in the
+`final-mutiny` folder.
 
 To keep the decompilation somewhere else, add `-DFM_DECOMP_DIR=/path/to/it` to the `cmake --preset` command in step 4.
 
@@ -77,8 +87,11 @@ cmake --build --preset debug
 ctest --preset debug
 ```
 
-The first command, *configure*, sets up the build folder `build/debug` and says whether it found your ROM. The second
-compiles everything. The third runs the tests:
+The first command, *configure*, sets up the build folder `build/debug` and says whether it found your ROM. On its
+first run it downloads the libraries and applies the port's fixes to LibUltraShip (see
+[LibUltraShip and its patches](#libultraship-and-its-patches)); after that it works offline. The second command
+compiles everything; the first time, that includes LibUltraShip and SDL3, which takes a few minutes. The third runs
+the tests:
 
 | Test | What it checks | Needs the ROM |
 | :-- | :-- | :-- |
@@ -99,6 +112,33 @@ environment variable, `baserom.z64` in the current folder, then `baserom.z64` in
 It ends with exit code 0 for the supported ROM, 1 when no ROM is found or the file is not an N64 ROM, and 2 for an N64
 ROM that is not the supported one.
 
+### The test window: hello
+
+```
+./build/debug/hello
+```
+
+`hello` uses no game code and no ROM. It opens a LibUltraShip window and draws a test picture made of N64 drawing
+commands, at the game's 480x240 resolution shown at 4:3: on a dark background, a shaded triangle, three ring ropes and
+a square that moves across, and above them the shapes and eight palette squares that test LibUltraShip patches 0003 to
+0006 (the comment at the top of `hello/main.cpp` describes them all). Close the window to end it.
+
+| Command | What it does |
+| :-- | :-- |
+| `hello --check --frames 30` | Draws 30 frames. After the third, it reads the picture back and checks it: the markers in two corners, that each shape fills exactly its box, and that each palette square has the right colours. It prints a `check:` line for each, and ends with exit code 0 when all pass, 2 when one fails or the check could not be made, and 1 when it could not start (an option it does not know, no screen to open a window on, no OpenGL 3.0 or newer, or a log or `f3d.o2r` it could not open). |
+| `hello --frames 600` | Draws 600 frames and prints how long they took. |
+
+`hello` keeps its log (`logs/hello.log`), its settings (`hello.cfg.json`) and its window layout (`imgui.ini`) beside
+itself, in `build/debug`. Under WSL it draws with the GPU through Direct3D 12 when it can; set `GALLIUM_DRIVER=llvmpipe`
+to draw on the CPU instead. On Windows it draws with OpenGL, and with DirectX 11 where OpenGL cannot draw.
+
+In the `asan` build, LeakSanitizer may report, as `hello` ends, a few blocks that the graphics driver or SDL's sound
+backend keep until the program ends, and it then changes the exit code to 1. The reports name the driver's or SDL's
+files, not the port's. To run without them where OpenGL comes from Mesa (as under WSL), draw on the CPU with no sound
+device:
+`GALLIUM_DRIVER=llvmpipe SDL_AUDIO_DRIVER=dummy ./build/asan/hello --check --frames 30`. Or turn only the leak report
+off with `ASAN_OPTIONS=detect_leaks=0`; memory errors and undefined behaviour still stop the program.
+
 ### Build presets
 
 A *preset* is a named set of build settings, kept in `CMakePresets.json`. Each one builds into its own folder,
@@ -114,17 +154,55 @@ A *preset* is a named set of build settings, kept in `CMakePresets.json`. Each o
 ### Debugging in an editor
 
 **VS Code** (connected to WSL): open the `final-mutiny` folder and install the C/C++ and CMake Tools extensions it
-suggests. In the Run and Debug view, pick "Debug Final Mutiny" and press F5: VS Code builds the program and starts it
-under the debugger. The first time, CMake Tools asks for a configure preset: pick Debug. F7 only builds.
+suggests. In the Run and Debug view, pick "Debug Final Mutiny" or "Debug hello window" and press F5: VS Code builds that
+program and starts it under the debugger. The first time, CMake Tools asks for a configure preset: pick Debug. F7 only
+builds.
 
-**Visual Studio 2022**: install the "Linux and embedded development with C++" workload, open the `final-mutiny`
-folder, and pick the WSL target in the toolbar. Visual Studio uses the same presets, and debugs with gdb inside WSL.
+**Visual Studio 2022**: install the "Linux and embedded development with C++" workload, run `sudo apt install rsync zip`
+in WSL as well (Visual Studio copies files with them), open the `final-mutiny` folder, and pick the WSL target in the
+toolbar. Visual Studio uses the same presets, and debugs with gdb inside WSL.
+
+## LibUltraShip and its patches
+
+`lib/libultraship` is pinned to LibUltraShip commit `759b13401cd6903daa67a00a753066f791622e78`. Configuring applies the
+fixes in `cmake/patches/libultraship` to the submodule's files; `git status` does not list the files they change. Each
+patch begins with a description of the bug and of what it changes. Patches 0001 to 0013 come from
+[Turnbuckle Dive](https://github.com/soulsdweeb212/turnbuckle-dive), which found them while porting WCW/nWo Revenge,
+so their descriptions give Revenge's code as the example. The table says where No Mercy's code uses what each one
+fixes; "general" means the fix is not about a drawing command.
+
+| Patch | What it fixes | Where No Mercy needs it |
+| :-- | :-- | :-- |
+| 0001 | The window's fullscreen flag and its key and mouse callbacks had no starting value, so a window could start fullscreen. | general |
+| 0002 | The download of `stb_image.h` had no checksum, so an offline configure left an empty file. | general (the build) |
+| 0003 | `gSPForceMatrix` was ignored. | `func_800028B4` sends it for each of a model's matrices; `hello --check` tests it |
+| 0004 | `gSPModifyVertex` handled only texture coordinates. | screen positions in 28 files, texture coordinates in 24 and colours in 4, for example `func_800DB2A4_ovl1`; `hello --check` tests it |
+| 0005 | Palettes were always read as RGBA16, never as IA16. | the IA16 palette type in 6 files, for example `func_80139B90_ovl5`; `hello --check` tests it |
+| 0006 | Texels tagged IA or I were not looked up in the palette while palettes were on. | `func_80139B90_ovl5` loads IA texels with an IA16 palette on; `hello --check` tests it |
+| 0007 | The OpenGL renderer's record of bound textures went wrong, and a single-texture scene turned black. | general |
+| 0008 | The colour combiner could not use the vertices' alpha (shade alpha) as a colour. | the combine mode `FC15FE2B FFFFF3F9` in `func_8000D688`, `func_8000E784` and `func_80010314` |
+| 0009 | A cached texture was not decoded again when its bytes changed in place. | general; where No Mercy changes textures in place is not known yet |
+| 0010 | The crash window sent users to a support channel that does not exist. | general |
+| 0011 | The settings and logs were written to the folder the program was started from. | general |
+| 0012 | A texture with a mask smaller than its tile did not repeat as the RDP repeats it. | not known yet |
+| 0013 | The DirectX window's members had no starting values, which crashed or hung it on Windows. | general |
+
+When a pull moves the submodule to another commit, undo the patches first, then update it and configure again:
+
+```
+git -C lib/libultraship checkout -- .
+git submodule update --init
+cmake --preset debug
+```
 
 ## Licence
 
 The code in this repository is MIT licensed (see [LICENSE](LICENSE)). Parts of it are adapted from
 [Turnbuckle Dive](https://github.com/soulsdweeb212/turnbuckle-dive), a LibUltraShip port of WCW/nWo Revenge (MIT,
 Copyright (c) 2026 soulsdweeb212); each such file says so at its top.
+
+The programs are built with LibUltraShip and its Fast3D renderer (MIT), SDL3 (zlib licence), Dear ImGui (MIT) and the
+other libraries LibUltraShip uses, each licensed by its authors; their notices will ship with the releases.
 
 In later steps the program compiles the game's C from the decompilation, which is licensed under the GNU GPL version
 3. A program built with it, including any release, is distributed under the terms of the GPL version 3, with the

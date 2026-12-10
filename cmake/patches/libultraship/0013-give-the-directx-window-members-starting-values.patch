@@ -1,0 +1,192 @@
+Give the DirectX window's and renderer's members starting values
+
+The Windows release crashed as its window opened (exception 0xc0000005). GfxWindowBackendDXGI::Init calls
+ShowWindow, which sends WM_ACTIVATEAPP to the window procedure, and that calls mOnAllKeysUp when it is not
+null. mOnAllKeysUp had no initial value and is only set later, by SetKeyboardCallbacks, so the program jumped
+to whatever address the heap held. Builds by Visual Studio's own compiler happened to find zeros there; the
+clang-cl release did not.
+
+With that fixed, the DirectX window opened but never showed a picture: the program hung in its first frame.
+SwapBuffersBegin waits until one frame after mPreviousPresentTime, which had no initial value either; in the game it
+held text left in the heap (0x2020202020202020), so the wait would have lasted thousands of years. The other members
+that are read before anything sets them (the mouse and focus members, mFrameTimeStamp, mTearingSupport and mDXGI11_4
+without DXGI 1.4, the renderer's mCoordBufferSize and shader constants, ...) were the same fault waiting to happen, so
+every member of the two classes now starts as false, zero or null (mMaxFrameLatency and mAppliedMaxFrameLatency as 2,
+the value Init gives).
+
+SetFullscreenChangedCallback assigned its parameter to itself (the parameter has the member's name), so the
+DirectX window never kept the callback and never told the program that fullscreen changed; it now sets the
+member, as the SDL window does.
+
+Still present in LibUltraShip main on 2026-11-24; drop this patch once it is fixed there.
+
+--- a/include/fast/backends/gfx_direct3d_common.h
++++ b/include/fast/backends/gfx_direct3d_common.h
+@@ -162,11 +162,11 @@ class GfxRenderingAPIDX11 final : public GfxRenderingAPI {
+     ImTextureID GetTextureById(int id) override;
+     /** @} */
+ 
+-    PFN_D3D11_CREATE_DEVICE mDX11CreateDevice;
++    PFN_D3D11_CREATE_DEVICE mDX11CreateDevice = nullptr;
+     Microsoft::WRL::ComPtr<ID3D11DeviceContext> mContext;
+     Microsoft::WRL::ComPtr<ID3D11Device> mDevice;
+     GfxWindowBackendDXGI* mWindowBackend = nullptr;
+-    D3D_FEATURE_LEVEL mFeatureLevel;
++    D3D_FEATURE_LEVEL mFeatureLevel = {};
+ 
+     std::shared_ptr<Ship::ConsoleVariable> mConsoleVariable;
+     std::shared_ptr<Ship::ResourceManager> mResourceManager;
+@@ -175,12 +175,12 @@ class GfxRenderingAPIDX11 final : public GfxRenderingAPI {
+     void CreateDepthStencilObjects(uint32_t width, uint32_t height, uint32_t msaa_count, ID3D11DepthStencilView** view,
+                                    ID3D11ShaderResourceView** srv);
+ 
+-    HMODULE mDX11Module;
++    HMODULE mDX11Module = nullptr;
+ 
+-    HMODULE mCompilerModule;
+-    pD3DCompile mD3dCompile;
++    HMODULE mCompilerModule = nullptr;
++    pD3DCompile mD3dCompile = nullptr;
+ 
+-    uint32_t mMsaaNumQualityLevels[D3D11_MAX_MULTISAMPLE_SAMPLE_COUNT];
++    uint32_t mMsaaNumQualityLevels[D3D11_MAX_MULTISAMPLE_SAMPLE_COUNT] = {};
+ 
+     Microsoft::WRL::ComPtr<ID3D11RasterizerState> mRasterizerState;
+     Microsoft::WRL::ComPtr<ID3D11DepthStencilState> mDepthStencilState;
+@@ -196,30 +196,30 @@ class GfxRenderingAPIDX11 final : public GfxRenderingAPI {
+     Microsoft::WRL::ComPtr<ID3D11ComputeShader> mComputeShader;
+     Microsoft::WRL::ComPtr<ID3D11ComputeShader> mComputeShaderMsaa;
+     Microsoft::WRL::ComPtr<ID3DBlob> mComputeShaderMsaaBlob;
+-    size_t mCoordBufferSize;
++    size_t mCoordBufferSize = 0;
+ 
+ #if DEBUG_D3D
+     Microsoft::WRL::ComPtr<ID3D11Debug> debug;
+ #endif
+ 
+-    PerFrameCB mPerFrameCbData;
+-    PerDrawCB mPerDrawCbData;
+-    PerPrimDepthCB mPerPrimDepthCbData;
++    PerFrameCB mPerFrameCbData = {};
++    PerDrawCB mPerDrawCbData = {};
++    PerPrimDepthCB mPerPrimDepthCbData = {};
+ 
+     std::map<std::pair<uint64_t, uint32_t>, struct ShaderProgramD3D11> mShaderProgramPool;
+ 
+     std::vector<struct TextureData> mTextures;
+-    int mCurrentTile;
++    int mCurrentTile = 0;
+     uint32_t mCurrentTextureIds[SHADER_MAX_TEXTURES] = {};
+ 
+     std::vector<FramebufferDX11> mFrameBuffers;
+ 
+     // Current state
+ 
+-    struct ShaderProgramD3D11* mShaderProgram;
++    struct ShaderProgramD3D11* mShaderProgram = nullptr;
+ 
+-    int32_t mRenderTargetHeight;
+-    int mCurrentFramebuffer;
++    int32_t mRenderTargetHeight = 0;
++    int mCurrentFramebuffer = 0;
+     FilteringMode mCurrentFilterMode = FILTER_NONE;
+ 
+     // Previous states (to prevent setting states needlessly)
+--- a/include/fast/backends/gfx_dxgi.h
++++ b/include/fast/backends/gfx_dxgi.h
+@@ -89,18 +89,18 @@ class GfxWindowBackendDXGI final : public GfxWindowBackend {
+     void ApplyMouseCaptureClip();
+ 
+     std::tuple<HMONITOR, RECT, BOOL> mMonitor; // 0: Handle, 1: Display Monitor Rect, 2: Is_Primary
+-    uint32_t current_width, current_height;    // Width and height of client areas
++    uint32_t current_width = 0, current_height = 0; // Width and height of client areas
+     std::vector<std::tuple<HMONITOR, RECT, BOOL>> monitor_list;
+-    int32_t mPosX, mPosY; // Screen coordinates
+-    double mDetectedHz;
+-    double mDisplayPeriod; // (1000 / dxgi.mDetectedHz) in ms
+-    void (*mOnAllKeysUp)(void);
+-    POINT mRawMouseDeltaBuf;
+-    float mMouseWheel[2];
+-    bool mIsMouseCaptured;
+-    bool mIsMouseHovered;
+-    bool mInFocus;
+-    bool mHasMousePosition;
++    int32_t mPosX = 0, mPosY = 0; // Screen coordinates
++    double mDetectedHz = 0;
++    double mDisplayPeriod = 0; // (1000 / dxgi.mDetectedHz) in ms
++    void (*mOnAllKeysUp)(void) = nullptr;
++    POINT mRawMouseDeltaBuf = {};
++    float mMouseWheel[2] = {};
++    bool mIsMouseCaptured = false;
++    bool mIsMouseHovered = false;
++    bool mInFocus = false;
++    bool mHasMousePosition = false;
+ 
+     // These need to be public to be accessible in the window callback
+     std::shared_ptr<Ship::FileDrop> mFileDrop;
+@@ -112,35 +112,35 @@ class GfxWindowBackendDXGI final : public GfxWindowBackend {
+     void ApplyMaxFrameLatency(bool first);
+     void ToggleBorderlessWindowFullScreen(bool enable, bool callCallback);
+ 
+-    HWND h_wnd;
++    HWND h_wnd = nullptr;
+     // These four only apply in windowed mode.
+ 
+-    HMODULE dxgi_module;
+-    HRESULT(__stdcall* CreateDXGIFactory1)(REFIID riid, void** factory);
+-    HRESULT(__stdcall* CreateDXGIFactory2)(UINT flags, REFIID iid, void** factory);
++    HMODULE dxgi_module = nullptr;
++    HRESULT(__stdcall* CreateDXGIFactory1)(REFIID riid, void** factory) = nullptr;
++    HRESULT(__stdcall* CreateDXGIFactory2)(UINT flags, REFIID iid, void** factory) = nullptr;
+ 
+-    bool mLastMaximizedState;
++    bool mLastMaximizedState = false;
+ 
+-    bool mDXGI11_4;
++    bool mDXGI11_4 = false;
+     Microsoft::WRL::ComPtr<IDXGIFactory2> mFactory;
+     Microsoft::WRL::ComPtr<IDXGISwapChain1> swap_chain;
+-    HANDLE mWaitableObject;
++    HANDLE mWaitableObject = nullptr;
+     Microsoft::WRL::ComPtr<IUnknown> mSwapChainDevice; // D3D11 Device or D3D12 Command Queue
+     std::function<void()> mBeforeDestroySwapChainFn;
+-    uint64_t mFrameTimeStamp; // in units of 1/FRAME_INTERVAL_NS_DENOMINATOR nanoseconds
++    uint64_t mFrameTimeStamp = 0; // in units of 1/FRAME_INTERVAL_NS_DENOMINATOR nanoseconds
+     std::map<UINT, DXGI_FRAME_STATISTICS> mFrameStats;
+     std::set<std::pair<UINT, UINT>> mPendingFrameStats;
+-    bool mDroppedFrame;
+-    bool mZeroLatency;
+-    uint32_t mMaxFrameLatency;
+-    uint32_t mAppliedMaxFrameLatency;
+-    HANDLE mTimer;
+-    bool mTearingSupport;
+-    bool mMousePressed[5];
+-    LARGE_INTEGER mPreviousPresentTime;
+-
+-    RAWINPUTDEVICE mRawInputDevice[1];
+-    POINT mPrevMouseCursorPos;
++    bool mDroppedFrame = false;
++    bool mZeroLatency = false;
++    uint32_t mMaxFrameLatency = 2;
++    uint32_t mAppliedMaxFrameLatency = 2;
++    HANDLE mTimer = nullptr;
++    bool mTearingSupport = false;
++    bool mMousePressed[5] = {};
++    LARGE_INTEGER mPreviousPresentTime = {};
++
++    RAWINPUTDEVICE mRawInputDevice[1] = {};
++    POINT mPrevMouseCursorPos = {};
+ 
+     std::shared_ptr<Ship::Config> mConfig;
+ };
+--- a/src/fast/backends/gfx_dxgi.cpp
++++ b/src/fast/backends/gfx_dxgi.cpp
+@@ -626,7 +626,7 @@ void GfxWindowBackendDXGI::Init(const char* game_name, const char* gfx_api_name,
+ }
+ 
+ void GfxWindowBackendDXGI::SetFullscreenChangedCallback(void (*mOnFullscreenChanged)(bool is_now_fullscreen)) {
+-    mOnFullscreenChanged = mOnFullscreenChanged;
++    this->mOnFullscreenChanged = mOnFullscreenChanged;
+ }
+ 
+ void GfxWindowBackendDXGI::SetCursorVisibility(bool visible) {
