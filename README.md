@@ -1,5 +1,7 @@
 # Final Mutiny
 
+[![CI](https://github.com/soulsdweeb212/final-mutiny/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/soulsdweeb212/final-mutiny/actions/workflows/ci.yml)
+
 Final Mutiny is a native PC port of No Mercy (Nintendo 64) for Linux and Windows, built on
 [LibUltraShip](https://github.com/Kenix3/libultraship) from the game's decompiled C source.
 
@@ -98,6 +100,8 @@ the tests:
 | `sha1` | The checksum code gives the known answers for four standard inputs. | no |
 | `rom_order` | A made-up image is recognised in all three byte orders with the same checksum, and is refused because it is not the game. A wrong first word, a too-small file and one changed byte are caught. | no |
 | `rom_check` | Your ROM is accepted. Copies of it in `.n64` and `.v64` order, made in memory, are accepted with the same checksum. A copy with one changed byte is refused. No copy is ever written to disk. | yes; listed as skipped without it |
+| `rom_missing` | The program, started with a ROM path that does not exist, says "file not found". | no |
+| `opengl_check` | How the program finds out whether OpenGL can draw: OpenGL versions from 3.0 up are accepted and older ones refused with the reason, and SDL's dummy screen, which has no OpenGL, gives a reason too. | no |
 
 ### Step 5: run
 
@@ -150,6 +154,7 @@ A *preset* is a named set of build settings, kept in `CMakePresets.json`. Each o
 | `debug` | No optimisation and full debug information. Use this one while working on the code. |
 | `relwithdebinfo` | Optimised and still debuggable. |
 | `asan` | `debug` with AddressSanitizer and UndefinedBehaviorSanitizer, which report memory errors and undefined behaviour as the program runs. |
+| `windows-debug`, `windows-relwithdebinfo` | Only on Windows, compiled with clang-cl; [docs/CI.md](docs/CI.md) says how to build there. CI builds `windows-relwithdebinfo`. |
 
 ### Debugging in an editor
 
@@ -161,6 +166,12 @@ builds.
 **Visual Studio 2022**: install the "Linux and embedded development with C++" workload, run `sudo apt install rsync zip`
 in WSL as well (Visual Studio copies files with them), open the `final-mutiny` folder, and pick the WSL target in the
 toolbar. Visual Studio uses the same presets, and debugs with gdb inside WSL.
+
+## Continuous integration
+
+After every push, GitHub builds and tests the port on Linux (GCC) and on Windows (clang-cl), and checks hello's
+picture on both. [docs/CI.md](docs/CI.md) explains how it works, what each step does, how to run the same steps on your
+own computer (including a native Windows build), and how to add to it.
 
 ## LibUltraShip and its patches
 

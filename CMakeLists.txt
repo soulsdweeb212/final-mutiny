@@ -84,6 +84,10 @@ if(BUILD_TESTING)
     fm_strict(test_rom)
     add_test(NAME rom_check COMMAND test_rom)
     set_tests_properties(rom_check PROPERTIES SKIP_RETURN_CODE 77)
+
+    # The program itself, started with a ROM that does not exist: it must start and say so. CI runs it, with no ROM.
+    add_test(NAME rom_missing COMMAND final-mutiny ${CMAKE_BINARY_DIR}/no-rom-here.z64)
+    set_tests_properties(rom_missing PROPERTIES PASS_REGULAR_EXPRESSION "no-rom-here\\.z64: file not found")
 endif()
 
 if(FM_BUILD_HELLO)
@@ -110,4 +114,23 @@ if(FM_BUILD_HELLO)
     add_executable(hello hello/main.cpp)
     target_link_libraries(hello PRIVATE fm_window)
     fm_strict(hello)
+
+    if(BUILD_TESTING)
+        # How the program finds out whether OpenGL can draw the game (src/opengl_check.h), where it cannot: no screen
+        # needed (tests/opengl_check/main.cpp says what it checks).
+        add_executable(test_opengl_check tests/opengl_check/main.cpp)
+        target_link_libraries(test_opengl_check PRIVATE fm_window)
+        fm_strict(test_opengl_check)
+        add_test(NAME opengl_check COMMAND test_opengl_check)
+    endif()
+endif()
+
+# Every test in this file fails when its output holds a report of AddressSanitizer, LeakSanitizer or
+# UndefinedBehaviorSanitizer (the asan preset), whatever its exit code: CTest ignores the exit code of a test that
+# passes on its output, such as rom_missing, so such a test would otherwise pass with the report in it. These lines
+# come last, after every add_test.
+if(BUILD_TESTING)
+    get_directory_property(FM_TESTS TESTS)
+    set_tests_properties(${FM_TESTS} PROPERTIES
+        FAIL_REGULAR_EXPRESSION "AddressSanitizer|LeakSanitizer|UndefinedBehaviorSanitizer|runtime error:")
 endif()
