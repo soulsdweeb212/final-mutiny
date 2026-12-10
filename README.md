@@ -53,14 +53,15 @@ The port is built from two repositories, side by side in one folder:
 
 - **final-mutiny** (this repository): the port. It brings in LibUltraShip as a *git submodule*, a repository inside
   this one, in `lib/libultraship`.
-- **source**: the decompilation, the game's own C code. Later steps compile the game's C straight from this folder;
-  for now the build only looks there for your ROM.
+- **source**: the decompilation, the game's own C code, on its `port-groundwork` branch, which has the game's PC code.
+  The build compiles the game's C straight from this folder ([docs/GAME_CODE.md](docs/GAME_CODE.md)), and looks there
+  for your ROM.
 
 ```
 mkdir no-mercy-port
 cd no-mercy-port
 git clone --recursive https://github.com/soulsdweeb212/final-mutiny.git
-git clone https://github.com/soulsdweeb212/wwf-no-mercy.git source
+git clone -b port-groundwork https://github.com/soulsdweeb212/wwf-no-mercy.git source
 ```
 
 `--recursive` downloads the submodule as well. If you cloned without it, run `git submodule update --init` in the
@@ -89,7 +90,8 @@ cmake --build --preset debug
 ctest --preset debug
 ```
 
-The first command, *configure*, sets up the build folder `build/debug` and says whether it found your ROM. On its
+The first command, *configure*, sets up the build folder `build/debug`, says whether it found your ROM, and says
+whether it compiles the game's code: `Game code: compiled from ...`, or `Game code: not built` with the reason. On its
 first run it downloads the libraries and applies the port's fixes to LibUltraShip (see
 [LibUltraShip and its patches](#libultraship-and-its-patches)); after that it works offline. The second command
 compiles everything; the first time, that includes LibUltraShip and SDL3, which takes a few minutes. The third runs
@@ -102,6 +104,8 @@ the tests:
 | `rom_check` | Your ROM is accepted. Copies of it in `.n64` and `.v64` order, made in memory, are accepted with the same checksum. A copy with one changed byte is refused. No copy is ever written to disk. | yes; listed as skipped without it |
 | `rom_missing` | The program, started with a ROM path that does not exist, says "file not found". | no |
 | `opengl_check` | How the program finds out whether OpenGL can draw: OpenGL versions from 3.0 up are accepted and older ones refused with the reason, and SDL's dummy screen, which has no OpenGL, gives a reason too. | no |
+| `rom_loader` | Only with game code. The game's own loader loads all 19458 resources of your ROM, and they equal what a second, separate reader finds (one checksum over them all); also from `.n64` and `.v64` copies made in memory. The game's heap gives back every block it takes. | yes; listed as skipped without it |
+| `rom_loader_detects_change` | Only with game code. `rom_loader` with one byte of a resource changed after loading must fail on the checksum. | yes |
 
 ### Step 5: run
 
@@ -113,8 +117,11 @@ The program prints the ROM's size, byte order, internal name and checksum, and w
 for the ROM in this order: the first argument (`./build/debug/final-mutiny /path/to/yourgame.z64`), the `FM_ROM`
 environment variable, `baserom.z64` in the current folder, then `baserom.z64` in the decompilation's folder.
 
-It ends with exit code 0 for the supported ROM, 1 when no ROM is found or the file is not an N64 ROM, and 2 for an N64
-ROM that is not the supported one.
+With game code, it then loads every resource of the ROM with the game's own loader and prints how many there are;
+`--res ID` loads only resource ID (1 to 19458, or in hex such as `0x1EF`) and prints its first bytes.
+
+It ends with exit code 0 for the supported ROM, 1 when no ROM is found, the file is not an N64 ROM, or the arguments are
+wrong, and 2 for an N64 ROM that is not the supported one.
 
 ### The test window: hello
 
@@ -215,6 +222,6 @@ Copyright (c) 2026 soulsdweeb212); each such file says so at its top.
 The programs are built with LibUltraShip and its Fast3D renderer (MIT), SDL3 (zlib licence), Dear ImGui (MIT) and the
 other libraries LibUltraShip uses, each licensed by its authors; their notices will ship with the releases.
 
-In later steps the program compiles the game's C from the decompilation, which is licensed under the GNU GPL version
-3. A program built with it, including any release, is distributed under the terms of the GPL version 3, with the
-source of both repositories public.
+A build with game code compiles the game's C from the decompilation, which is licensed under the GNU GPL version 3. A
+program built with it, including any release, is distributed under the terms of the GPL version 3, with the source of
+both repositories public.

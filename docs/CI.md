@@ -87,7 +87,8 @@ The steps below have the same names as on GitHub.
    time limit of 10 minutes.
 3. *Configure (preset "debug")*: `cmake --preset debug`. This downloads SDL3, ImGui and LibUltraShip's small libraries,
    and applies the fixes in `cmake/patches/libultraship` to LibUltraShip. CI has no copy of the decompilation and no
-   ROM, so configure prints `ROM: none in ...`.
+   ROM, so configure prints `ROM: none in ...` and `Game code: not built (no decompilation in ...)`, and the tests that
+   need game code are not built ([GAME_CODE.md](GAME_CODE.md)).
 4. *Build*: `cmake --build --preset debug`.
 5. *Run the tests*: `ctest --preset debug`. The tests are `sha1` (known SHA-1 answers), `rom_order` (a made-up image
    in all three byte orders), `rom_missing` (the program starts with a ROM path that does not exist and must say
@@ -121,8 +122,9 @@ The steps below have the same names as on GitHub.
    `logs/hello.log` beside hello rather than to the step's output, so this step prints that file.
 
 **Why clang-cl.** clang-cl is Clang with Visual Studio's options, libraries and linker, and it comes with Visual Studio
-as the "C++ Clang Compiler for Windows". The game's C, which later steps compile from the decompilation, needs GNU C
-and Clang's options, which Visual Studio's own compiler (cl) does not take. CMake uses one compiler family per build,
+as the "C++ Clang Compiler for Windows". The game's C, compiled from the decompilation, needs GNU C and Clang's
+options, which Visual Studio's own compiler (cl) does not take. (Builds with game code are Linux-only for now: the
+game's settings are not yet written in the form clang-cl takes them.) CMake uses one compiler family per build,
 so clang-cl compiles everything, LibUltraShip and the port's C++ too, and CI builds what a release will build.
 
 **Why RelWithDebInfo.** In a Debug build LibUltraShip moves the program's output to a console window of its own, and

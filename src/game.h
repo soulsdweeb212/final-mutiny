@@ -1,0 +1,70 @@
+/* The meeting point of the port and the game's C (the files compiled from the decompilation, docs/GAME_CODE.md): the
+ * game functions the port calls, the functions the port provides to the game, and the port's stand-ins for game parts
+ * that are not compiled yet.
+ *
+ * The decompilation's include/port.h and include/port_decls.h declare the same for the game's side. Port code includes
+ * this file instead, because those need the game's own headers. src/game_check.c includes both, so a build with game
+ * code stops with an error if the two ever declare something differently. C only.
+ * Adapted from Turnbuckle Dive's src/game.h (MIT, Copyright (c) 2026 soulsdweeb212). */
+#ifndef FM_GAME_H
+#define FM_GAME_H
+
+#include <stdint.h>
+
+/* Lets GCC and Clang check the arguments of every port_fatal call against its format string, as they do for printf. */
+#if defined(__GNUC__)
+#define FM_PRINTF_FORMAT __attribute__((format(printf, 1, 2)))
+#else
+#define FM_PRINTF_FORMAT
+#endif
+
+/* Resource ids run from 1 to GAME_RES_COUNT (RES_COUNT in port.h). */
+#define GAME_RES_COUNT 0x4C02u
+
+/* The 16-byte resource descriptor that the game's func_80003BD0 writes and func_80003C94 returns (ResDesc in port.h).
+ * The two addresses are ROM addresses, that is offsets into the ROM image, never pointers. */
+typedef struct {
+    uint32_t start; /* ROM address of the resource's data */
+    uint32_t end;   /* ROM address where the next resource starts */
+    int32_t size;   /* size in RAM once loaded (unpacked) */
+    int32_t packed; /* end - start if the resource is LZSS-compressed in ROM, else 0 */
+} GameResDesc;
+
+/* ---- Game functions the port calls (the decompilation's src/main) ---- */
+
+/* Reads the resource table from ROM and works out every resource's size (D_80062C10, D_80062C14). The game calls it
+ * once at boot; the other loader functions need it first. */
+void func_80003AB0(void);
+/* Writes the GameResDesc of resource id to out. An id outside 1..GAME_RES_COUNT stops the program. */
+void func_80003BD0(void *out, uint16_t id);
+/* Loads resource id into dst, which must hold its size: a compressed resource is unpacked by the game's LZSS unpacker
+ * func_80003D64, any other is copied. Returns the resource's GameResDesc. */
+GameResDesc func_80003C94(uint16_t id, void *dst);
+/* Frees a block of the game's heap (func_800007D4); NULL is ignored. */
+void func_8000093C(void *block);
+
+/* ---- Functions the port provides to the game (port.h declares them for the game's side) ---- */
+
+/* Prints the message and stops the program; the game's PC code calls it where the N64 would hang or crash
+ * (src/port.c). */
+_Noreturn void port_fatal(const char *fmt, ...) FM_PRINTF_FORMAT;
+/* Copies size bytes of the ROM, starting at ROM address src, to dst (src/rom.c). */
+void port_rom_read(void *dst, uint32_t src, uint32_t size);
+/* func_80003C94 calls this once a whole resource is in RAM (src/port.c). */
+void port_res_loaded(uint32_t id, void *buf, int32_t size);
+/* The game's heap on PC (src/game_heap.c), which the game's func_800007D4 and func_8000093C call. */
+void *port_heap_alloc(uint32_t bytes);
+void port_heap_free(void *block);
+
+/* How many times the game has called port_res_loaded since the program started (src/port.c). */
+uint32_t port_res_loaded_count(void);
+
+/* ---- Game variables the port defines until the game's data is compiled (src/game_data.c) ---- */
+
+/* The resource table as the ROM has it, big-endian, and each resource's size once loaded, in the PC's byte order. */
+extern uint32_t *D_80062C10;
+extern uint32_t *D_80062C14;
+/* How many blocks of the game's heap are in use. */
+extern int32_t D_800A945C;
+
+#endif

@@ -19,6 +19,23 @@
             ]
         },
         {
+            "name": "Debug Final Mutiny: one resource",
+            "type": "cppdbg",
+            "request": "launch",
+            "program": "${input:finalMutinyPath}",
+            "args": ["--res", "${input:resourceId}"],
+            "cwd": "${workspaceFolder}",
+            "environment": [],
+            "MIMode": "gdb",
+            "setupCommands": [
+                {
+                    "description": "Enable pretty-printing for gdb",
+                    "text": "-enable-pretty-printing",
+                    "ignoreFailures": true
+                }
+            ]
+        },
+        {
             "name": "Debug hello window",
             "type": "cppdbg",
             "request": "launch",
@@ -42,6 +59,12 @@
             "type": "command",
             "command": "cmake.launchTargetPath",
             "args": { "targetName": "final-mutiny" }
+        },
+        {
+            "id": "resourceId",
+            "type": "promptString",
+            "description": "Resource id to load with the game's loader: 1 to 19458, or hex such as 0x1EF",
+            "default": "0x1EF"
         },
         {
             "id": "helloPath",

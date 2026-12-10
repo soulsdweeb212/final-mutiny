@@ -47,7 +47,13 @@ RomStatus rom_load(const char *path, Rom *rom);
  * in other byte orders with it, so that no copy of the ROM is ever written to disk. */
 RomStatus rom_load_memory(uint8_t *data, size_t size, Rom *rom);
 
+/* Frees the ROM's data. If the game was reading this ROM (rom_attach), it no longer can. */
 void rom_free(Rom *rom);
+
+/* Makes rom the ROM that the game's code reads, through port_rom_read (src/game.h), or none if rom is NULL. It must be
+ * the supported ROM (FM_ROM_SHA1), already checked by rom_load or rom_load_memory; any other stops the program. */
+void rom_attach(const Rom *rom);
+
 const char *rom_status_text(RomStatus status);
 const char *rom_order_text(RomByteOrder order);
 
