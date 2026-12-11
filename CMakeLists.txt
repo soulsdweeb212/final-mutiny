@@ -106,6 +106,10 @@ function(fm_game_code target)
         $<$<CONFIG:Debug>:-g3>)
 endfunction()
 
+# The warnings that files of our own compiled with the game's settings (the viewer's viewer_game.c) are held to, as the
+# port's other code is: -Wall -Wextra (-Wpedantic is left out: the game's headers use GCC extensions on purpose).
+set(FM_GAME_WARNINGS -Wall -Wextra)
+
 # Game code is built when the decompilation is there, with the game's PC code, and the compiler is GCC or Clang, whose
 # options and extensions the game's C needs. Otherwise the build leaves it out and final-mutiny only checks the ROM: on
 # CI, which has no copy of the decompilation, and with MSVC's options (Visual Studio's compiler, and clang-cl, which
@@ -144,10 +148,11 @@ fm_strict(fm_core)
 target_compile_definitions(fm_core PRIVATE FM_DECOMP_ROM="${FM_DECOMP_DIR}/baserom.z64")
 
 if(FM_GAME_CODE)
-    # The game files this build uses so far: the game's ROM loader and heap, compiled in place from the decompilation
-    # (docs/GAME_CODE.md says what each one does). INTERFACE: whatever links fm_game also links fm_core, which has the
-    # port functions these files call, but the game files themselves do not see our headers: port.h declares those
-    # functions for them.
+    # The game files this build uses so far, compiled in place from the decompilation (docs/GAME_CODE.md says what each
+    # one does): the game's ROM loader and heap; the functions that build a model part's vertices and display lists
+    # from its mesh, texture and palette, and an effect sprite's; and overlay 1's functions that draw a picture in
+    # tiles. INTERFACE: whatever links fm_game also links fm_core, which has the port functions and the game data these
+    # files use, but the game files themselves do not see our headers: port.h and port_decls.h declare those for them.
     add_library(fm_game STATIC
         ${FM_DECOMP_DIR}/src/main/func_8000062C.c
         ${FM_DECOMP_DIR}/src/main/func_800007D4.c
@@ -155,7 +160,24 @@ if(FM_GAME_CODE)
         ${FM_DECOMP_DIR}/src/main/func_80003AB0.c
         ${FM_DECOMP_DIR}/src/main/func_80003BD0.c
         ${FM_DECOMP_DIR}/src/main/func_80003C94.c
-        ${FM_DECOMP_DIR}/src/main/func_80003D64.c)
+        ${FM_DECOMP_DIR}/src/main/func_80003D64.c
+        ${FM_DECOMP_DIR}/src/main/func_8000BEB0.c
+        ${FM_DECOMP_DIR}/src/main/func_8000C1A8.c
+        ${FM_DECOMP_DIR}/src/main/func_8000C314.c
+        ${FM_DECOMP_DIR}/src/main/func_8000C398.c
+        ${FM_DECOMP_DIR}/src/main/func_8000C674.c
+        ${FM_DECOMP_DIR}/src/main/func_8000C8CC.c
+        ${FM_DECOMP_DIR}/src/main/func_8000CA18.c
+        ${FM_DECOMP_DIR}/src/main/func_8000E784.c
+        ${FM_DECOMP_DIR}/src/main/func_8000F278.c
+        ${FM_DECOMP_DIR}/src/main/func_8000F944.c
+        ${FM_DECOMP_DIR}/src/main/func_8001072C.c
+        ${FM_DECOMP_DIR}/src/main/func_80010800.c
+        ${FM_DECOMP_DIR}/src/main/func_80010980.c
+        ${FM_DECOMP_DIR}/src/main/func_800109E8.c
+        ${FM_DECOMP_DIR}/src/main/func_80023250.c
+        ${FM_DECOMP_DIR}/src/ovl1/func_800DACD8_ovl1.c
+        ${FM_DECOMP_DIR}/src/ovl1/func_800E1448_ovl1.c)
     fm_game_code(fm_game)
     target_link_libraries(fm_game INTERFACE fm_core)
 
@@ -232,11 +254,12 @@ if(FM_BUILD_HELLO)
     include(cmake/libultraship.cmake)
 
     # What the programs that open a LibUltraShip window share: its start-up (src/context.cpp), whether OpenGL can draw
-    # here (src/opengl_check.cpp), and the game picture's size, matrices and read-back (src/frame.cpp). PUBLIC: what
+    # here (src/opengl_check.cpp), the game picture's size, matrices and read-back (src/frame.cpp), and the Debug menu
+    # of LibUltraShip's own windows (src/debug.cpp). PUBLIC: what
     # links fm_window also gets LibUltraShip and these settings. LibUltraShip keeps its GBI choice private; code that
     # builds display lists must use the same one. Its headers include <windows.h> on Windows, whose min and max macros
     # would break std::min and std::max. f3d_o2r: the programs open f3d.o2r, LibUltraShip's shaders, when they start.
-    add_library(fm_window STATIC src/context.cpp src/frame.cpp src/opengl_check.cpp)
+    add_library(fm_window STATIC src/context.cpp src/frame.cpp src/opengl_check.cpp src/debug.cpp)
     target_link_libraries(fm_window PUBLIC libultraship)
     target_include_directories(fm_window PUBLIC src)
     target_compile_definitions(fm_window PUBLIC F3DEX_GBI_2 $<$<PLATFORM_ID:Windows>:NOMINMAX>)
@@ -254,6 +277,70 @@ if(FM_BUILD_HELLO)
         target_link_libraries(test_opengl_check PRIVATE fm_window)
         fm_strict(test_opengl_check)
         add_test(NAME opengl_check COMMAND test_opengl_check)
+    endif()
+
+    if(FM_GAME_CODE)
+        # The asset viewer (docs/VIEWER.md): it draws a model, an effect sprite and a picture from the ROM with the
+        # game's own functions in fm_game, so it needs game code as well as LibUltraShip, and CI, which has no game
+        # code, never builds it. viewer/viewer_game.c includes the game's headers, so it gets the game's settings, like
+        # src/game_check.c, plus the warnings the port's own code is held to. The viewer's other files are port code
+        # with the port's strict settings. fm_resources brings the game's loader and every file in fm_game.
+        # Adapted from Turnbuckle Dive's CMakeLists.txt (MIT, Copyright (c) 2026 soulsdweeb212).
+        add_library(fm_viewer_game OBJECT viewer/viewer_game.c)
+        fm_game_code(fm_viewer_game)
+        target_compile_options(fm_viewer_game PRIVATE ${FM_GAME_WARNINGS})
+        add_executable(viewer viewer/main.cpp viewer/viewer_rom.c $<TARGET_OBJECTS:fm_viewer_game>)
+        target_link_libraries(viewer PRIVATE fm_window fm_resources)
+        fm_strict(viewer)
+
+        if(BUILD_TESTING)
+            find_package(Python3 COMPONENTS Interpreter)
+            if(Python3_FOUND)
+                # The viewer's check (docs/VIEWER.md) in three tests. viewer_reference has tools/viewer_ref.py compute
+                # from the user's ROM, without the game's code, what the model, the effect sprite and the picture must
+                # look like, pixel by pixel, into the build folder (it holds data decoded from the game, so it is never
+                # committed). viewer_check then draws them with the game's code, reads each back and compares.
+                # viewer_check_detects_change gives the check a wrong reference, which it must fail: so a check that
+                # passes compared what it says it did. FIXTURES: CTest runs the
+                # references first, also when only a check is asked for. They need the ROM, so CTest reports them as
+                # skipped when there is none (exit code 77). The viewer opens a window; it runs in the build folder,
+                # where it writes its log and settings.
+                add_test(NAME viewer_reference
+                    COMMAND ${Python3_EXECUTABLE} ${PROJECT_SOURCE_DIR}/tools/viewer_ref.py
+                            --or-rom ${FM_DECOMP_DIR}/baserom.z64 --out ${CMAKE_BINARY_DIR}/viewer_ref.json)
+                set_tests_properties(viewer_reference PROPERTIES FIXTURES_SETUP viewer_reference SKIP_RETURN_CODE 77)
+                add_test(NAME viewer_check COMMAND viewer --check --reference ${CMAKE_BINARY_DIR}/viewer_ref.json
+                    WORKING_DIRECTORY ${CMAKE_BINARY_DIR})
+                set_tests_properties(viewer_check PROPERTIES FIXTURES_REQUIRED viewer_reference SKIP_RETURN_CODE 77)
+
+                # The wrong reference: the same subjects, but the pixels given for the picture 0x458A (320x240) are
+                # those of the picture 0x4589 (32x32; tools/viewer_ref.py --wrong-picture). The viewer draws 0x458A,
+                # so its check must find the pixels different and end with exit code 2 (tools/expect_exit.py).
+                add_test(NAME viewer_wrong_reference
+                    COMMAND ${Python3_EXECUTABLE} ${PROJECT_SOURCE_DIR}/tools/viewer_ref.py
+                            --or-rom ${FM_DECOMP_DIR}/baserom.z64 --out ${CMAKE_BINARY_DIR}/viewer_ref_wrong.json
+                            --wrong-picture 0x4589)
+                set_tests_properties(viewer_wrong_reference PROPERTIES
+                    FIXTURES_SETUP viewer_wrong_reference SKIP_RETURN_CODE 77)
+                add_test(NAME viewer_check_detects_change
+                    COMMAND ${Python3_EXECUTABLE} ${PROJECT_SOURCE_DIR}/tools/expect_exit.py 2
+                            "check: FAIL, picture 0x458A, .* is not drawn as the reference shows it"
+                            $<TARGET_FILE:viewer> --check --reference ${CMAKE_BINARY_DIR}/viewer_ref_wrong.json
+                    WORKING_DIRECTORY ${CMAKE_BINARY_DIR})
+                set_tests_properties(viewer_check_detects_change PROPERTIES
+                    FIXTURES_REQUIRED viewer_wrong_reference SKIP_RETURN_CODE 77)
+                if(FM_SANITIZE)
+                    # In the asan preset the window's GPU driver and SDL's sound thread keep a few blocks to the end
+                    # that the program cannot free (hello shows the same ones), and LeakSanitizer would report them
+                    # and fail the test. So these tests run without LeakSanitizer; AddressSanitizer's memory errors
+                    # and UndefinedBehaviorSanitizer still stop the viewer and fail it.
+                    set_tests_properties(viewer_check viewer_check_detects_change PROPERTIES
+                        ENVIRONMENT "ASAN_OPTIONS=detect_leaks=0")
+                endif()
+            else()
+                message(STATUS "viewer_check: not added (no Python 3, which computes its reference, was found)")
+            endif()
+        endif()
     endif()
 endif()
 

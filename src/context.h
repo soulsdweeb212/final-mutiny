@@ -35,9 +35,10 @@ void PreferWslGpu();
 // logs/<program>.log, and the settings file, <program>.cfg.json, both in the folder that holds the program
 // (LibUltraShip patch 0011), and into the window's title. withCrashHandler adds LUS's crash handler, which answers a
 // crash with a message box that waits for someone to close it: leave it out in checks that run with nobody watching, as
-// on CI. If a step fails, for example when there is no screen to open the window on, it prints why and returns a
+// on CI. width and height: the window's size the first time it opens, before the settings file remembers one (0: Fast3D's
+// own size). If a step fails, for example when there is no screen to open the window on, it prints why and returns a
 // LibUltraShip whose window is null.
-LibUltraShip StartLibUltraShip(const char* program, bool withCrashHandler);
+LibUltraShip StartLibUltraShip(const char* program, bool withCrashHandler, int width = 0, int height = 0);
 
 // Whether the mouse cursor stays shown all the time instead of hiding a few seconds after the mouse last moved: under a
 // debugger (stopped at a breakpoint, the program runs no frame that could show it again), and under WSL, where the

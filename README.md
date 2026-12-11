@@ -9,8 +9,9 @@ It is not an emulator. An emulator pretends to be the Nintendo 64 and runs the c
 takes the game's own C code from the decompilation ([wwf-no-mercy](https://github.com/soulsdweeb212/wwf-no-mercy)),
 compiles it for the PC, and runs it there directly.
 
-**Status:** groundwork. Nothing is playable yet. At this stage the program only finds your ROM and checks it, and a
-test program, `hello`, opens a LibUltraShip window and draws a test picture.
+**Status:** groundwork. Nothing is playable yet. At this stage the program only finds your ROM and checks it; a test
+program, `hello`, opens a LibUltraShip window and draws a test picture; and the asset viewer, `viewer`, draws a model,
+an effect sprite and a picture from your ROM with the game's own code.
 
 ## No game data included
 
@@ -106,6 +107,9 @@ the tests:
 | `opengl_check` | How the program finds out whether OpenGL can draw: OpenGL versions from 3.0 up are accepted and older ones refused with the reason, and SDL's dummy screen, which has no OpenGL, gives a reason too. | no |
 | `rom_loader` | Only with game code. The game's own loader loads all 19458 resources of your ROM, and they equal what a second, separate reader finds (one checksum over them all); also from `.n64` and `.v64` copies made in memory. The game's heap gives back every block it takes. | yes; listed as skipped without it |
 | `rom_loader_detects_change` | Only with game code. `rom_loader` with one byte of a resource changed after loading must fail on the checksum. | yes |
+| `viewer_reference` | Only with game code. `tools/viewer_ref.py`, a second, separate reader written in Python, works out from your ROM what the asset viewer's subjects must look like, pixel by pixel, into the build folder. | yes; listed as skipped without it |
+| `viewer_check` | Only with game code. The asset viewer draws a corner of the ring from two sides, an effect sprite and a picture with the game's own code, reads each back and compares it with that reference ([docs/VIEWER.md](docs/VIEWER.md)). | yes; listed as skipped without it |
+| `viewer_wrong_reference`, `viewer_check_detects_change` | Only with game code. The same check against a reference that is wrong on purpose must fail. | yes; listed as skipped without it |
 
 ### Step 5: run
 
@@ -150,6 +154,19 @@ device:
 `GALLIUM_DRIVER=llvmpipe SDL_AUDIO_DRIVER=dummy ./build/asan/hello --check --frames 30`. Or turn only the leak report
 off with `ASAN_OPTIONS=detect_leaks=0`; memory errors and undefined behaviour still stop the program.
 
+### The asset viewer: viewer
+
+```
+cd build/debug
+./viewer
+```
+
+With game code, `viewer` loads a corner of the ring, an effect sprite or a picture from your ROM with the game's own
+loader, turns it into display lists with the game's own functions, and draws them. `./viewer` shows the corner turning,
+`./viewer --sprite` the sprite and `./viewer --picture` the picture; other ids choose other models, sprites and
+pictures, and F1 shows a menu with LibUltraShip's Gfx Debugger. [docs/VIEWER.md](docs/VIEWER.md) explains all of it,
+and its check, `viewer --check`, which the tests run.
+
 ### Build presets
 
 A *preset* is a named set of build settings, kept in `CMakePresets.json`. Each one builds into its own folder,
@@ -166,8 +183,8 @@ A *preset* is a named set of build settings, kept in `CMakePresets.json`. Each o
 ### Debugging in an editor
 
 **VS Code** (connected to WSL): open the `final-mutiny` folder and install the C/C++ and CMake Tools extensions it
-suggests. In the Run and Debug view, pick "Debug Final Mutiny" or "Debug hello window" and press F5: VS Code builds that
-program and starts it under the debugger. The first time, CMake Tools asks for a configure preset: pick Debug. F7 only
+suggests. In the Run and Debug view, pick "Debug Final Mutiny", "Debug hello window" or "Debug asset viewer" and press
+F5: VS Code builds that program and starts it under the debugger. The first time, CMake Tools asks for a configure preset: pick Debug. F7 only
 builds.
 
 **Visual Studio 2022**: install the "Linux and embedded development with C++" workload, run `sudo apt install rsync zip`

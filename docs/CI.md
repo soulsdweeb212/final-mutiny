@@ -88,7 +88,7 @@ The steps below have the same names as on GitHub.
 3. *Configure (preset "debug")*: `cmake --preset debug`. This downloads SDL3, ImGui and LibUltraShip's small libraries,
    and applies the fixes in `cmake/patches/libultraship` to LibUltraShip. CI has no copy of the decompilation and no
    ROM, so configure prints `ROM: none in ...` and `Game code: not built (no decompilation in ...)`, and the tests that
-   need game code are not built ([GAME_CODE.md](GAME_CODE.md)).
+   need game code are not built ([GAME_CODE.md](GAME_CODE.md)), nor is the asset viewer ([VIEWER.md](VIEWER.md)).
 4. *Build*: `cmake --build --preset debug`.
 5. *Run the tests*: `ctest --preset debug`. The tests are `sha1` (known SHA-1 answers), `rom_order` (a made-up image
    in all three byte orders), `rom_missing` (the program starts with a ROM path that does not exist and must say
@@ -144,7 +144,8 @@ cd build/debug && ./hello --check --frames 30
 ```
 
 Under WSL, hello's window opens on your desktop, so no virtual screen is needed. With your ROM in the decompilation's
-folder next to the repository, `ctest` also runs `rom_check` on it. To build exactly what CI builds, with no ROM, point
+folder next to the repository, `ctest` also runs `rom_check` on it, and with game code the tests CI never builds:
+`rom_loader` and the asset viewer's checks, whose window opens on your desktop too. To build exactly what CI builds, with no ROM, point
 `FM_DECOMP_DIR` at a folder that does not exist, in a build folder of its own. From the repository folder:
 
 ```

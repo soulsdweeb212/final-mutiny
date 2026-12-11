@@ -26,6 +26,9 @@ saves/
 *.cfg.json
 imgui.ini
 logs/
+# The viewer's screenshots and check references hold the game's data from your ROM
+*.png
+viewer_ref*.json
 
 # Editors and local tool settings (the shared VS Code launch and extension files are kept)
 .vscode/*

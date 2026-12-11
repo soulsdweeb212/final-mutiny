@@ -4,6 +4,7 @@
 #include <stdlib.h>
 
 void res_init(void) {
+    game_data_init();
     func_80003AB0();
 }
 

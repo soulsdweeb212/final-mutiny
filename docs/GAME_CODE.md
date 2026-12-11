@@ -2,7 +2,8 @@
 
 Final Mutiny runs the game's own C code, compiled from the decompilation, not a rewrite of it. This page says where
 that code comes from, how it is compiled, how the port and the game meet, and how the first game code, the ROM loader,
-is tested and stepped through.
+is tested and stepped through. The game's display-list code that comes next is tested and shown by the asset viewer
+([VIEWER.md](VIEWER.md)).
 
 This page is adapted from Turnbuckle Dive's `docs/GAME_CODE.md` (MIT, Copyright (c) 2026 soulsdweeb212).
 
@@ -41,6 +42,34 @@ The game's ROM loader and heap, seven files of the decompilation's `src/main` (t
 All of them except `func_80003D64.c` are a PC version under `TARGET_PC`, and `func_80003D64.c` has one PC line: it reads
 the resource's size as a big-endian word.
 
+The functions that turn a model part, an effect sprite and a picture into display lists, fourteen more files of
+`src/main` and two of `src/ovl1`, which the asset viewer calls ([VIEWER.md](VIEWER.md)):
+
+| File | What it does |
+| :-- | :-- |
+| `func_8000C398.c` | Loads a mesh into the game's 0x600-byte mesh buffer and builds a model part from it, with the four functions below. |
+| `func_8000C314.c` | Takes one heap block for a part: its vertices, its material list and its triangle list. |
+| `func_80010980.c`, `func_800109E8.c` | Take a part's vertices and commands from a pool instead, for a part that has one. |
+| `func_8000C1A8.c` | Unpacks a mesh's vertices into the N64's 16-byte vertex records. |
+| `func_8000BEB0.c` | Writes a part's triangle list: back faces culled, then two triangles per command. |
+| `func_8000F278.c` | Writes a part's material list without a texture. |
+| `func_8000CA18.c` | Gives a part its texture: loads it with `func_8000C8CC`, then writes the material list with `func_8000E784`. |
+| `func_8000C8CC.c` | Loads a texture and its palette into blocks of the game's heap. |
+| `func_8000C674.c` | Turns RGBA16 colours grey, for the game's grey mode (`D_80047EB0`). |
+| `func_8000E784.c` | Writes a part's material list: the render state, and the commands that load the palette and the texels. |
+| `func_8000F944.c` | Loads an effect sprite's texture and palette into a pair of buffers. |
+| `func_80010800.c` | Turns a 16-entry palette into IA16, from one colour channel of each entry. |
+| `func_8001072C.c` | Fills one vertex record. |
+| `func_80023250.c` | Writes an effect sprite's material list. |
+| `func_800DACD8_ovl1.c` | Draws a picture in tiles, one texture rectangle each. |
+| `func_800E1448_ovl1.c` | Writes the commands that load one tile of a picture. |
+
+On the PC a display-list command is 16 bytes, two pointer-sized words, the layout of LibUltraShip's `Gfx`, and a
+command that holds an address holds the whole 64-bit pointer (`DL_ADDR` in the decompilation's `include/port.h`). The
+game's records that hold such addresses grow with them; `port.h` gives their PC layouts (`ModelPart`, `ModelPool`,
+`SpritePair`), and each game file that uses one checks its own view of the record against them. Palettes and texels
+stay in the N64's byte order, as LibUltraShip reads them; vertices are in the PC's.
+
 ## How it is compiled
 
 `fm_game_code()` in `CMakeLists.txt` gives every game file the same settings, so that GCC and Clang read code written
@@ -74,7 +103,10 @@ The port provides the game with:
 - `port_heap_alloc` and `port_heap_free` (`src/game_heap.c`): the game's heap. The N64's heap cannot run on a 64-bit PC
   as it is (that file says why).
 
-`src/game_data.c` defines the game variables the loader uses, until a later step compiles the game's data itself.
+`src/game_data.c` defines the game variables these files use, until a later step compiles the game's data itself.
+Those whose values the game keeps in its ROM (constants, the effect sprites' colour tables, overlay 1's render settings
+for pictures) it copies from your ROM when the program starts (`game_data_init`, which `res_init` calls first), each
+from the ROM address the N64 loads it from: so this repository holds none of the game's values.
 
 ## The ROM loader test
 

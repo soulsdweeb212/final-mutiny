@@ -67,4 +67,24 @@ extern uint32_t *D_80062C14;
 /* How many blocks of the game's heap are in use. */
 extern int32_t D_800A945C;
 
+/* The game data the model, sprite and picture builders read: the grey mode and the switch of the material lists,
+ * func_8000C674's grey-level factors, overlay 1's picture height scale, the mesh buffer, the effect sprites' colours
+ * (red, green, blue and alpha, one table each) and overlay 1's render settings for pictures (big-endian words). */
+extern uint16_t D_80047EB0;
+extern uint16_t D_80047EB2;
+extern double D_80055B30;
+extern double D_80055B40;
+extern double D_80055B48;
+extern double D_80103260;
+extern uint8_t D_800698F0[0x600];
+extern uint8_t D_80052CC4[8];
+extern uint8_t D_80052CCC[8];
+extern uint8_t D_80052CD4[8];
+extern uint8_t D_80052CDC[8];
+extern uint8_t D_F3780[48];
+
+/* Copies the game data above that the game keeps in its ROM from the attached ROM (rom_attach in src/rom.h), so the
+ * game's code sees the values the N64 would. res_init (src/resources.h) calls it before any game code runs. */
+void game_data_init(void);
+
 #endif

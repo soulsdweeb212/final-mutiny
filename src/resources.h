@@ -8,7 +8,8 @@
 
 #include "game.h"
 
-/* Runs the game's func_80003AB0, which reads the resource table from the attached ROM (rom_attach). */
+/* Copies the game data the game keeps in its ROM (game_data_init in src/game.h), then runs the game's func_80003AB0,
+ * which reads the resource table, both from the attached ROM (rom_attach). */
 void res_init(void);
 
 /* Loads resource id (1 to GAME_RES_COUNT) with the game's func_80003C94 into a new buffer of exactly the resource's
