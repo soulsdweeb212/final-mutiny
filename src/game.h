@@ -58,6 +58,13 @@ void port_heap_free(void *block);
 
 /* How many times the game has called port_res_loaded since the program started (src/port.c). */
 uint32_t port_res_loaded_count(void);
+/* The id of the last of them; 0 before the first. */
+uint32_t port_res_last(void);
+
+/* The game's frame, counted by the program that runs the game: it calls port_set_frame with 1 when the first frame
+ * starts, and so on. Until then the frame is 0. The resource log and the crash report name it (src/port.c). */
+void port_set_frame(uint32_t frame);
+uint32_t port_frame(void);
 
 /* ---- Game variables that the port's own code uses ----
  * The build defines the main program's (src/game_vars.h), and src/game_data.c the two of overlay 1. */

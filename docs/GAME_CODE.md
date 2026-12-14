@@ -37,12 +37,12 @@ With game code, a second line is about the match program:
 
 ## What is compiled so far
 
-Two libraries hold game files. `fm_game` has the few that `final-mutiny` and the asset viewer run. `fm_match`
+Two libraries hold game files. `fm_game` has the few that the asset viewer runs. `fm_match`
 (`cmake/match.cmake`) has all 1,280 that a match needs: those that a match reaches from its start, and all of overlay
 4. CMake gets that list from the decompilation each time it configures, and configures again when a file that the list
-depends on changes. No program plays a match yet: `fm_match` is linked into the test of the game's variables, which
-also shows that no function and no variable is missing. A program links one of the two libraries, not both, because some
-files are in each.
+depends on changes. `final-mutiny` links `fm_match` and plays matches with it, without the menus and for now without a
+window ([below](#a-match-without-a-window)). A program links one of the two libraries, not both, because some files are
+in each; where `fm_match` cannot be built, `final-mutiny` links `fm_game` and has no match.
 
 `fm_game` holds the game's ROM loader and heap, seven files of the decompilation's `src/main`:
 
@@ -130,7 +130,8 @@ The port provides the game with:
   messages, threads, the controllers, the retraces, the graphics tasks and the songs. A program that runs the game
   gives `src/game_sdk.h` its hooks: one draws a display list, one waits for the next retrace, one fills in the
   controllers. Only one of the game's threads runs at a time, as on the N64, so two runs with the same input do the
-  same.
+  same. The random numbers that the N64's idle thread draws while the game waits are one for each frame here
+  (`game_sdk_set_idle_random`).
 
 ## The game's variables
 
@@ -150,7 +151,8 @@ nor the program holds a value of the game.
 4. **Overlay 4.** The N64 loads overlay 4, the match's code and data, from the ROM before every match. On the PC its
    code is part of the program. The game's loader `func_8000073C` calls `port_overlay_load`, which fills the overlay's
    variables again and clears those that start as zeros. They do not move, so pointers and handles to them stay valid.
-   For overlay 1, the menus' code, the same function does nothing, and any other overlay stops the program.
+   For overlay 1, the menus' code, the same function fills nothing, and any other overlay stops the program. A program
+   can ask to be told of each load (`port_overlay_set_hook`).
 
 Two variables of overlay 1, which the picture builders use, are not in the map: `src/game_data.c` defines them by hand.
 
@@ -162,6 +164,117 @@ that it does not have. A program with `fm_match` hands those functions over firs
 Most resources are read byte by byte, or stay big-endian because LibUltraShip's renderer reads them so. Five hold
 numbers that the game reads as plain C integers. `src/res_convert.c` lists every resource of the match by kind and turns
 those five when `port_res_loaded` reports them. A resource that only the menus load is not sorted yet.
+
+## A match without a window
+
+```
+./build/debug/final-mutiny --dev-match --headless
+```
+
+plays a whole match with the game's own code: The Rock against Steve Austin, both played by the computer, from the
+first frame to the end that the game gives it. It skips the title and the menus, draws nothing and waits for no clock,
+so a match of eight minutes takes a few seconds. `src/dev/dev_match.c` explains how a match starts and ends without the
+menus. Without `--headless` the program says that there is no window for the match yet.
+
+| Option | What it does |
+| :-- | :-- |
+| `--seed N` | Starts the game's random numbers at N: another number, another match. The same number gives the same match. |
+| `--matches N` | Plays N matches in one run, each from where the random numbers of the last one ended. With a file, its first N; a file with fewer is a mistake. |
+| `--match-file FILE` | Plays the matches of a text file (below), which can also be a pipe. |
+| `--random-pads SEED` | Presses random buttons and moves the sticks of all four controllers, but never Start. It matters for men whom a controller plays, and it ends the decision sooner. |
+| `--frame-cap N` | A match that is not over after N frames has failed (90,000 without this option; of 500 default matches the longest took 44,040 to its decision). |
+| `--no-idle-randoms` | Leaves out the random number of each frame, for a comparison with the N64's code without its idle thread. |
+| `--match-log FILE` | Writes one line for each frame (below). |
+| `--res-log FILE` | Writes one line for each resource that the game loads ([below](#finding-a-fault-in-a-match)). |
+
+The two logs replace an older log of the same kind, but no other file: the program then says that the file stays as it
+is, and ends. So a forgotten file name cannot cost you your ROM.
+
+The program checks each match and ends with exit code 1 if a check fails, with a line that starts with
+`dev-match: FAIL` and says why:
+
+- the match ends with a decision before its frame cap;
+- it loads its first ten resources in the N64's order;
+- it gives back every block of the game's heap, and the program holds no more memory than before;
+- the game goes on. If it does nothing at all for 10 seconds, the program prints where each thread is and ends at once.
+  If it reads the controllers, waits or loads 20,000 times without drawing a frame, the run ends too.
+
+On a system that does not say how much memory a program holds (a C library other than glibc), the program prints that it
+does not check that.
+
+### The file of matches
+
+One match a line: a name, then `KEY=VALUE` words in any order. A key that is left out has the value of the default
+match. Numbers are decimal, or hex with `0x`; several values have commas between them, and one value alone counts for
+all. Empty lines and lines that start with `#` are left out. `tests/dev_match/kinds.txt` has a match of each kind.
+
+```
+# a tag team match in arena 2; controller 1 plays the first man
+tag flags=0x20CA rules=0x832 wrestlers=3,4,257,1 costumes=1,0,2,3 controllers=1,0,0,0 category=1 arena=2 home=2
+```
+
+The first group are the values that the game's menus leave for a match. `src/dev/match_setup.c` has their addresses,
+their limits and the meaning of the flags. Before the first match starts, the program names a line whose match the game
+could not play: too few men for its kind (two for a singles or cage match, three for a triple threat or handicap match,
+four for a tag team match or one with a list, and one more for a guest referee), a list of entrants that does not fit
+the men in the ring, or, in a triple threat or a match with a list, a controller that leaves too few numbers free above
+it: there the game gives each place that nobody plays a controller number too.
+
+| Key | Values |
+| :-- | :-- |
+| `flags`, `rules` | The kind of match with who is played by the computer, and the rules: bits, as the game has them. |
+| `wrestlers`, `costumes`, `controllers` | Four each, one for each place in the ring, and -1 in all three for an empty place. A wrestler's id; a costume from 0 to 3; 0 for the computer or the controller from 1 to 4. |
+| `levels` | Four: how well the computer plays, from 0 (Beginner) to 4 (Expert). |
+| `entrants` | For matches with more men than four, all of them in their order: `ID:COSTUME:LEVEL`, with `;` between them, up to 101. The first four are the men in the ring, or with `teams` the first one of each team. |
+| `health` | What every man starts with, from 1 to 255; 0 for the usual. |
+| `arena`, `home` | The place: 0 to 9 a ring, 10 to 24 backstage; and the ring it belongs to. |
+| `time-limit`, `count-out` | Each the number of a choice, 0 for none. |
+| `seconds`, `teams`, `partner-time`, `category` | When the third and fourth man of a singles match come; the sizes of teams in the list; how long a partner may help; the kind of match once more. |
+| `song`, `attitude-meter`, `replay`, `camera`, `music-volume`, `locked-items` | Options of the game. |
+| `seed` | Where the random numbers start in this match. Without it they go on from the last match. |
+
+The second group is for tests: `frame-cap` and `random-pads` as the options above, but for this match;
+`random-start=1` also presses Start, which opens the pause menu; `leave-after=N` leaves the match after N frames as the
+pause menu does, without a decision.
+
+### Comparing two runs
+
+`--match-log FILE` writes one line of text for each frame: the random numbers' seed, how far the match is, each man's
+state, animation, health and place, and checksums of the game's variables and of the frame's drawing. Each line is in
+the file before the next frame starts, so the log of a run that crashed ends with its last whole frame.
+`src/dev/match_log.c` explains the columns and what the checksums leave out. Nothing in the log depends on the build or
+the run, so the logs of a Debug, an asan and a Clang build of the same code are the same file.
+
+```
+./build/debug/final-mutiny --dev-match --headless --match-log build/a.log
+./build/asan/final-mutiny --dev-match --headless --match-log build/b.log
+python3 tools/match_log.py build/a.log build/b.log
+```
+
+The last command prints `the same`, or the first frame where the two differ with every column that does. The frame is
+the place to stop in a debugger ([below](#finding-a-fault-in-a-match)). A log is made from the game's data, so it
+belongs in the build folder.
+
+A second match in the same run, from the same seed, goes exactly as the first (the columns of the seed, the men and the
+match's variables). The main program's variables and the drawing differ a little, because some of them keep what the
+last match left, as on the N64.
+
+### Tests
+
+All are in `tests/dev_match`. Those that play a match need the ROM; without it CTest lists them as skipped.
+
+| Test | What it does |
+| :-- | :-- |
+| `dev_match` | The default match from its start to its natural end. |
+| `dev_match_kinds` | A short match of each kind with random buttons: the tag team, cage, ladder and iron man matches, a Royal Rumble, a guest referee, backstage, and the pause menu. |
+| `dev_match_restart` | A match that random buttons start again in the pause menu right after its decision is then a match without one. |
+| `dev_match_log`, `dev_match_log_again`, `dev_match_repeatable` | Two runs of the same two matches write the same log. |
+| `dev_match_second_match` | The second of two matches from the same seed goes as the first. |
+| `dev_match_log_other_seed`, `dev_match_detects_seed`, `dev_match_detects_rest` | The comparison finds a match from another seed, and the variables that a second match starts with. |
+| `dev_match_detects_...` | Each check above must see a mistake made for it: a low frame cap, a wrong file of matches, or `--fault NAME`, which makes one of the mistakes listed in `src/dev/dev_match.c`. |
+| `dev_match_pipe` | A file of matches that comes through a pipe. |
+| `dev_match_keeps_files`, `dev_match_no_name` | The options that write a file leave other files alone, also under a second name or a link, and need a name. |
+| `dev_match_window` | Without `--headless` the program says that there is no window for the match yet. |
 
 ## Tests of the match's parts
 
@@ -219,6 +332,67 @@ through the decompilation's C as through the port's own.
 loads only resource 0x1EF (ids in decimal or in hex), and prints its size and first bytes. With a breakpoint in the
 decompilation's `src/main/func_80003D64.c`, it stops in the game's unpacker. In VS Code, "Debug Final Mutiny: one
 resource" asks for the id and does the same.
+
+## Finding a fault in a match
+
+Four tools help. None needs a window. The examples use the match without a window, `final-mutiny --dev-match --headless`.
+
+**1. The crash report** (`src/crash_report.c`). When the program crashes, when `port_fatal` stops it, or when its
+watchdog finds that the game hangs, it says on stderr what happened and where the game was:
+
+```
+Final Mutiny crashed: SIGSEGV, a read or write outside the program's memory, at address 0x10
+Where: frame 1234, retrace 2468; resources loaded: 57, the last one 0x01EF
+Functions, the innermost first:
+  0  0x1a2b3c  func_80003D64
+  1  0x1a1eff  func_80003C94
+Their files and lines: addr2line -Cfpie /path/to/final-mutiny 0x1a2b3c 0x1a1eff
+```
+
+Copy the last line into a terminal to get the file and line of each function. For a hang there is one list for each
+thread: the threads that only wait are in `turn_await`, and the other one is where the game hangs. On Windows the
+report has no list of functions.
+
+**2. The asan build** finds the reads and writes outside a variable that do not crash, and C that has no defined
+result. It stops at the first one, names the file and line, and then prints the same "Where" line:
+
+```
+cmake --preset asan && cmake --build --preset asan
+./build/asan/final-mutiny --dev-match --headless
+```
+
+It does not see every wrong read. GCC guards only the 32 to 63 bytes behind a variable, and Clang more behind a large
+one; a read further away lands in another variable and is not reported.
+
+**3. The resource log.** `--res-log FILE` writes one line for each resource the game loads, in order, such as
+`frame 12: resource 0x01EF`. Frame 0 is everything before the first frame. Each line is in the file at once, so the log
+of a run that crashed is whole. Two logs compared with `diff` show the first load that differs. Code that wants to see
+each load as it happens uses `res_log_watch` (`src/res_log.h`).
+
+**4. gdb.** A match with the same seed is the same match every time, so stop it where the frame of the report starts:
+
+```
+gdb -ex 'source tools/gdb/man.py' -ex 'break port_set_frame if frame == 1234' -ex run \
+    --args ./build/debug/final-mutiny --dev-match --headless
+```
+
+`man` prints the four wrestlers, one line each, and `man 1` one of them. `man task->unk2C` prints the one that a
+pointer or one of the game's handles leads to. `tools/gdb/man.py` says what each value in the line is and where that
+comes from. The records are `D_80159990`; in a game file, `print D_80159990[1]` shows the line and every field that the
+file declares (not in a Clang build, which leaves that type out of the debug information).
+
+A Debug build also knows the game's macros: stopped in a game file, `print RES_COUNT` prints 19458, and
+`info macro RES_COUNT` says where it comes from. The game's C has no names for its flags yet; such tests are plain
+numbers.
+
+In VS Code, the Run and Debug view has "Match: no window", the same with another seed, and the same with the asan build,
+where the debugger stops at the fault itself. All three load `man.py`: type `-exec man` in the Debug Console. Build the
+asan one once before, or let VS Code do it.
+
+The tests of these tools are in `tests/debug_kit` and need no ROM: `res_log`, `crash_report_*` (each crashes on purpose,
+in its own way, and the addresses in its report must lead to the right line), `planted_read` (the asan build: a game
+function asked for a fifth wrestler must be reported with its file and line, and `planted_read_clean` must report
+nothing) and `gdb_man` (a Debug build, where gdb is installed). Each has a control that must fail.
 
 ## Adding a game file
 

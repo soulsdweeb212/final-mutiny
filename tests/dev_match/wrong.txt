@@ -1,0 +1,4 @@
+# A file of matches with a mistake: the key is "wrestlers".
+good seed=1
+
+bad  wrestler=1,2,-1,-1

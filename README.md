@@ -9,9 +9,10 @@ It is not an emulator. An emulator pretends to be the Nintendo 64 and runs the c
 takes the game's own C code from the decompilation ([wwf-no-mercy](https://github.com/soulsdweeb212/wwf-no-mercy)),
 compiles it for the PC, and runs it there directly.
 
-**Status:** groundwork. Nothing is playable yet. At this stage the program only finds your ROM and checks it; a test
-program, `hello`, opens a LibUltraShip window and draws a test picture; and the asset viewer, `viewer`, draws a model,
-an effect sprite and a picture from your ROM with the game's own code.
+**Status:** groundwork. You cannot play yet. The program finds your ROM, checks it, and runs whole matches of the game's
+own code between computer players, but without a window, a picture or sound: you only see how each match went. Two more
+programs open a window: a test program, `hello`, draws a test picture, and the asset viewer, `viewer`, draws a model, an
+effect sprite and a picture from your ROM with the game's own code.
 
 ## No game data included
 
@@ -114,9 +115,14 @@ the tests:
 | `game_vars`, `game_vars_...` | Only with game code. All the game's variables that a match uses, filled from your ROM, equal what a second, separate reader works out; and loading the match's part again gives them their first values again. Planted mistakes must be reported. | yes; listed as skipped without it |
 | `res_convert`, `res_convert_fault_...` | Only with game code. Every resource that a match loads has its numbers in the PC's byte order, and the game's functions read from it what the N64's own instructions read. Planted mistakes must be reported. | yes; listed as skipped without it |
 | `game_sdk_frame`, `game_sdk_frame_...` | Only with game code. The game's own render thread, animation reader, songs and controller code run on the port's Nintendo functions. Planted mistakes must be reported. | yes; listed as skipped without it |
+| `res_log`, `res_log_...`, `crash_report_...`, `gdb_man...`, `planted_read...` | The tools for finding a fault: the list of loaded resources, the report after a crash, gdb's line for a wrestler, and in the asan build a planted mistake in the game's code. The last two only with game code. | no |
+| `dev_match`, `dev_match_kinds`, `dev_match_restart` | Only with game code. A whole match of two computer players, a short match of each kind, and one that the pause menu starts again run without a window and pass their own checks ([docs/GAME_CODE.md](docs/GAME_CODE.md#a-match-without-a-window)). | yes; listed as skipped without it |
+| `dev_match_log...`, `dev_match_repeatable`, `dev_match_second_match`, `dev_match_detects_...` | Only with game code. The same match twice gives the same log, frame by frame, and each of the checks finds a mistake made for it. | yes; listed as skipped without it |
+| `dev_match_pipe`, `dev_match_keeps_files`, `dev_match_no_name` | Only with game code, except the last one. The matches can come through a pipe, and an option that writes a log leaves every file alone that is not an older log of its own, also after a mistake in the command. | yes, except the last one; listed as skipped without it |
 | `viewer_reference` | Only with game code. `tools/viewer_ref.py`, a second, separate reader written in Python, works out from your ROM what the asset viewer's subjects must look like, pixel by pixel, into the build folder. | yes; listed as skipped without it |
 | `viewer_check` | Only with game code. The asset viewer draws a corner of the ring from two sides, an effect sprite and a picture with the game's own code, reads each back and compares it with that reference ([docs/VIEWER.md](docs/VIEWER.md)). | yes; listed as skipped without it |
 | `viewer_wrong_reference`, `viewer_check_detects_change` | Only with game code. The same check against a reference that is wrong on purpose must fail. | yes; listed as skipped without it |
+| `viewer_screenshot_keeps_file` | Only with game code. The viewer must not write a screenshot over a file that is no picture. | yes; listed as skipped without it |
 
 ### Step 5: run
 
@@ -131,8 +137,19 @@ environment variable, `baserom.z64` in the current folder, then `baserom.z64` in
 With game code, it then loads every resource of the ROM with the game's own loader and prints how many there are;
 `--res ID` loads only resource ID (1 to 19458, or in hex such as `0x1EF`) and prints its first bytes.
 
-It ends with exit code 0 for the supported ROM, 1 when no ROM is found, the file is not an N64 ROM, or the arguments are
-wrong, and 2 for an N64 ROM that is not the supported one.
+With game code, it can also play a match of the game, for now without a window:
+
+```
+./build/debug/final-mutiny --dev-match --headless
+```
+
+runs The Rock against Steve Austin, both played by the computer, from the start to the end in a few seconds, checks the
+run and says how it went. Options choose other matches, random button presses and a log of every frame;
+[docs/GAME_CODE.md](docs/GAME_CODE.md#a-match-without-a-window) lists them.
+
+It ends with exit code 0 for the supported ROM, 1 when no ROM is found, the file is not an N64 ROM, the arguments are
+wrong, or a match fails a check, and 2 for an N64 ROM that is not the supported one. `--dev-match` without a ROM ends
+with 77, which CTest reports as a skipped test.
 
 ### The test window: hello
 

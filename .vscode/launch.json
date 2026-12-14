@@ -36,6 +36,78 @@
             ]
         },
         {
+            "name": "Match: no window",
+            "type": "cppdbg",
+            "request": "launch",
+            "preLaunchTask": "Build (debug)",
+            "program": "${workspaceFolder}/build/debug/final-mutiny",
+            "args": ["--dev-match", "--headless"],
+            "cwd": "${workspaceFolder}",
+            "environment": [],
+            "MIMode": "gdb",
+            "setupCommands": [
+                {
+                    "description": "Enable pretty-printing for gdb",
+                    "text": "-enable-pretty-printing",
+                    "ignoreFailures": true
+                },
+                {
+                    "description": "Show the men of the match as one line each (tools/gdb/man.py)",
+                    "text": "source ${workspaceFolder}/tools/gdb/man.py",
+                    "ignoreFailures": true
+                }
+            ]
+        },
+        {
+            "name": "Match: no window, another seed",
+            "type": "cppdbg",
+            "request": "launch",
+            "preLaunchTask": "Build (debug)",
+            "program": "${workspaceFolder}/build/debug/final-mutiny",
+            "args": ["--dev-match", "--headless", "--seed", "${input:matchSeed}"],
+            "cwd": "${workspaceFolder}",
+            "environment": [],
+            "MIMode": "gdb",
+            "setupCommands": [
+                {
+                    "description": "Enable pretty-printing for gdb",
+                    "text": "-enable-pretty-printing",
+                    "ignoreFailures": true
+                },
+                {
+                    "description": "Show the men of the match as one line each (tools/gdb/man.py)",
+                    "text": "source ${workspaceFolder}/tools/gdb/man.py",
+                    "ignoreFailures": true
+                }
+            ]
+        },
+        {
+            "name": "Match: no window, memory checks (asan)",
+            "type": "cppdbg",
+            "request": "launch",
+            "preLaunchTask": "Build (asan)",
+            "program": "${workspaceFolder}/build/asan/final-mutiny",
+            "args": ["--dev-match", "--headless", "--seed", "${input:matchSeed}"],
+            "cwd": "${workspaceFolder}",
+            "environment": [
+                { "name": "ASAN_OPTIONS", "value": "detect_leaks=0:abort_on_error=1" },
+                { "name": "UBSAN_OPTIONS", "value": "abort_on_error=1" }
+            ],
+            "MIMode": "gdb",
+            "setupCommands": [
+                {
+                    "description": "Enable pretty-printing for gdb",
+                    "text": "-enable-pretty-printing",
+                    "ignoreFailures": true
+                },
+                {
+                    "description": "Show the men of the match as one line each (tools/gdb/man.py)",
+                    "text": "source ${workspaceFolder}/tools/gdb/man.py",
+                    "ignoreFailures": true
+                }
+            ]
+        },
+        {
             "name": "Debug hello window",
             "type": "cppdbg",
             "request": "launch",
@@ -154,6 +226,12 @@
             "type": "promptString",
             "description": "Resource id to load with the game's loader: 1 to 19458, or hex such as 0x1EF",
             "default": "0x1EF"
+        },
+        {
+            "id": "matchSeed",
+            "type": "promptString",
+            "description": "Seed of the match's random numbers: the same one gives the same match again",
+            "default": "1"
         },
         {
             "id": "helloPath",

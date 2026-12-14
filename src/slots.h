@@ -4,6 +4,7 @@
 #ifndef FM_SLOTS_H
 #define FM_SLOTS_H
 
+#include <stddef.h>
 #include <stdint.h>
 
 /* The first handle is PORT_SLOT_BASE + 1, the next PORT_SLOT_BASE + 2, and so on up to
@@ -20,5 +21,8 @@ void *port_slot_to_ptr(uint32_t slot);
 
 /* How many handles the table has given out since the program started. */
 uint32_t port_slot_count(void);
+
+/* The bytes of heap memory that the table holds. It only grows. */
+size_t port_slot_memory(void);
 
 #endif

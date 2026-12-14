@@ -1,0 +1,13 @@
+# One short match of each kind, with random buttons on all four controllers: other arenas, other rules, men who come
+# later, and parts of the game that the default match never reaches. docs/GAME_CODE.md lists the keys.
+tag            flags=0x20CA rules=0x832 seed=11 wrestlers=3,4,257,1 controllers=1,0,2,0 costumes=1,0,2,3 category=1 partner-time=3 arena=2 home=2 random-pads=1 leave-after=600
+triple-threat  flags=0x800F rules=0x832 seed=12 wrestlers=1,2,3,-1 controllers=0,0,0,-1 costumes=0,0,0,-1 category=2 arena=3 home=3 time-limit=7 random-pads=2 leave-after=600
+handicap       flags=0x20043 rules=0x872 seed=13 wrestlers=1,2,4,-1 controllers=0,0,3,-1 costumes=0,0,0,-1 category=3 arena=4 home=4 count-out=1 random-pads=3 leave-after=600
+cage           flags=0x11002 rules=0x800 seed=14 wrestlers=2,257,-1,-1 controllers=1,0,-1,-1 costumes=3,0,-1,-1 category=4 arena=5 home=5 random-pads=4 leave-after=600
+royal-rumble   flags=0x400F rules=0x40432 seed=15 wrestlers=1,2,3,4 controllers=0,0,0,0 costumes=0,0,0,0 entrants=1:0:3;2:0:3;3:0:3;4:0:3;257:0:3;5:0:3 health=1 arena=6 home=6 random-pads=5 leave-after=900
+ladder         flags=0x101001 rules=0x800 seed=16 wrestlers=3,4,-1,-1 controllers=0,1,-1,-1 costumes=0,0,-1,-1 arena=7 home=7 random-pads=6 leave-after=600
+guest-referee  flags=0x81400 rules=0x832 seed=17 wrestlers=1,2,3,-1 controllers=1,2,3,-1 costumes=0,0,0,-1 arena=8 home=8 random-pads=7 leave-after=600
+iron-man       flags=0x1003 rules=0x80832 seed=18 wrestlers=2,1,-1,-1 controllers=0,0,-1,-1 costumes=0,0,-1,-1 time-limit=7 arena=9 home=9 random-pads=8 leave-after=600
+run-ins        flags=0x100F rules=0xA32 seed=19 wrestlers=1,2,3,4 controllers=0,0,0,0 costumes=0,0,0,0 home=1 arena=1 random-pads=9 leave-after=600
+backstage      flags=0x401003 rules=0x832 seed=20 wrestlers=2,257,-1,-1 controllers=0,0,-1,-1 costumes=0,0,-1,-1 home=1 arena=24 random-pads=10 leave-after=600
+pause-menu     flags=0x1001 rules=0x832 seed=21 controllers=0,1,-1,-1 random-pads=11 random-start=1 leave-after=600

@@ -229,3 +229,15 @@ uint32_t port_slot_count(void) {
     table_unlock();
     return count;
 }
+
+size_t port_slot_memory(void) {
+    const Index *index;
+    size_t bytes = 0;
+
+    table_lock();
+    for (index = g_index; index != NULL; index = index->older) {
+        bytes += sizeof(*index) + (index->mask + (size_t)1) * sizeof(index->buckets[0]);
+    }
+    table_unlock();
+    return bytes;
+}

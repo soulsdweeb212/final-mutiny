@@ -1,23 +1,35 @@
-/* Final Mutiny. At this stage the program finds the player's ROM, checks it, and prints what it found; in a build with
- * game code (docs/GAME_CODE.md) it then loads the game's resources with the game's own loader.
- * Usage: final-mutiny [--res ID] [ROM]. --res loads only resource ID and prints its first bytes.
- * Exit codes: 0 the supported ROM; 1 no ROM found, not an N64 ROM, or wrong arguments; 2 an N64 ROM, but not the
- * supported one.
+/* Final Mutiny. The program finds the player's ROM, checks it, and prints what it found; in a build with
+ * game code (docs/GAME_CODE.md) it then loads the game's resources with the game's own loader, or with --dev-match
+ * plays matches without the menus (src/dev/dev_match.c).
+ * Usage: USAGE, below. --res loads only resource ID and prints its first bytes.
+ * Exit codes: 0 the supported ROM, and the matches passed their checks; 1 no ROM found, not an N64 ROM, wrong
+ * arguments, or a match that failed; 2 an N64 ROM, but not the supported one; 77 --dev-match without a ROM, which CTest
+ * reports as a skipped test.
  * Adapted from Turnbuckle Dive's src/main.c (MIT, Copyright (c) 2026 soulsdweeb212). */
 #include <ctype.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 
+#include "crash_report.h"
+#include "dev/dev_match.h"
 #include "game.h"
 #include "rom.h"
 #ifdef FM_GAME_CODE
 #include "resources.h"
 #endif
+#ifdef FM_MATCH
+#include "game_vars.h"
+#endif
 
 #ifndef FM_VERSION
 #define FM_VERSION "dev"
 #endif
+
+static const char USAGE[] =
+    "Usage: final-mutiny [--res ID] [ROM]\n"
+    "       final-mutiny --dev-match --headless [--seed N] [--matches N] [--match-file FILE] [--random-pads SEED]\n"
+    "                    [--frame-cap N] [--no-idle-randoms] [--match-log FILE] [--res-log FILE] [ROM]\n";
 
 /* Reads a resource id written in hex with 0x (0x4C02) or in decimal (19458). Returns 0 if the text is not one. */
 static uint32_t parse_res_id(const char *text) {
@@ -49,6 +61,10 @@ static void run_game_loader(const Rom *rom, uint32_t res_id) {
     uint8_t *buf;
 
     rom_attach(rom);
+#ifdef FM_MATCH
+    /* This program has every function of the match, whose addresses are in the game's variables. */
+    game_vars_use_functions(game_var_functions, game_var_function_count);
+#endif
     res_init();
     if (res_id != 0) {
         int i, shown;
@@ -87,15 +103,100 @@ static void run_game_loader(const Rom *rom, uint32_t res_id) {
 }
 #endif
 
+/* Reads a number, in decimal or in hex with 0x, after the option argv[*i] and moves *i to it. Returns 0 if there is
+ * none or if it is smaller than least. */
+static int option_number(int argc, char **argv, int *i, uint32_t least, uint32_t *value) {
+    const char *text = *i + 1 < argc ? argv[*i + 1] : "";
+    const int hex = text[0] == '0' && (text[1] == 'x' || text[1] == 'X');
+    char *end;
+    unsigned long long number;
+
+    if (!isdigit((unsigned char)text[0])) {
+        fprintf(stderr, "%s: a number must follow\n", argv[*i]);
+        return 0;
+    }
+    number = strtoull(text, &end, hex ? 16 : 10);
+    if (*end != '\0' || number < least || number > UINT32_MAX) {
+        fprintf(stderr, "%s %s: a number from %u to %u must follow, in decimal or in hex such as 0x4C02\n", argv[*i],
+                text, least, UINT32_MAX);
+        return 0;
+    }
+    *value = (uint32_t)number;
+    (*i)++;
+    return 1;
+}
+
+/* Reads one option of the developer match at argv[*i] and moves *i to its last word. Returns 1, 0 if argv[*i] is no
+ * such option, or -1 if something is wrong with it. */
+static int match_option(int argc, char **argv, int *i, DevMatchOptions *match, int *headless) {
+    const char *option = argv[*i];
+    const char **text = NULL;
+
+    if (strcmp(option, "--headless") == 0) {
+        *headless = 1;
+        return 1;
+    }
+    if (strcmp(option, "--no-idle-randoms") == 0) {
+        match->no_idle_random = 1;
+        return 1;
+    }
+    if (strcmp(option, "--seed") == 0) {
+        match->has_seed = 1;
+        return option_number(argc, argv, i, 0, &match->seed) ? 1 : -1;
+    }
+    if (strcmp(option, "--matches") == 0) {
+        return option_number(argc, argv, i, 1, &match->matches) ? 1 : -1;
+    }
+    if (strcmp(option, "--random-pads") == 0) {
+        return option_number(argc, argv, i, 1, &match->random_pads) ? 1 : -1;
+    }
+    if (strcmp(option, "--frame-cap") == 0) {
+        return option_number(argc, argv, i, 1, &match->frame_cap) ? 1 : -1;
+    }
+    if (strcmp(option, "--match-file") == 0) {
+        text = &match->match_file;
+    } else if (strcmp(option, "--match-log") == 0) {
+        text = &match->match_log;
+    } else if (strcmp(option, "--res-log") == 0) {
+        text = &match->res_log;
+    } else if (strcmp(option, "--fault") == 0) { /* for the tests (src/dev/dev_match.c), so it is not in USAGE */
+        text = &match->fault;
+    } else {
+        return 0;
+    }
+    if (*i + 1 >= argc || strncmp(argv[*i + 1], "--", 2) == 0) {
+        fprintf(stderr, "%s: a name must follow\n", option);
+        return -1;
+    }
+    *text = argv[++*i];
+    return 1;
+}
+
 int main(int argc, char **argv) {
     const char *rom_arg = NULL;
+    DevMatchOptions match;
+    int dev_match = 0;
+    int headless = 0;
+    int match_options = 0;
+    int result = 0;
     const char *path;
     uint32_t res_id = 0;
     RomStatus status;
     Rom rom;
     int i;
 
+    crash_report_install();
+    memset(&match, 0, sizeof(match));
     for (i = 1; i < argc; i++) {
+        int got = match_option(argc, argv, &i, &match, &headless);
+
+        if (got < 0) {
+            return 1;
+        }
+        if (got > 0) {
+            match_options = 1;
+            continue;
+        }
         if (strcmp(argv[i], "--res") == 0 && i + 1 < argc) {
             res_id = parse_res_id(argv[++i]);
             if (res_id == 0) {
@@ -107,11 +208,27 @@ int main(int argc, char **argv) {
             fprintf(stderr, "--res: this build has no game code (docs/GAME_CODE.md says how to build it)\n");
             return 1;
 #endif
+        } else if (strcmp(argv[i], "--dev-match") == 0) {
+            dev_match = 1;
         } else if (strncmp(argv[i], "--", 2) == 0 || rom_arg != NULL) {
-            fprintf(stderr, "Usage: final-mutiny [--res ID] [ROM]\n");
+            fputs(USAGE, stderr);
             return 1;
         } else {
             rom_arg = argv[i];
+        }
+    }
+    if ((match_options && !dev_match) || (dev_match && res_id != 0)) {
+        fputs(USAGE, stderr);
+        return 1;
+    }
+    if (dev_match) {
+#ifndef FM_MATCH
+        fprintf(stderr, "--dev-match: this build has no match (docs/GAME_CODE.md says how to build it)\n");
+        return 1;
+#endif
+        if (!headless) {
+            fprintf(stderr, "--dev-match: there is no window for the match yet; --headless plays it without one\n");
+            return 1;
         }
     }
     path = rom_find(rom_arg);
@@ -123,7 +240,7 @@ int main(int argc, char **argv) {
         fflush(stdout);
         fprintf(stderr, "ROM %s: %s\n", path, rom_status_text(status));
         fprintf(stderr, "Pass the path to your ROM as the first argument, or set FM_ROM.\n");
-        return 1;
+        return dev_match && status == ROM_NOT_FOUND ? 77 : 1;
     }
     printf("ROM:    %s\n", path);
     printf("Size:   %zu bytes (%zu MiB)\n", rom.size, rom.size >> 20);
@@ -137,9 +254,15 @@ int main(int argc, char **argv) {
         return 2;
     }
     printf("Status: supported ROM\n");
-#ifdef FM_GAME_CODE
-    run_game_loader(&rom, res_id);
+    if (dev_match) {
+#ifdef FM_MATCH
+        result = dev_match_run(&rom, &match);
 #endif
+    } else {
+#ifdef FM_GAME_CODE
+        run_game_loader(&rom, res_id);
+#endif
+    }
     rom_free(&rom);
-    return 0;
+    return result;
 }

@@ -49,6 +49,7 @@
 #include <stdlib.h>
 #include <string.h>
 
+#include "crash_report.h"
 #include "game.h"
 #include "slots.h" /* the 32-bit handles that stand for addresses in the game's messages */
 
@@ -292,6 +293,7 @@ static void thread_yield(void) {
 static GameSdkHooks g_hooks;
 static unsigned g_plugged = 0xF;
 static uint32_t g_retraces;
+static uint32_t (*g_idle_random)(void);
 static const void *g_task_queue;
 
 /* The queues that get a message at each retrace (func_80000D38). */
@@ -320,11 +322,15 @@ void game_sdk_set_plugged(unsigned ports) {
     g_plugged = ports & 0xF;
 }
 
+void game_sdk_set_idle_random(uint32_t (*draw)(void)) {
+    g_idle_random = draw;
+}
+
 void game_sdk_stop(void) {
-    if (g_turn != NULL) {
-        port_fatal("game_sdk_stop: called by the game's code, not by a hook");
-    }
     g_stop = 1;
+    if (g_turn != NULL) {
+        turn_pass(g_turn, NULL); /* to the program, which asks no more and ends every game thread where it waits */
+    }
 }
 
 uint32_t game_sdk_retraces(void) {
@@ -378,6 +384,7 @@ static void thread_join(Thread *t) {
 }
 #else
 static void *thread_start(void *me) {
+    crash_report_thread();
     thread_main(me);
     return NULL;
 }
@@ -497,7 +504,9 @@ static void call_retrace(void *unused) {
 #define MAX_ONLY_RETRACES 600
 
 /* One retrace: the hook waits for it, then each client's queue gets the message that the N64's scheduler sends, the
- * address of a 16-bit 1. A full queue misses it, as on the N64. */
+ * address of a 16-bit 1. A full queue misses it, as on the N64. Every second one also draws a random number
+ * (game_sdk_set_idle_random): on the N64 the idle thread (func_800004D0) calls func_80036110 in a loop whenever no
+ * other thread can run, so that how many it draws differs from run to run. */
 static void retrace(void) {
     static int16_t message = 1;
     int i;
@@ -508,6 +517,9 @@ static void retrace(void) {
     }
     g_retraces++;
     on_program_thread(call_retrace, NULL);
+    if (g_idle_random != NULL && g_retraces % 2 == 0) {
+        g_idle_random();
+    }
     for (i = 0; i < g_client_count; i++) {
         func_80036E00(g_clients[i], (int32_t)port_ptr_to_slot(&message), 0);
     }

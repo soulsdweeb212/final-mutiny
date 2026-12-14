@@ -68,8 +68,9 @@ bool ReadPicture(const std::shared_ptr<Fast::Fast3dWindow>& window, Picture* pic
 bool CheckCorners(Picture* pic);
 
 // Writes the picture read back, top row first, at the framebuffer's size, to a PNG file at path. Returns false after
-// printing why if the file cannot be written. The file holds the picture as drawn from the user's ROM: it belongs in
-// the build folder or elsewhere outside the repository, never in it.
+// printing why if the file cannot be written; one that is there already is only replaced if it is a PNG file
+// (src/log_file.h). The file holds the picture as drawn from the user's ROM: it belongs in the build folder or
+// elsewhere outside the repository, never in it.
 bool SavePicturePng(const Picture& pic, const char* path);
 
 // Writes w x h RGB pixels (3 bytes each, row after row, top row first) to a PNG file at path, uncompressed. Returns false

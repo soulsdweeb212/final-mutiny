@@ -10,6 +10,8 @@
 #include "fast/Fast3dWindow.h"
 #include "fast/interpreter.h"
 
+#include "log_file.h"
+
 namespace fm {
 
 void MatrixFromFloat(Mtx* m, const float f[4][4]) {
@@ -219,15 +221,17 @@ bool SaveRgbPng(const std::vector<uint8_t>& rgb, uint32_t w, uint32_t h, const c
     PutChunk(&file, "IDAT", zlib);
     PutChunk(&file, "IEND", {});
 
-    std::FILE* out = std::fopen(path, "wb");
-    if (out == nullptr || std::fwrite(file.data(), 1, file.size(), out) != file.size()) {
-        std::fprintf(stderr, "could not write %s\n", path);
-        if (out != nullptr) {
-            std::fclose(out);
-        }
+    // The pattern is a PNG file's first 7 bytes, with any first byte; the space stands for the line end among them.
+    std::FILE* out = log_file_open(path, "%*cPNG \x1a%n");
+    if (out == nullptr) {
+        std::fprintf(stderr, "could not write %s: %s\n", path, log_file_error());
         return false;
     }
-    std::fclose(out);
+    bool written = std::fwrite(file.data(), 1, file.size(), out) == file.size();
+    if (std::fclose(out) != 0 || !written) {
+        std::fprintf(stderr, "could not write all of %s\n", path);
+        return false;
+    }
     return true;
 }
 

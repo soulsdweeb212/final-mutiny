@@ -21,6 +21,14 @@
             "problemMatcher": ["$gcc"]
         },
         {
+            "label": "Build (asan)",
+            "detail": "The same with memory checks: AddressSanitizer and UndefinedBehaviorSanitizer",
+            "type": "shell",
+            "command": "{ test -f build/asan/build.ninja || cmake --preset asan; } && cmake --build build/asan",
+            "group": "build",
+            "problemMatcher": ["$gcc"]
+        },
+        {
             "label": "Test: everything, with the test windows",
             "detail": "All the tests. Small windows open and close by themselves.",
             "type": "shell",

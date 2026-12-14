@@ -58,13 +58,21 @@ void game_sdk_set_hooks(const GameSdkHooks *hooks);
  * next time it reads the controllers. */
 void game_sdk_set_plugged(unsigned ports);
 
+/* Gives the function that draws one of the game's random numbers (the game's func_80036110), or NULL, as at first, for
+ * none. It takes the place of the N64's idle thread, which draws them without end while the game waits, so that the
+ * game never goes through the same numbers twice. The port draws one for every second retrace that the game waits for.
+ * A frame takes two, so that is one for each frame; a wait without a frame, as while a match loads, follows the same
+ * rule. Nothing in it depends on a clock, so the same input gives the same numbers on every run. */
+void game_sdk_set_idle_random(uint32_t (*draw)(void));
+
 /* Runs the game: entry (func_80026888) in a thread of its own, with the priority that the N64 gives it, until entry
- * returns, which func_80026888 never does, or until a hook has called game_sdk_stop. task_queue is the address of the
- * queue that the game sends its graphics tasks to (func_80000F8C's result); NULL if it sends none.
+ * returns, which func_80026888 never does, or until game_sdk_stop is called. task_queue is the address of the queue
+ * that the game sends its graphics tasks to (func_80000F8C's result); NULL if it sends none.
  * The game's threads are gone when this returns, but the game's variables are as it left them. */
 void game_sdk_run(void (*entry)(void), const void *task_queue);
 
-/* Ends game_sdk_run. Only a hook may call it, and it takes effect when the hook returns. */
+/* Ends game_sdk_run. Called by a hook, it takes effect when the hook returns. Called on one of the game's threads, by a
+ * function of the port that the game has called, it does not return. */
 void game_sdk_stop(void);
 
 /* How many retraces the game has waited for since game_sdk_run started. */

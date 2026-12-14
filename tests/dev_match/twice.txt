@@ -1,0 +1,4 @@
+# The same short match twice: both men have little health, and the seed is one whose match is over soon. The second one
+# must go as the first did, although it starts in the memory that the first has used.
+first  seed=24 health=10
+second seed=24 health=10

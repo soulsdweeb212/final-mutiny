@@ -8,6 +8,7 @@
  *   no-queue   sends to a queue that was never created: the program stops
  *   endless    a song that nobody stops: "FAIL: the song ended"
  *   dropped    a thread waits on the retraces' queue for a message that never comes: the program stops
+ *   idle       two random numbers where one is due: "FAIL: a random number for every second retrace"
  *   stick      the hook gives the stick's two numbers in the wrong order: "FAIL: the hook's buttons and stick"
  * Exit code: 0 passed, 1 failed, 2 wrong arguments, 3 the port stopped the program. */
 #include <stdint.h>
@@ -157,6 +158,23 @@ static void retrace_main(void) {
     }
 }
 
+/* The random numbers of the N64's idle thread. */
+static uint32_t draw_random(void) {
+    note("r ");
+    if (control("idle")) {
+        note("r ");
+    }
+    return 0;
+}
+
+static int g_returned;
+
+/* A run that the game's side ends: game_sdk_stop, called on one of its threads, does not return. */
+static void stopping_main(void) {
+    game_sdk_stop();
+    g_returned = 1;
+}
+
 static void test_retrace(void) {
     GameSdkHooks hooks = { &g_stop_at, NULL, on_retrace, NULL };
 
@@ -168,7 +186,14 @@ static void test_retrace(void) {
     game_sdk_run(retrace_main, NULL);
     expect_log("R1 m R2 m R3 ", "three retraces, then the end");
     expect(game_sdk_retraces() == 3, "three retraces were counted");
+    g_stop_at = 5;
+    game_sdk_set_idle_random(draw_random);
+    game_sdk_run(retrace_main, NULL);
+    expect_log("R1 m R2 r m R3 m R4 r m R5 ", "a random number for every second retrace");
+    game_sdk_set_idle_random(NULL);
     game_sdk_set_hooks(NULL);
+    game_sdk_run(stopping_main, NULL);
+    expect(!g_returned, "game_sdk_stop ends the thread that calls it");
 }
 
 /* ---- The controllers ---- */
@@ -268,7 +293,7 @@ static void test_sound(void) {
 }
 
 int main(int argc, char **argv) {
-    static const char *const controls[] = { "swap", "deadlock", "no-queue", "endless", "dropped", "stick" };
+    static const char *const controls[] = { "swap", "deadlock", "no-queue", "endless", "dropped", "idle", "stick" };
     size_t i;
 
     exit_on_abort();
@@ -280,7 +305,7 @@ int main(int argc, char **argv) {
         }
     }
     if (argc > 2 || (argc == 2 && g_control[0] == '\0')) {
-        fprintf(stderr, "usage: game_sdk [swap | deadlock | no-queue | endless | dropped | stick]\n");
+        fprintf(stderr, "usage: game_sdk [swap | deadlock | no-queue | endless | dropped | idle | stick]\n");
         return 2;
     }
     if (control("no-queue")) {

@@ -2,7 +2,8 @@
  * decompilation, on the user's ROM:
  * 1. frames: func_80001340 sets the renderer up and starts the render thread func_80003138; then the main thread hands
  *    it frames with nothing to draw and with three graphics tasks, and waits for it (func_80003050, func_800030F4).
- *    The order of every retrace, task and return is compared with the order that the game's code asks for.
+ *    The order of every retrace, random number, task and return is compared with the order that the game's code asks
+ *    for: there is one random number for each frame, and one for a wait of the same length without a frame.
  * 2. stream: func_80011340 reads an animation piece by piece; each piece is compared with the ROM.
  * 3. songs: func_80017C64 changes from song to song, which waits for the old one to end, and func_800036DC waits until
  *    nothing sounds.
@@ -63,6 +64,11 @@ static void on_retrace(void *user, uint32_t number) {
     note("R");
 }
 
+static uint32_t on_random(void) {
+    note("i"); /* for "idle": on the N64 the idle thread draws them */
+    return 0;
+}
+
 static void on_read_pads(void *user, GamePad pads[4]) {
     Seen *seen = user;
 
@@ -107,13 +113,15 @@ int main(int argc, char **argv) {
     rom_attach(&rom);
     res_init();
     game_sdk_set_hooks(&hooks);
+    game_sdk_set_idle_random(on_random);
 
     /* Frame 1 (nothing to draw): the thread starts with two retraces counted, so it goes to work at once; with no task
      * to send it takes one message, a retrace. Frame 2 needs one more retrace before its three tasks, frame 3 both. The
      * call to func_800030F4 takes two, so frame 4 finds them counted. After it func_80003094 takes two and the last
      * func_800030F4 none. Each call returns when the render thread waits for the next frame. */
     game_sdk_run(frame_main, strcmp(g_fault, "no-task-queue") == 0 ? NULL : func_80000F8C());
-    expect_log("ready (R) (RDDD!) (RRDDD!) [RR] (D!) RRend", "the frames");
+    expect_log("ready (R) (RiDDD!) (RRiDDD!) [RRi] (D!) RRiend", "the frames");
+    game_sdk_set_idle_random(NULL);
 
     game_sdk_run(stream_main, NULL);
     game_sdk_run(song_main, NULL);

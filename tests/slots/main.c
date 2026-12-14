@@ -182,6 +182,7 @@ static int check_all(void) {
     uint32_t a;
     uint32_t b;
     uint32_t i;
+    size_t memory;
     int failures = 0;
 
     failures += check(port_slot_count() == 0, "a new table already has handles");
@@ -200,6 +201,8 @@ static int check_all(void) {
     failures += check(port_slot_to_ptr(b) == &g_one[1] && port_slot_to_ptr(a) == &g_one[0],
                       "two handles do not lead back to their own addresses");
     failures += check(port_slot_count() == 2, "two addresses do not count as two handles");
+    memory = port_slot_memory();
+    failures += check(memory > 0, "the table says that it holds no memory");
 
     /* Enough addresses to make the table's hash grow several times; each handle must stay the same across. They come
      * in a mixed order, first the odd ones downwards and then the even ones upwards, and the numbers must follow that
@@ -215,6 +218,7 @@ static int check_all(void) {
         }
     }
     failures += check(port_slot_count() == MANY + 2, "many addresses: the count is not one per address");
+    failures += check(port_slot_memory() > memory, "the table has grown, but holds no more memory than before");
     failures += check(port_ptr_to_slot(&g_one[0]) == a && port_ptr_to_slot(&g_one[1]) == b,
                       "the first two handles changed as the table grew");
 

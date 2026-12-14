@@ -7,8 +7,12 @@
 
 #include "game.h"
 #include "res_convert.h"
+#include "res_log.h"
 
-static uint32_t g_res_loaded;
+/* The crash report (src/crash_report.c) reads these from a signal handler, on whichever thread crashed. */
+static volatile uint32_t g_res_loaded;
+static volatile uint32_t g_res_last;
+static volatile uint32_t g_frame;
 
 /* stdout is flushed first so that everything the program printed before stays in order with the message. abort()
  * rather than exit(): under a debugger the program stops right here, and the call stack shows which game function
@@ -27,7 +31,8 @@ _Noreturn void port_fatal(const char *fmt, ...) {
 
 /* func_80003C94 (the game's resource loader) calls this once a whole resource is in RAM: the one place every resource
  * it loads passes. It checks what the loader passes, counts the call, and turns the numbers of the resources that the
- * game's C reads as plain integers into the PC's byte order (res_convert.c). */
+ * game's C reads as plain integers into the PC's byte order (res_convert.c). Then the resource goes into the resource
+ * log (res_log.c). */
 void port_res_loaded(uint32_t id, void *buf, int32_t size) {
     if (id < 1 || id > GAME_RES_COUNT) {
         port_fatal("port_res_loaded: resource id 0x%X is outside 1..0x%X", id, GAME_RES_COUNT);
@@ -36,9 +41,23 @@ void port_res_loaded(uint32_t id, void *buf, int32_t size) {
         port_fatal("port_res_loaded: resource 0x%X has size %d at %p", id, (int)size, buf);
     }
     g_res_loaded++;
+    g_res_last = id;
     res_convert(id, buf, size);
+    res_log_add(g_frame, id);
 }
 
 uint32_t port_res_loaded_count(void) {
     return g_res_loaded;
+}
+
+uint32_t port_res_last(void) {
+    return g_res_last;
+}
+
+void port_set_frame(uint32_t frame) {
+    g_frame = frame;
+}
+
+uint32_t port_frame(void) {
+    return g_frame;
 }

@@ -60,7 +60,8 @@ parts each are twelve of the game's model records. The viewer checks each id bef
 is not one of the game's (1 to 0x4C02), or a resource of another kind than the option needs (a picture given as a mesh,
 a palette too short for its texture, a mesh larger than the game's 0x600-byte mesh buffer, and so on), ends it with a
 message that says what is wrong. A screenshot shows the game's data from your ROM: save it in the build folder, as
-above, or anywhere outside the repository (git ignores PNG files).
+above, or anywhere outside the repository (git ignores PNG files). If the file is there already, it is only replaced
+when it is a PNG file; any other file stays as it is, and the viewer says so and ends with exit code 1.
 
 ## How it draws the model
 
@@ -169,7 +170,7 @@ viewer ends with exit code 0 when all passed, and 2 when one failed. All subject
 with code 77 when it finds none. A reference that is not what the check expects (written by an older or newer tool, or
 changed by hand) ends the check with a message naming the part that is wrong.
 
-Four tests run it, after one another. From this repository's folder:
+Four tests run it, after one another, and a fifth one is about the screenshot. From this repository's folder:
 
 ```
 ctest --preset debug -R viewer
@@ -181,6 +182,7 @@ ctest --preset debug -R viewer
 | `viewer_check` | runs the check against it; it must pass |
 | `viewer_wrong_reference` | runs the tool with `--wrong-picture 0x4589`, which writes `viewer_ref_wrong.json`: the same reference, except that the picture 0x458A is given the pixels of the picture 0x4589 |
 | `viewer_check_detects_change` | runs the check against the wrong reference; it must end with exit code 2 and say that picture 0x458A is not drawn as the reference shows it (`tools/expect_exit.py` checks both) |
+| `viewer_screenshot_keeps_file` | asks for a screenshot into a text file; the viewer must refuse it with exit code 1 |
 
 The same by hand, from this repository's folder:
 

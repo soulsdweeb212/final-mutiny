@@ -103,8 +103,15 @@ function(fm_game_code target)
         # A pointer cast to a smaller integer, or such an integer cast to a pointer: on the N64 both are 32 bits, on a
         # 64-bit PC the pointer would lose its upper half.
         -Werror=pointer-to-int-cast -Werror=int-to-pointer-cast
-        # In a Debug build, the debug information also holds the game's macros, so a debugger knows their names.
-        $<$<CONFIG:Debug>:-g3>)
+        # In the asan preset, Clang's UndefinedBehaviorSanitizer also compares the type of a function with the type of
+        # the pointer it is called through, down to the names of the records. The game's tables of functions never pass:
+        # each game file declares the records for itself. The decompilation's tools/port_calls.py compares the two sides
+        # of the game's calls instead. GCC has no such check.
+        $<$<AND:$<BOOL:${FM_SANITIZE}>,$<C_COMPILER_ID:Clang>>:-fno-sanitize=function>
+        # In a Debug build, the debug information also holds the game's macros, so a debugger knows their names. Clang
+        # needs an option of its own for that.
+        $<$<CONFIG:Debug>:-g3>
+        $<$<AND:$<CONFIG:Debug>,$<C_COMPILER_ID:Clang>>:-fdebug-macro>)
 endfunction()
 
 # The warnings that files of our own compiled with the game's settings (the viewer's viewer_game.c) are held to, as the
@@ -143,13 +150,17 @@ endif()
 # Our port code, linked into the program and the tests. Besides the ROM check, it holds what the game's C calls in the
 # port: port.h's functions (src/port.c, port_rom_read in src/rom.c, and the heap in src/game_heap.c), the Nintendo and
 # sound functions (src/game_sdk.c), the handles (src/slots.c), the filling of the game's variables
-# (src/game_vars_fill.c, src/overlay.c, src/game_data.c) and the resources' byte order (src/res_convert.c). All of it is
-# built even without game code, so CI compiles it with both of its compilers; what needs the game's variables is only
-# linked into a program that uses game code.
+# (src/game_vars_fill.c, src/overlay.c, src/game_data.c) and the resources' byte order (src/res_convert.c). It also has
+# the resource log (src/res_log.c, src/log_file.c) and the crash report (src/crash_report.c) for the programs that use
+# them. All of it is built even without game code, so CI compiles it with both of its compilers; what needs the game's
+# variables is only linked into a program that uses game code.
 add_library(fm_core STATIC
     src/rom.c
     src/sha1.c
     src/port.c
+    src/log_file.c
+    src/res_log.c
+    src/crash_report.c
     src/game_heap.c
     src/slots.c
     src/game_vars_fill.c
@@ -159,7 +170,8 @@ add_library(fm_core STATIC
     src/res_convert.c)
 # The game's threads (src/game_sdk.c) are threads of the system: pthreads, or Windows' own.
 find_package(Threads REQUIRED)
-target_link_libraries(fm_core PUBLIC Threads::Threads)
+# The crash report (src/crash_report.c) looks up the names of functions, which needs libdl on some Linux systems.
+target_link_libraries(fm_core PUBLIC Threads::Threads ${CMAKE_DL_LIBS})
 target_include_directories(fm_core PUBLIC src)
 fm_strict(fm_core)
 target_compile_definitions(fm_core PRIVATE FM_DECOMP_ROM="${FM_DECOMP_DIR}/baserom.z64")
@@ -223,7 +235,16 @@ add_executable(final-mutiny src/main.c)
 target_link_libraries(final-mutiny PRIVATE fm_core)
 fm_strict(final-mutiny)
 target_compile_definitions(final-mutiny PRIVATE FM_VERSION="${PROJECT_VERSION}")
-if(FM_GAME_CODE)
+# The program file keeps the names of its functions, the game's too, for the crash report (src/crash_report.c).
+set_target_properties(final-mutiny PROPERTIES ENABLE_EXPORTS ON)
+if(TARGET fm_match)
+    # With the match's game files, the program also plays matches without the menus (src/dev/dev_match.c). The game's
+    # ROM loader is among those files, so it must not link fm_resources as well, only the code that calls the loader.
+    target_sources(final-mutiny PRIVATE src/resources.c src/dev/dev_match.c src/dev/dev_memory.c src/dev/match_log.c
+                                        src/dev/match_setup.c)
+    target_link_libraries(final-mutiny PRIVATE fm_match)
+    target_compile_definitions(final-mutiny PRIVATE FM_GAME_CODE FM_MATCH)
+elseif(FM_GAME_CODE)
     # With game code, the program runs the game's ROM loader after the ROM check (src/main.c).
     target_link_libraries(final-mutiny PRIVATE fm_resources)
     target_compile_definitions(final-mutiny PRIVATE FM_GAME_CODE)
@@ -259,6 +280,7 @@ if(BUILD_TESTING)
     fm_control(game_sdk no-queue "stopped: func_80036E00 \\(osSendMesg\\): queue .* was never created")
     fm_control(game_sdk endless "FAIL: the song ended")
     fm_control(game_sdk dropped "stopped: a game thread has waited for 600 retraces in a row")
+    fm_control(game_sdk idle "FAIL: a random number for every second retrace")
     fm_control(game_sdk stick "FAIL: the hook's buttons and stick")
 
     # The handle table (src/slots.c), the filling of the game's variables on a small map of the test's own
@@ -339,6 +361,12 @@ if(BUILD_TESTING)
             PASS_REGULAR_EXPRESSION "is not as the match left it")
     endif()
 
+    # The debugging tools: the crash report, the resource log, gdb's line for a man, and a planted read past a table.
+    include(tests/debug_kit/tests.cmake)
+
+    # Matches without the menus and without a window.
+    include(tests/dev_match/tests.cmake)
+
     # The program itself, started with a ROM that does not exist: it must start and say so. CI runs it, with no ROM.
     add_test(NAME rom_missing COMMAND final-mutiny ${CMAKE_BINARY_DIR}/no-rom-here.z64)
     set_tests_properties(rom_missing PROPERTIES PASS_REGULAR_EXPRESSION "no-rom-here\\.z64: file not found")
@@ -413,7 +441,7 @@ if(FM_BUILD_HELLO)
     # builds display lists must use the same one. Its headers include <windows.h> on Windows, whose min and max macros
     # would break std::min and std::max. f3d_o2r: the programs open f3d.o2r, LibUltraShip's shaders, when they start.
     add_library(fm_window STATIC src/context.cpp src/frame.cpp src/opengl_check.cpp src/debug.cpp)
-    target_link_libraries(fm_window PUBLIC libultraship)
+    target_link_libraries(fm_window PUBLIC libultraship PRIVATE fm_core)
     target_include_directories(fm_window PUBLIC src)
     target_compile_definitions(fm_window PUBLIC F3DEX_GBI_2 $<$<PLATFORM_ID:Windows>:NOMINMAX>)
     fm_strict(fm_window)
@@ -482,12 +510,22 @@ if(FM_BUILD_HELLO)
                     WORKING_DIRECTORY ${CMAKE_BINARY_DIR})
                 set_tests_properties(viewer_check_detects_change PROPERTIES
                     FIXTURES_REQUIRED viewer_wrong_reference SKIP_RETURN_CODE 77)
+
+                # A screenshot never replaces a file that is not a picture (src/log_file.h). Without a ROM, only --check
+                # ends with 77, so here the viewer's message says that the test is to be skipped.
+                file(WRITE ${CMAKE_BINARY_DIR}/viewer_no_picture.txt "Not a picture.\n")
+                add_test(NAME viewer_screenshot_keeps_file
+                    COMMAND ${Python3_EXECUTABLE} ${PROJECT_SOURCE_DIR}/tools/expect_exit.py 1
+                            "could not write .*viewer_no_picture.txt: this file is not an older one of the same kind"
+                            $<TARGET_FILE:viewer> --screenshot ${CMAKE_BINARY_DIR}/viewer_no_picture.txt
+                    WORKING_DIRECTORY ${CMAKE_BINARY_DIR})
+                set_tests_properties(viewer_screenshot_keeps_file PROPERTIES SKIP_REGULAR_EXPRESSION "No ROM found: ")
                 if(FM_SANITIZE)
                     # In the asan preset the window's GPU driver and SDL's sound thread keep a few blocks to the end
                     # that the program cannot free (hello shows the same ones), and LeakSanitizer would report them
                     # and fail the test. So these tests run without LeakSanitizer; AddressSanitizer's memory errors
                     # and UndefinedBehaviorSanitizer still stop the viewer and fail it.
-                    set_tests_properties(viewer_check viewer_check_detects_change PROPERTIES
+                    set_tests_properties(viewer_check viewer_check_detects_change viewer_screenshot_keeps_file PROPERTIES
                         ENVIRONMENT "ASAN_OPTIONS=detect_leaks=0")
                 endif()
             else()

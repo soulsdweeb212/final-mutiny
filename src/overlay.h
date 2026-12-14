@@ -9,4 +9,10 @@
  * its variables that start as zeros. */
 void port_overlay_load(const int32_t *row);
 
+/* Calls hook(number) at the end of each port_overlay_load, with the overlay's number: 1 at the start of every pass of
+ * the game's main loop (func_80026888), and 4 right before a match starts. It runs on the game's main thread, so it may
+ * call game functions, and between a match's end and the next one's start every variable may be changed. NULL ends
+ * that. */
+void port_overlay_set_hook(void (*hook)(int number));
+
 #endif

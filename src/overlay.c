@@ -14,12 +14,20 @@
  * Adapted in part from Turnbuckle Dive's src/game_vars.c (MIT, Copyright (c) 2026 soulsdweeb212). */
 #include "overlay.h"
 
+#include <stddef.h>
+
 #include "game.h"
 #include "game_vars.h"
 
 /* Where an overlay starts in the ROM tells which one it is. */
 #define OVERLAY1_ROM 0x57310u
 #define OVERLAY4_ROM 0x144BE0u
+
+static void (*g_hook)(int number);
+
+void port_overlay_set_hook(void (*hook)(int number)) {
+    g_hook = hook;
+}
 
 void port_overlay_load(const int32_t *row) {
     const GameVarSection *data = &game_var_map.sections[GAME_VARS_OVL4_DATA];
@@ -33,6 +41,9 @@ void port_overlay_load(const int32_t *row) {
     if (words[0] == OVERLAY1_ROM) {
         /* The main loop loads overlay 1, the menus' common part, at the start of every pass, also when the pass only
          * runs a match. Nothing of it is in this program, and the match's own overlay then takes its place. */
+        if (g_hook != NULL) {
+            g_hook(1);
+        }
         return;
     }
     if (words[0] != OVERLAY4_ROM) {
@@ -50,4 +61,7 @@ void port_overlay_load(const int32_t *row) {
                    words[5], words[6], words[7], words[8]);
     }
     game_vars_load_overlay4();
+    if (g_hook != NULL) {
+        g_hook(4);
+    }
 }
