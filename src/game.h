@@ -59,7 +59,8 @@ void port_heap_free(void *block);
 /* How many times the game has called port_res_loaded since the program started (src/port.c). */
 uint32_t port_res_loaded_count(void);
 
-/* ---- Game variables the port defines until the game's data is compiled (src/game_data.c) ---- */
+/* ---- Game variables that the port's own code uses ----
+ * The build defines the main program's (src/game_vars.h), and src/game_data.c the two of overlay 1. */
 
 /* The resource table as the ROM has it, big-endian, and each resource's size once loaded, in the PC's byte order. */
 extern uint32_t *D_80062C10;
@@ -83,8 +84,8 @@ extern uint8_t D_80052CD4[8];
 extern uint8_t D_80052CDC[8];
 extern uint8_t D_F3780[48];
 
-/* Copies the game data above that the game keeps in its ROM from the attached ROM (rom_attach in src/rom.h), so the
- * game's code sees the values the N64 would. res_init (src/resources.h) calls it before any game code runs. */
+/* Fills the main program's variables and overlay 1's two from the attached ROM (rom_attach in src/rom.h), so the game's
+ * code sees the values the N64 would. res_init (src/resources.h) calls it before any game code runs. */
 void game_data_init(void);
 
 #endif

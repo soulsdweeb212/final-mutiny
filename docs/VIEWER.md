@@ -104,8 +104,8 @@ vertices, two triangles, and the palette type RGBA16 again.
 `func_80023E9C` and `func_8002365C` cannot be compiled yet (they keep the sprites in arrays sized for the N64's 4-byte
 pointers), so `viewer/viewer_game.c` and the viewer's frame do their steps, in their order and with their commands, and
 call the game's `func_8000F944`, `func_80010800`, `func_8001072C` and `func_80023250` for the work. The colour comes
-from the game's tables, read from your ROM when the program starts (`src/game_data.c`): for kind 6, orange, (255, 96,
-0), at three quarters' strength (alpha 191). The camera faces the sprite.
+from the game's tables, read from your ROM when the program starts (`src/game_vars_fill.c`): for kind 6, orange, (255,
+96, 0), at three quarters' strength (alpha 191). The camera faces the sprite.
 
 ## How it draws a picture
 
@@ -271,7 +271,7 @@ at its `(gdb)` prompt: `continue` runs on, to the next part, and `quit` ends.
 | `viewer/viewer.h` | what the three files share, in plain C types |
 | `tools/viewer_ref.py` | the check's reference, computed from the ROM |
 | `tools/expect_exit.py` | runs the check against the wrong reference and checks that it fails as it should |
-| `src/game_data.c` | the game data the game's functions read, copied from your ROM when the program starts |
+| `src/game_data.c`, `src/game_vars_fill.c` | the game data the game's functions read, copied from your ROM when the program starts |
 | `src/context.cpp` | LibUltraShip's start-up, shared with hello |
 | `src/frame.cpp` | matrices, reading the picture back, screenshots, and the walk through a frame's lists |
 | `src/debug.cpp` | the F1 menu bar and the Gfx Debugger's frozen frame |

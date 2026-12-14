@@ -92,7 +92,8 @@ ctest --preset debug
 ```
 
 The first command, *configure*, sets up the build folder `build/debug`, says whether it found your ROM, and says
-whether it compiles the game's code: `Game code: compiled from ...`, or `Game code: not built` with the reason. On its
+whether it compiles the game's code: `Game code: compiled from ...`, or `Game code: not built` with the reason
+([docs/GAME_CODE.md](docs/GAME_CODE.md) lists them). On its
 first run it downloads the libraries and applies the port's fixes to LibUltraShip (see
 [LibUltraShip and its patches](#libultraship-and-its-patches)); after that it works offline. The second command
 compiles everything; the first time, that includes LibUltraShip and SDL3, which takes a few minutes. The third runs
@@ -103,10 +104,16 @@ the tests:
 | `sha1` | The checksum code gives the known answers for four standard inputs. | no |
 | `rom_order` | A made-up image is recognised in all three byte orders with the same checksum, and is refused because it is not the game. A wrong first word, a too-small file and one changed byte are caught. | no |
 | `rom_check` | Your ROM is accepted. Copies of it in `.n64` and `.v64` order, made in memory, are accepted with the same checksum. A copy with one changed byte is refused. No copy is ever written to disk. | yes; listed as skipped without it |
+| `game_sdk`, `game_sdk_...` | The port's versions of the Nintendo and sound functions: messages, threads, retraces, controllers and songs. Each `game_sdk_...` test plants one mistake, which must be reported. | no |
+| `slots`, `slots_...` | The table of handles, the 4-byte numbers that stand for addresses in some of the game's records. Four wrong uses must stop the program. | no |
+| `game_vars_fill`, `game_vars_fill_...`, `game_vars_tool` | How the game's variables are defined and filled, on a small made-up example. Each planted mistake must be reported. | no |
 | `rom_missing` | The program, started with a ROM path that does not exist, says "file not found". | no |
 | `opengl_check` | How the program finds out whether OpenGL can draw: OpenGL versions from 3.0 up are accepted and older ones refused with the reason, and SDL's dummy screen, which has no OpenGL, gives a reason too. | no |
 | `rom_loader` | Only with game code. The game's own loader loads all 19458 resources of your ROM, and they equal what a second, separate reader finds (one checksum over them all); also from `.n64` and `.v64` copies made in memory. The game's heap gives back every block it takes. | yes; listed as skipped without it |
 | `rom_loader_detects_change` | Only with game code. `rom_loader` with one byte of a resource changed after loading must fail on the checksum. | yes |
+| `game_vars`, `game_vars_...` | Only with game code. All the game's variables that a match uses, filled from your ROM, equal what a second, separate reader works out; and loading the match's part again gives them their first values again. Planted mistakes must be reported. | yes; listed as skipped without it |
+| `res_convert`, `res_convert_fault_...` | Only with game code. Every resource that a match loads has its numbers in the PC's byte order, and the game's functions read from it what the N64's own instructions read. Planted mistakes must be reported. | yes; listed as skipped without it |
+| `game_sdk_frame`, `game_sdk_frame_...` | Only with game code. The game's own render thread, animation reader, songs and controller code run on the port's Nintendo functions. Planted mistakes must be reported. | yes; listed as skipped without it |
 | `viewer_reference` | Only with game code. `tools/viewer_ref.py`, a second, separate reader written in Python, works out from your ROM what the asset viewer's subjects must look like, pixel by pixel, into the build folder. | yes; listed as skipped without it |
 | `viewer_check` | Only with game code. The asset viewer draws a corner of the ring from two sides, an effect sprite and a picture with the game's own code, reads each back and compares it with that reference ([docs/VIEWER.md](docs/VIEWER.md)). | yes; listed as skipped without it |
 | `viewer_wrong_reference`, `viewer_check_detects_change` | Only with game code. The same check against a reference that is wrong on purpose must fail. | yes; listed as skipped without it |
@@ -184,8 +191,8 @@ A *preset* is a named set of build settings, kept in `CMakePresets.json`. Each o
 
 **VS Code** (connected to WSL): open the `final-mutiny` folder and install the C/C++ and CMake Tools extensions it
 suggests. In the Run and Debug view, pick "Debug Final Mutiny", "Debug hello window" or "Debug asset viewer" and press
-F5: VS Code builds that program and starts it under the debugger. The first time, CMake Tools asks for a configure preset: pick Debug. F7 only
-builds.
+F5: VS Code builds that program and starts it under the debugger. The first time, CMake Tools asks for a configure
+preset: pick Debug. F7 only builds.
 
 **The tests and their windows in VS Code.** Terminal, Run Task... lists them (`.vscode/tasks.json`); each builds first:
 

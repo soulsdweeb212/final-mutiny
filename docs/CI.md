@@ -92,8 +92,10 @@ The steps below have the same names as on GitHub.
 4. *Build*: `cmake --build --preset debug`.
 5. *Run the tests*: `ctest --preset debug`. The tests are `sha1` (known SHA-1 answers), `rom_order` (a made-up image
    in all three byte orders), `rom_missing` (the program starts with a ROM path that does not exist and must say
-   "file not found") and `opengl_check` (how the program finds out whether OpenGL can draw, on SDL's dummy screen,
-   which has none). `rom_check` needs your ROM; CI must never have one, so CTest lists it as skipped.
+   "file not found"), `opengl_check` (how the program finds out whether OpenGL can draw, on SDL's dummy screen, which
+   has none), `game_sdk` (the port's Nintendo and sound functions), `slots` (the handle table), and `game_vars_fill` and
+   `game_vars_tool` (the filling of the game's variables, on a made-up example), with a test for each mistake that
+   these must report. `rom_check` needs your ROM; CI must never have one, so CTest lists it as skipped.
 6. *Check hello's picture*: in `build/debug`, `xvfb-run ./hello --check --frames 30`. hello draws 30 frames; after the
    third it reads the picture back and checks the white markers in its corners, the shapes placed with
    `gSPForceMatrix` and `gSPModifyVertex`, and the colours of eight squares: textures read through IA16 and RGBA16
@@ -145,8 +147,9 @@ cd build/debug && ./hello --check --frames 30
 
 Under WSL, hello's window opens on your desktop, so no virtual screen is needed. With your ROM in the decompilation's
 folder next to the repository, `ctest` also runs `rom_check` on it, and with game code the tests CI never builds:
-`rom_loader` and the asset viewer's checks, whose window opens on your desktop too. To build exactly what CI builds, with no ROM, point
-`FM_DECOMP_DIR` at a folder that does not exist, in a build folder of its own. From the repository folder:
+`rom_loader`, `game_vars`, `res_convert`, `game_sdk_frame` and the asset viewer's checks, whose window opens on your
+desktop too. To build exactly what CI builds, with no ROM, point `FM_DECOMP_DIR` at a folder that does not exist, in a
+build folder of its own. From the repository folder:
 
 ```
 cmake -S . -B build/no-rom -G Ninja -DCMAKE_BUILD_TYPE=Debug -DFM_DECOMP_DIR=/nonexistent

@@ -1,8 +1,8 @@
 # The game's code
 
 Final Mutiny runs the game's own C code, compiled from the decompilation, not a rewrite of it. This page says where
-that code comes from, how it is compiled, how the port and the game meet, and how the first game code, the ROM loader,
-is tested and stepped through. The game's display-list code that comes next is tested and shown by the asset viewer
+that code comes from, how it is compiled, how the port and the game meet, how the game's variables get their values,
+and how all of it is tested and stepped through. The game's display-list code is tested and shown by the asset viewer
 ([VIEWER.md](VIEWER.md)).
 
 This page is adapted from Turnbuckle Dive's `docs/GAME_CODE.md` (MIT, Copyright (c) 2026 soulsdweeb212).
@@ -22,13 +22,29 @@ The build compiles the game's files in place from that folder; this repository k
 | `Game code: compiled from ...` | The decompilation is there, on a branch with `include/port.h`, and the compiler is GCC or Clang. |
 | `Game code: not built (no decompilation in ...)` | No `include/common.h` in `FM_DECOMP_DIR`. This is the case on CI. |
 | `Game code: not built (... has no include/port.h ...)` | The decompilation is on a branch without the PC code, such as `main`: check out `port-groundwork`. |
+| `Game code: not built (... has no port/game_vars.tsv ...)` | The branch is older than the map of the game's variables (below): update it. |
+| `Game code: not built (no Python 3 ...)` | A small Python program writes the C of the game's variables. |
 | `Game code: not built (... MSVC's options)` | Visual Studio's compiler, or clang-cl, which CMake also reports as MSVC. The game's settings are not written in their form yet. |
 
 Without game code, `final-mutiny` only checks the ROM, and the tests that need game code are not built.
 
+With game code, a second line is about the match program:
+
+| Configure prints | Why |
+| :-- | :-- |
+| `Match: compiled from 1280 game files` | The number of files that the decompilation's `tools/port_filelist.py` lists. |
+| a warning, `Match: not built. ...` | That tool could not list them, and its message follows. It reads data that the decompilation's `build.py` extracts from the ROM, so run that once. The other programs are built all the same. |
+
 ## What is compiled so far
 
-The game's ROM loader and heap, seven files of the decompilation's `src/main` (the `fm_game` library):
+Two libraries hold game files. `fm_game` has the few that `final-mutiny` and the asset viewer run. `fm_match`
+(`cmake/match.cmake`) has all 1,280 that a match needs: those that a match reaches from its start, and all of overlay
+4. CMake gets that list from the decompilation each time it configures, and configures again when a file that the list
+depends on changes. No program plays a match yet: `fm_match` is linked into the test of the game's variables, which
+also shows that no function and no variable is missing. A program links one of the two libraries, not both, because some
+files are in each.
+
+`fm_game` holds the game's ROM loader and heap, seven files of the decompilation's `src/main`:
 
 | File | What it does |
 | :-- | :-- |
@@ -42,7 +58,7 @@ The game's ROM loader and heap, seven files of the decompilation's `src/main` (t
 All of them except `func_80003D64.c` are a PC version under `TARGET_PC`, and `func_80003D64.c` has one PC line: it reads
 the resource's size as a big-endian word.
 
-The functions that turn a model part, an effect sprite and a picture into display lists, fourteen more files of
+The functions that turn a model part, an effect sprite and a picture into display lists, fifteen more files of
 `src/main` and two of `src/ovl1`, which the asset viewer calls ([VIEWER.md](VIEWER.md)):
 
 | File | What it does |
@@ -82,8 +98,11 @@ beside it in `CMakeLists.txt`.
 The decompilation's `tools/port_check.py` compiles single files with the same settings before a PC change is
 committed there; the two lists must stay the same.
 
-`fm_game` is linked whole (`WHOLE_ARCHIVE`) into every program that uses game code. So when a game file is added, the
-link names every function or variable it needs that the build does not have yet.
+`fm_game` is linked whole (`WHOLE_ARCHIVE`) into every program that uses it, and `fm_match` as object files. So when a
+game file is added, the link names every function or variable it needs that the build does not have yet.
+
+The build uses one compiler. `cmake --build --preset debug --target match_compile_check` has both GCC and Clang read
+every file of the match with the build's settings, and fails on any error or warning (`tools/compile_check.py`).
 
 ## How the port and the game meet
 
@@ -98,15 +117,66 @@ The port provides the game with:
 
 - `port_fatal` (`src/port.c`): prints a message and stops, where the N64 would hang or crash;
 - `port_rom_read` (`src/rom.c`): copies bytes of the checked ROM; a read past its end stops the program;
-- `port_res_loaded` (`src/port.c`): called once per loaded resource. Later steps turn resources into the PC's byte
-  order there;
+- `port_res_loaded` (`src/port.c`): called once per loaded resource. It turns the numbers of five resources into the
+  PC's byte order (`src/res_convert.c`, which says why all others stay as they are);
 - `port_heap_alloc` and `port_heap_free` (`src/game_heap.c`): the game's heap. The N64's heap cannot run on a 64-bit PC
-  as it is (that file says why).
+  as it is (that file says why);
+- `port_ptr_to_slot` and `port_slot_to_ptr` (`src/slots.c`): the handles. Some of the game's records keep their N64
+  layout on the PC, with 4 bytes for each address. Such a field holds a handle, a number that stands for a 64-bit
+  address. The table gives each address one handle for the whole run, counted from 0x51000001, so that a number which
+  is no handle stops the program instead of leading somewhere;
+- `port_overlay_load` (`src/overlay.c`): what is left of loading an overlay (below);
+- the functions of Nintendo's system library and of the sound library that the match calls (`src/game_sdk.c`):
+  messages, threads, the controllers, the retraces, the graphics tasks and the songs. A program that runs the game
+  gives `src/game_sdk.h` its hooks: one draws a display list, one waits for the next retrace, one fills in the
+  controllers. Only one of the game's threads runs at a time, as on the N64, so two runs with the same input do the
+  same.
 
-`src/game_data.c` defines the game variables these files use, until a later step compiles the game's data itself.
-Those whose values the game keeps in its ROM (constants, the effect sprites' colour tables, overlay 1's render settings
-for pictures) it copies from your ROM when the program starts (`game_data_init`, which `res_init` calls first), each
-from the ROM address the N64 loads it from: so this repository holds none of the game's values.
+## The game's variables
+
+On the N64 the game's variables lie in the ROM's data, which is loaded with the code, and in memory that starts as
+zeros. The game's C only declares them. The port defines them and fills them from your ROM, so neither this repository
+nor the program holds a value of the game.
+
+1. **The map.** The decompilation's `port/game_vars.tsv` has a row for each of them: its name, its N64 address, its
+   size on both machines, and how each value in it is turned. The decompilation's `docs/port.md` says how it is made.
+2. **The C.** When CMake configures, `tools/game_vars.py` turns the map into C in the build folder, `game_vars/`. Each
+   object is one variable of its whole size, never a place inside a larger block: GCC and Clang take two names for two
+   objects, and expect an array of 16 bytes or more to start at a multiple of 16.
+3. **The values.** `game_data_init` (`src/game_data.c`), which `res_init` calls before any game code runs, has
+   `src/game_vars_fill.c` fill the main program's variables. It turns each number from the ROM's byte order into the
+   PC's, makes each N64 address a pointer (or a handle, or a function) and each display-list command the PC's 16 bytes.
+   An address that leads to no variable stops the program with the variable's name.
+4. **Overlay 4.** The N64 loads overlay 4, the match's code and data, from the ROM before every match. On the PC its
+   code is part of the program. The game's loader `func_8000073C` calls `port_overlay_load`, which fills the overlay's
+   variables again and clears those that start as zeros. They do not move, so pointers and handles to them stay valid.
+   For overlay 1, the menus' code, the same function does nothing, and any other overlay stops the program.
+
+Two variables of overlay 1, which the picture builders use, are not in the map: `src/game_data.c` defines them by hand.
+
+A program that links only `fm_game` cannot fill overlay 4's variables, whose tables hold the addresses of functions
+that it does not have. A program with `fm_match` hands those functions over first (`game_vars_use_functions`).
+
+## The resources' byte order
+
+Most resources are read byte by byte, or stay big-endian because LibUltraShip's renderer reads them so. Five hold
+numbers that the game reads as plain C integers. `src/res_convert.c` lists every resource of the match by kind and turns
+those five when `port_res_loaded` reports them. A resource that only the menus load is not sorted yet.
+
+## Tests of the match's parts
+
+None of them opens a window, and each planted mistake, a test of its own, must be reported:
+
+| Test | Source | What it does |
+| :-- | :-- | :-- |
+| `slots` | `tests/slots` | The handles' rules, also from several threads. No ROM. |
+| `game_vars_fill`, `game_vars_tool` | `tests/game_vars` | The filling and `tools/game_vars.py`, on a small map of the test's own. No ROM. |
+| `game_vars`, `game_vars_reload` | `tests/game_vars` | All variables after the fill, compared by a separate reader in Python; then overlay 4 loaded again after every variable was overwritten. |
+| `game_sdk` | `tests/game_sdk/main.c` | The system and sound functions by themselves. No ROM. |
+| `game_sdk_frame` | `tests/game_sdk/frame.c` | The same under the game's own render thread, animation reader, songs and controllers. |
+| `res_convert` | `tests/res_convert` | Every resource of the match, and the game's functions that read them beside the ROM's own instructions, which a small interpreter runs. |
+
+`game_vars` compares the variables with the map, so it cannot tell whether the map is right.
 
 ## The ROM loader test
 
@@ -154,7 +224,9 @@ resource" asks for the id and does the same.
 
 1. In the decompilation, on `port-groundwork`: give the file what it needs for the PC under `TARGET_PC`, and check it
    with `python3 tools/port_check.py FILE`, then with a full build (the decompilation's `docs/port.md`).
-2. Here: add the file to `fm_game` in `CMakeLists.txt`. The link then names whatever the file needs that is still
-   missing.
-3. Declare in `src/game.h` what the port calls or defines of it, and build: `src/game_check.c` compares it with the
+2. Here: a file of the match needs no step, as CMake takes the list from the decompilation. For `fm_game`, add the file
+   in `CMakeLists.txt`. The link then names whatever the file needs that is still missing.
+3. If a file uses a variable that the map does not have yet, write the map again in the decompilation
+   (`python3 tools/port_data.py`).
+4. Declare in `src/game.h` what the port calls or defines of it, and build: `src/game_check.c` compares it with the
    decompilation's declarations.

@@ -28,6 +28,7 @@
 #include <stdlib.h>
 #include <string.h>
 
+#include "res_convert.h"
 #include "resources.h"
 #include "rom.h"
 #include "sha1.h"
@@ -115,6 +116,9 @@ static int scan_rom(const Rom *rom, uint32_t flip, Scan *scan) {
                    (int)D_800A945C);
             ok = 0;
         }
+        /* The load turned a few resources' numbers into the PC's byte order. A second conversion turns them back, so
+         * that the digest is of the ROM's bytes (src/res_convert.h). */
+        res_convert(id, buf, desc.size);
         if (id == flip && desc.size > 0) {
             buf[desc.size / 2] ^= 0x01;
         }

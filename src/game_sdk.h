@@ -1,0 +1,140 @@
+/* The port's versions of the Nintendo and sound functions that the match program calls (src/game_sdk.c), and the
+ * hooks through which a program that runs the game sees its frames, paces them and gives it its controllers. C and C++.
+ *
+ * A program runs the game like this:
+ *
+ *     game_sdk_set_hooks(&hooks);                         optional: without hooks it runs at full speed, unseen
+ *     game_sdk_run(func_80026888, func_80000F8C());       returns after game_sdk_stop()
+ *
+ * Adapted in part from Turnbuckle Dive's src/game_sdk.h (MIT, Copyright (c) 2026 soulsdweeb212). */
+#ifndef FM_GAME_SDK_H
+#define FM_GAME_SDK_H
+
+#include <stdint.h>
+
+#ifdef __cplusplus
+extern "C" {
+#endif
+
+/* ---- For the program that runs the game ---- */
+
+/* One controller's state as the game reads it: the N64's button bits (A is 0x8000) and stick. */
+typedef struct {
+    uint16_t buttons;
+    int8_t stick_x;
+    int8_t stick_y;
+} GamePad;
+
+/* One graphics task, as the draw hook gets it. The commands and everything they point at belong to the game, which
+ * writes over them later: the hook draws them, or copies them, before it returns. */
+typedef struct {
+    const void *commands; /* the display list: port.h's 16-byte Gfx, the last one G_ENDDL */
+    uint32_t count;       /* how many commands, the last one included */
+    void *framebuffer;    /* the frame buffer the game draws this frame into (port.h's GfxTask.framebuffer) */
+    int last;             /* 1 for the frame's last task: the N64 shows the frame buffer after it */
+} GameSdkTask;
+
+/* What a program that runs the game provides. Every function may be NULL. All of them are called on the thread that
+ * called game_sdk_run, while the game stands still, so they may use the window and read the game's variables. They must
+ * not call a game function that waits for a message. */
+typedef struct {
+    void *user; /* the first argument of every hook */
+    /* Draws one graphics task. The game takes it as finished when the hook returns. */
+    void (*draw)(void *user, const GameSdkTask *task);
+    /* One vertical retrace, of which the N64 has 60 a second: a program that shows the game waits here for the next
+     * one. It should wait until retrace `number` is due by a clock of its own, and return at once when that moment has
+     * passed: on the N64 the retraces go on while the game works. number counts them from 1. The game only sees the
+     * retraces that it waits for, two for each frame it draws. */
+    void (*retrace)(void *user, uint32_t number);
+    /* Fills the four controllers' states, which are all zeros (nothing pressed) when it is called. Called once for each
+     * time the game reads the controllers. */
+    void (*read_pads)(void *user, GamePad pads[4]);
+} GameSdkHooks;
+
+/* Sets the hooks (copied), or none with NULL. */
+void game_sdk_set_hooks(const GameSdkHooks *hooks);
+
+/* Which controllers are plugged in: bit n for controller n + 1. All four (0xF) at first. The game sees a change the
+ * next time it reads the controllers. */
+void game_sdk_set_plugged(unsigned ports);
+
+/* Runs the game: entry (func_80026888) in a thread of its own, with the priority that the N64 gives it, until entry
+ * returns, which func_80026888 never does, or until a hook has called game_sdk_stop. task_queue is the address of the
+ * queue that the game sends its graphics tasks to (func_80000F8C's result); NULL if it sends none.
+ * The game's threads are gone when this returns, but the game's variables are as it left them. */
+void game_sdk_run(void (*entry)(void), const void *task_queue);
+
+/* Ends game_sdk_run. Only a hook may call it, and it takes effect when the hook returns. */
+void game_sdk_stop(void);
+
+/* How many retraces the game has waited for since game_sdk_run started. */
+uint32_t game_sdk_retraces(void);
+
+/* ---- For the game ----
+ * The functions that the game's files call, with Nintendo's names beside them. game_sdk.c says what each does. Where
+ * port_decls.h declares one, the types are the same: tests/game_sdk/frame_game.c includes both, so a difference stops
+ * the build. The game's files declare the others themselves, some with other types that pass the same values (an s32 0
+ * for "no message", void for a result that nobody reads). */
+
+/* libultra: message queues, events and threads */
+void func_80036B60(void *mq, void *msgs, int32_t count);                          /* osCreateMesgQueue */
+int32_t func_80036CD0(void *mq, void *msg, int32_t wait);                         /* osRecvMesg */
+int32_t func_80036E00(void *mq, int32_t msg, int32_t wait);                       /* osSendMesg */
+void func_80036F30(int32_t event, void *mq, int32_t msg);                         /* osSetEventMesg */
+void func_80037520(void *thread, int32_t id, void (*entry)(void), int32_t arg, void *stack,
+                   int32_t priority);                                             /* osCreateThread */
+void func_800376E0(void *thread);                                                 /* osStartThread */
+void func_80000D38(void *sc, void *client, void *mq);                             /* osScAddClient */
+int32_t func_8002E980(int32_t mask);                                              /* osSetIntMask */
+
+/* libultra: the cartridge and the caches */
+void *port_osCartRomInit(void);                                                   /* osCartRomInit */
+int32_t func_8002EDA0(void *handle, void *request, int32_t direction);            /* osEPiStartDma */
+void port_osInvalDCache(void *address, int32_t size);                             /* osInvalDCache */
+void func_800343C0(void *address, int32_t size);                                  /* osInvalICache */
+void func_80034440(void *address, int32_t size);                                  /* osWritebackDCache */
+void func_800344C0(void);                                                         /* osWritebackDCacheAll */
+
+/* libultra: the controllers and the Rumble Pak */
+int32_t func_80034770(void *mq, void *plugged, void *status);                     /* osContInit */
+int32_t func_80034A80(int32_t count);                                             /* osContSetCh */
+int32_t func_800344F0(void *mq);                                                  /* osContStartQuery */
+void func_80034570(void *status);                                                 /* osContGetQuery */
+int32_t func_80034590(void *mq);                                                  /* osContStartReadData */
+void func_80034618(void *pads);                                                   /* osContGetReadData */
+int32_t func_800399D4(void *mq, void *pak, int32_t channel);                      /* osMotorInit */
+int32_t func_80039890(void *pak, int32_t on);                                     /* __osMotorAccess */
+
+/* libultra: video */
+void func_80038250(void *mode);                                                   /* osViSetMode */
+void func_800382A0(int32_t features);                                             /* osViSetSpecialFeatures */
+void func_80038410(float scale);                                                  /* osViSetYScale */
+void func_800387C0(int32_t black);                                                /* osViBlack */
+
+/* libmus */
+void func_80026F60(void *config);                                                 /* MusInitialize */
+void func_80027AD8(void *bank, void *waves);                                      /* MusPtrBankInitialize */
+void func_80027CA0(void *bank);                                                   /* MusFxBankInitialize */
+void func_80027D38(void *bank);                                                   /* MusFxBankSetSingle */
+void func_80027D50(void *bank, void *pointers);                                   /* MusFxBankSetPtrBank */
+void func_800271E8(int32_t classes, int16_t volume);                              /* MusSetMasterVolume */
+int32_t func_80027214(void *song);                                                /* MusStartSong */
+int32_t func_80027494(int16_t number);                                            /* MusStartEffect */
+int32_t func_80027514(int16_t number, int16_t volume, int16_t pan, int16_t restart,
+                      int16_t priority);                                          /* MusStartEffect2 */
+void func_8002762C(int32_t classes, int32_t speed);                               /* MusStop */
+int32_t func_800276F8(int32_t classes);                                           /* MusAsk */
+int32_t func_80027778(int32_t handle, int16_t speed);                             /* MusHandleStop */
+int32_t func_8002782C(int32_t handle);                                            /* MusHandleAsk */
+int32_t func_80027884(int32_t handle, int16_t volume);                            /* MusHandleSetVolume */
+int32_t func_80027A50(int32_t handle, int16_t reverb);                            /* MusHandleSetReverb */
+
+/* rspboot, the RSP's boot code: the game puts its address, and func_80040450's distance from it, in each task. */
+extern char func_80040380[0xD0];
+extern char func_80040450[1];
+
+#ifdef __cplusplus
+}
+#endif
+
+#endif

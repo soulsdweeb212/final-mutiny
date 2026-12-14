@@ -91,8 +91,9 @@ function(fm_game_code target)
         # No fused multiply-add: the N64 rounds a*b before it adds c, and rounding once instead of twice can change a
         # float result.
         -ffp-contract=off
-        # Every local variable starts as zero. A game function that reads a local before it sets it reads whatever the
-        # N64's stack held; with zeros the PC gives the same result on every run.
+        # Local variables in memory start as zero, and with Clang (or without optimisation) the others too. GCC does not
+        # do that for a number that it keeps in a register from -Og on: a read before the first write gives any value
+        # there. The places that GCC and Clang name were read: none of them can happen in a match.
         -ftrivial-auto-var-init=zero
         # A call to a function that has no declaration: the compiler would take its result as a 32-bit int, which cuts
         # a returned 64-bit pointer in half.
@@ -110,10 +111,12 @@ endfunction()
 # port's other code is: -Wall -Wextra (-Wpedantic is left out: the game's headers use GCC extensions on purpose).
 set(FM_GAME_WARNINGS -Wall -Wextra)
 
-# Game code is built when the decompilation is there, with the game's PC code, and the compiler is GCC or Clang, whose
-# options and extensions the game's C needs. Otherwise the build leaves it out and final-mutiny only checks the ROM: on
-# CI, which has no copy of the decompilation, and with MSVC's options (Visual Studio's compiler, and clang-cl, which
-# CMake also reports as MSVC). Configure prints which case it is.
+# Game code is built when the decompilation is there, with the game's PC code and the map of the game's variables, the
+# compiler is GCC or Clang, whose options and extensions the game's C needs, and there is a Python 3, which writes the
+# C of those variables. Otherwise the build leaves it out and final-mutiny only checks the ROM: on CI, which has no copy
+# of the decompilation, and with MSVC's options (Visual Studio's compiler, and clang-cl, which CMake also reports as
+# MSVC). Configure prints which case it is.
+find_package(Python3 COMPONENTS Interpreter)
 set(FM_GAME_CODE OFF)
 if(MSVC)
     message(STATUS "Game code: not built (the game's C needs GCC or Clang, and this compiler takes MSVC's options)")
@@ -127,22 +130,36 @@ elseif(NOT EXISTS ${FM_DECOMP_DIR}/include/port.h)
     # without it has none of that code, and its game files would stop the build here with errors.
     message(STATUS "Game code: not built (${FM_DECOMP_DIR} has no include/port.h, the start of the game's PC code: "
                    "check out the decompilation's port-groundwork branch)")
+elseif(NOT EXISTS ${FM_DECOMP_DIR}/port/game_vars.tsv)
+    message(STATUS "Game code: not built (${FM_DECOMP_DIR} has no port/game_vars.tsv, the map of the game's variables: "
+                   "update the decompilation's port-groundwork branch)")
+elseif(NOT Python3_FOUND)
+    message(STATUS "Game code: not built (no Python 3, which writes the C of the game's variables)")
 else()
     set(FM_GAME_CODE ON)
     message(STATUS "Game code: compiled from ${FM_DECOMP_DIR}")
 endif()
 
 # Our port code, linked into the program and the tests. Besides the ROM check, it holds what the game's C calls in the
-# port: port.h's functions (src/port.c, port_rom_read in src/rom.c, and the heap in src/game_heap.c) and the game
-# variables that the port defines until the game's data is compiled (src/game_data.c). All of it is built even without
-# game code, so CI compiles it with both of its compilers; the heap and the variables are only linked into a program
-# that uses game code.
+# port: port.h's functions (src/port.c, port_rom_read in src/rom.c, and the heap in src/game_heap.c), the Nintendo and
+# sound functions (src/game_sdk.c), the handles (src/slots.c), the filling of the game's variables
+# (src/game_vars_fill.c, src/overlay.c, src/game_data.c) and the resources' byte order (src/res_convert.c). All of it is
+# built even without game code, so CI compiles it with both of its compilers; what needs the game's variables is only
+# linked into a program that uses game code.
 add_library(fm_core STATIC
     src/rom.c
     src/sha1.c
     src/port.c
     src/game_heap.c
-    src/game_data.c)
+    src/slots.c
+    src/game_vars_fill.c
+    src/overlay.c
+    src/game_data.c
+    src/game_sdk.c
+    src/res_convert.c)
+# The game's threads (src/game_sdk.c) are threads of the system: pthreads, or Windows' own.
+find_package(Threads REQUIRED)
+target_link_libraries(fm_core PUBLIC Threads::Threads)
 target_include_directories(fm_core PUBLIC src)
 fm_strict(fm_core)
 target_compile_definitions(fm_core PRIVATE FM_DECOMP_ROM="${FM_DECOMP_DIR}/baserom.z64")
@@ -198,6 +215,10 @@ if(FM_GAME_CODE)
     fm_strict(fm_resources)
 endif()
 
+if(FM_GAME_CODE)
+    include(cmake/match.cmake)
+endif()
+
 add_executable(final-mutiny src/main.c)
 target_link_libraries(final-mutiny PRIVATE fm_core)
 fm_strict(final-mutiny)
@@ -223,6 +244,101 @@ if(BUILD_TESTING)
     add_test(NAME rom_check COMMAND test_rom)
     set_tests_properties(rom_check PROPERTIES SKIP_RETURN_CODE 77)
 
+    # The port's Nintendo and sound functions without game code (tests/game_sdk/main.c says what it checks): no ROM
+    # needed. Each of its controls plants a fault, which the test must report or the port must stop at.
+    add_executable(game_sdk tests/game_sdk/main.c)
+    target_link_libraries(game_sdk PRIVATE fm_core)
+    fm_strict(game_sdk)
+    add_test(NAME game_sdk COMMAND game_sdk)
+    function(fm_control program control message)
+        add_test(NAME ${program}_${control} COMMAND ${program} ${control})
+        set_tests_properties(${program}_${control} PROPERTIES SKIP_RETURN_CODE 77 PASS_REGULAR_EXPRESSION "${message}")
+    endfunction()
+    fm_control(game_sdk swap "FAIL: the messages come out in the order they went in")
+    fm_control(game_sdk deadlock "stopped: every game thread waits .* main thread \\(id 6\\) waits to receive")
+    fm_control(game_sdk no-queue "stopped: func_80036E00 \\(osSendMesg\\): queue .* was never created")
+    fm_control(game_sdk endless "FAIL: the song ended")
+    fm_control(game_sdk dropped "stopped: a game thread has waited for 600 retraces in a row")
+    fm_control(game_sdk stick "FAIL: the hook's buttons and stick")
+
+    # The handle table (src/slots.c), the filling of the game's variables on a small map of the test's own
+    # (src/game_vars_fill.c, src/overlay.c), and the tool that writes the game's map as C (tools/game_vars.py). None
+    # needs a ROM or game code. Each control is one fault, which must stop the program or the tool with its message.
+    add_executable(slots tests/slots/main.c)
+    add_executable(game_vars_fill tests/game_vars/fill.c)
+    foreach(test slots game_vars_fill)
+        target_link_libraries(${test} PRIVATE fm_core)
+        fm_strict(${test})
+        add_test(NAME ${test} COMMAND ${test})
+    endforeach()
+    foreach(control
+            "slots|never-issued|handle 0x51000003 was never issued"
+            "slots|small-number|handle 0x3 was never issued"
+            "slots|n64-address|handle 0x80123456 was never issued"
+            "slots|full|the handle table is full: all 0x100000 handles are in use"
+            "game_vars_fill|no-object|table\\+0x4 holds the address 0x80040074, where .* has no object"
+            "game_vars_fill|padding|table\\+0x4 holds the address 0x80150007, where .* has no object"
+            "game_vars_fill|no-function|table\\+0x10 holds the function 0x80001004, which .* does not list"
+            "game_vars_fill|no-functions|table\\+0x10 holds the function 0x80002000, but this program has no table"
+            "game_vars_fill|number-is-address|table\\+0x20 holds the address 0x80700000, where .* has no object"
+            "game_vars_fill|segment|list\\+0x8: a display list sets a segment"
+            "game_vars_fill|small-object|wrong for table: its parts are larger than the object"
+            "game_vars_fill|small-n64-object|wrong for table: its parts are larger than the object"
+            "game_vars_fill|uncovered|wrong for rows: its parts do not cover the object"
+            "game_vars_fill|long-field|wrong for table: a field is outside its row"
+            "game_vars_fill|huge-count|wrong for table: its parts are larger than the object"
+            "game_vars_fill|unknown-code|wrong for values: a field has an unknown code"
+            "game_vars_fill|overlap|wrong for table: it lies over the object before it"
+            "game_vars_fill|outside-section|wrong for raw: it is not inside its section"
+            "game_vars_fill|overlay2|the overlay at ROM address 0x81210 is not in this program"
+            "game_vars_fill|overlay-row|row of the overlay table does not agree with the map")
+        string(REGEX MATCH "^([^|]+)\\|([^|]+)\\|(.+)$" match "${control}")
+        add_test(NAME ${CMAKE_MATCH_1}_${CMAKE_MATCH_2} COMMAND ${CMAKE_MATCH_1} ${CMAKE_MATCH_2})
+        set_tests_properties(${CMAKE_MATCH_1}_${CMAKE_MATCH_2} PROPERTIES PASS_REGULAR_EXPRESSION "${CMAKE_MATCH_3}")
+    endforeach()
+    if(Python3_FOUND)
+        add_test(NAME game_vars_tool
+            COMMAND ${Python3_EXECUTABLE} -B ${PROJECT_SOURCE_DIR}/tests/game_vars/test_tool.py
+                    ${PROJECT_SOURCE_DIR}/tools/game_vars.py)
+    endif()
+
+    if(TARGET fm_match)
+        # The game's variables after the match program has filled them from the player's ROM. game_vars:
+        # tests/game_vars/check.py reads the ROM on its own and compares every byte. game_vars_reload: overlay 4 loaded
+        # again, as for a second match (tests/game_vars/main.c). Each control plants one fault, which must be reported.
+        # The program links every game file of the match, so it is also the test that nothing is missing.
+        add_executable(game_vars_check tests/game_vars/main.c)
+        target_link_libraries(game_vars_check PRIVATE fm_match)
+        fm_strict(game_vars_check)
+        set(check ${Python3_EXECUTABLE} -B ${PROJECT_SOURCE_DIR}/tests/game_vars/check.py
+                  --program $<TARGET_FILE:game_vars_check> --map ${FM_DECOMP_DIR}/port/game_vars.tsv
+                  --or-rom ${FM_DECOMP_DIR}/baserom.z64)
+        add_test(NAME game_vars COMMAND ${check})
+        add_test(NAME game_vars_unturned COMMAND ${check} --fault unturned)
+        add_test(NAME game_vars_moved COMMAND ${check} --fault moved)
+        add_test(NAME game_vars_function COMMAND ${check} --fault function)
+        add_test(NAME game_vars_small COMMAND ${check} --fault small)
+        add_test(NAME game_vars_reload COMMAND game_vars_check reload)
+        add_test(NAME game_vars_reload_no-load COMMAND game_vars_check reload "" no-load)
+        add_test(NAME game_vars_reload_dirty COMMAND game_vars_check reload "" dirty)
+        add_test(NAME game_vars_reload_main-too COMMAND game_vars_check reload "" main-too)
+        set_tests_properties(game_vars game_vars_reload PROPERTIES SKIP_RETURN_CODE 77)
+        set_tests_properties(game_vars_unturned PROPERTIES SKIP_RETURN_CODE 77
+            PASS_REGULAR_EXPRESSION "-byte value is .*\nFAIL: 1 differences")
+        set_tests_properties(game_vars_moved PROPERTIES SKIP_RETURN_CODE 77
+            PASS_REGULAR_EXPRESSION "address leads to .*\nFAIL: 1 differences")
+        set_tests_properties(game_vars_function PROPERTIES SKIP_RETURN_CODE 77
+            PASS_REGULAR_EXPRESSION "function leads to .*, the ROM has .*\nFAIL: 1 differences")
+        set_tests_properties(game_vars_small PROPERTIES SKIP_RETURN_CODE 77
+            PASS_REGULAR_EXPRESSION "the variable has .* bytes, the map says .*\nFAIL: 1 differences")
+        set_tests_properties(game_vars_reload_no-load PROPERTIES SKIP_RETURN_CODE 77
+            PASS_REGULAR_EXPRESSION "is not as after the first load")
+        set_tests_properties(game_vars_reload_dirty PROPERTIES SKIP_RETURN_CODE 77
+            PASS_REGULAR_EXPRESSION "is not as after the first load\nFAIL: 1 objects")
+        set_tests_properties(game_vars_reload_main-too PROPERTIES SKIP_RETURN_CODE 77
+            PASS_REGULAR_EXPRESSION "is not as the match left it")
+    endif()
+
     # The program itself, started with a ROM that does not exist: it must start and say so. CI runs it, with no ROM.
     add_test(NAME rom_missing COMMAND final-mutiny ${CMAKE_BINARY_DIR}/no-rom-here.z64)
     set_tests_properties(rom_missing PROPERTIES PASS_REGULAR_EXPRESSION "no-rom-here\\.z64: file not found")
@@ -241,6 +357,43 @@ if(BUILD_TESTING)
         set_tests_properties(rom_loader_detects_change PROPERTIES
             SKIP_RETURN_CODE 77
             PASS_REGULAR_EXPRESSION "FAIL: the digest of the 19458 resources of .* is [0-9a-f]+, expected")
+
+        # The resources' byte order (src/res_convert.c).
+        include(tests/res_convert/tests.cmake)
+
+        # The same functions under the game's own code (tests/game_sdk/frame.c says what it checks): the render thread
+        # and what it calls, the animation streams, the songs and the controllers.
+        set(FM_SDK_TEST_FILES
+            bcopy bzero func_80000590 func_800005E0 func_80000620 func_8000071C func_80000F8C func_80001340
+            func_800018E0 func_80001918 func_80001A04 func_800024F8 func_800025B0 func_80002730 func_800028B4
+            func_80002BB4 func_80002DE4 func_80002FA4 func_80003050 func_80003094 func_800030F4 func_80003138
+            func_80003420 func_800036DC func_80003754 func_800037BC func_800037EC func_8000390C func_80003944
+            func_800039BC func_80003A38 func_8000567C func_800056C0 func_80005818 func_80005BD8 func_80005C54
+            func_80005D64 func_80005DA4 func_80010BD8 func_80011340 func_80011B68 func_80011BAC func_80011D64
+            func_80011EE0 func_80012A8C func_80012B24 func_80017C64 func_800181F4 func_80038880 work_block_alloc)
+        list(TRANSFORM FM_SDK_TEST_FILES REPLACE "(.+)" "${FM_DECOMP_DIR}/src/main/\\1.c")
+        add_library(game_sdk_frame_game OBJECT ${FM_SDK_TEST_FILES})
+        fm_game_code(game_sdk_frame_game)
+        if(CMAKE_C_COMPILER_ID MATCHES "Clang")
+            # Clang warns about each call of a function that was declared without its parameters. The game's C has many,
+            # and the decompilation's tools/port_calls.py checks them.
+            target_compile_options(game_sdk_frame_game PRIVATE -Wno-unknown-warning-option
+                                                               -Wno-deprecated-non-prototype)
+        endif()
+        add_library(game_sdk_frame_test OBJECT tests/game_sdk/frame_game.c)
+        fm_game_code(game_sdk_frame_test)
+        target_include_directories(game_sdk_frame_test PRIVATE src)
+        target_compile_options(game_sdk_frame_test PRIVATE ${FM_GAME_WARNINGS})
+        add_executable(game_sdk_frame tests/game_sdk/frame.c
+            $<TARGET_OBJECTS:game_sdk_frame_game> $<TARGET_OBJECTS:game_sdk_frame_test>)
+        target_link_libraries(game_sdk_frame PRIVATE fm_resources)
+        fm_strict(game_sdk_frame)
+        add_test(NAME game_sdk_frame COMMAND game_sdk_frame)
+        set_tests_properties(game_sdk_frame PROPERTIES SKIP_RETURN_CODE 77)
+        fm_control(game_sdk_frame lost-done "stopped: a game thread has waited for 600 retraces in a row")
+        fm_control(game_sdk_frame no-task-queue "stopped: func_80036E00 .osSendMesg.: queue .* was never created")
+        fm_control(game_sdk_frame flip "FAIL: each piece of the stream")
+        fm_control(game_sdk_frame song-plays-on "FAIL: the second song starts")
     endif()
 endif()
 
