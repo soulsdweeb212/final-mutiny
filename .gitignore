@@ -34,6 +34,7 @@ viewer_ref*.json
 .vscode/*
 !.vscode/extensions.json
 !.vscode/launch.json
+!.vscode/tasks.json
 .vs/
 out/
 CMakeUserPresets.json

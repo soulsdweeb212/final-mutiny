@@ -68,6 +68,78 @@
                     "ignoreFailures": true
                 }
             ]
+        },
+        {
+            "name": "Viewer: ring corner post (model)",
+            "type": "cppdbg",
+            "request": "launch",
+            "preLaunchTask": "Build (debug)",
+            "program": "${workspaceFolder}/build/debug/viewer",
+            "args": ["--model"],
+            "cwd": "${workspaceFolder}/build/debug",
+            "environment": [],
+            "MIMode": "gdb",
+            "setupCommands": [
+                {
+                    "description": "Enable pretty-printing for gdb",
+                    "text": "-enable-pretty-printing",
+                    "ignoreFailures": true
+                }
+            ]
+        },
+        {
+            "name": "Viewer: effect sprite",
+            "type": "cppdbg",
+            "request": "launch",
+            "preLaunchTask": "Build (debug)",
+            "program": "${workspaceFolder}/build/debug/viewer",
+            "args": ["--sprite"],
+            "cwd": "${workspaceFolder}/build/debug",
+            "environment": [],
+            "MIMode": "gdb",
+            "setupCommands": [
+                {
+                    "description": "Enable pretty-printing for gdb",
+                    "text": "-enable-pretty-printing",
+                    "ignoreFailures": true
+                }
+            ]
+        },
+        {
+            "name": "Viewer: picture",
+            "type": "cppdbg",
+            "request": "launch",
+            "preLaunchTask": "Build (debug)",
+            "program": "${workspaceFolder}/build/debug/viewer",
+            "args": ["--picture", "0x458A"],
+            "cwd": "${workspaceFolder}/build/debug",
+            "environment": [],
+            "MIMode": "gdb",
+            "setupCommands": [
+                {
+                    "description": "Enable pretty-printing for gdb",
+                    "text": "-enable-pretty-printing",
+                    "ignoreFailures": true
+                }
+            ]
+        },
+        {
+            "name": "Viewer: the pixel test",
+            "type": "cppdbg",
+            "request": "launch",
+            "preLaunchTask": "Build (debug)",
+            "program": "${workspaceFolder}/build/debug/viewer",
+            "args": ["--check", "--reference", "viewer_ref.json"],
+            "cwd": "${workspaceFolder}/build/debug",
+            "environment": [],
+            "MIMode": "gdb",
+            "setupCommands": [
+                {
+                    "description": "Enable pretty-printing for gdb",
+                    "text": "-enable-pretty-printing",
+                    "ignoreFailures": true
+                }
+            ]
         }
     ],
     "inputs": [

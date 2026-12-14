@@ -1,0 +1,96 @@
+{
+    // Final Mutiny's tests and test windows, for VS Code connected to WSL.
+    // Terminal > Run Task... lists them. Ctrl+Shift+B builds. The README says what each one shows.
+    "version": "2.0.0",
+    "options": { "cwd": "${workspaceFolder}" },
+    "presentation": { "reveal": "always", "panel": "dedicated", "clear": true },
+    "tasks": [
+        {
+            "label": "Configure (debug)",
+            "detail": "Needed once, and after a change to a CMake file. The first time takes a few minutes.",
+            "type": "shell",
+            "command": "cmake --preset debug",
+            "problemMatcher": []
+        },
+        {
+            "label": "Build (debug)",
+            "detail": "Builds every program and test, after configuring if build/debug is missing",
+            "type": "shell",
+            "command": "{ test -f build/debug/build.ninja || cmake --preset debug; } && cmake --build build/debug",
+            "group": { "kind": "build", "isDefault": true },
+            "problemMatcher": ["$gcc"]
+        },
+        {
+            "label": "Test: everything, with the test windows",
+            "detail": "All the tests. Small windows open and close by themselves.",
+            "type": "shell",
+            "command": "ctest --test-dir build/debug --output-on-failure",
+            "dependsOn": "Build (debug)",
+            "group": { "kind": "test", "isDefault": true },
+            "problemMatcher": []
+        },
+        {
+            "label": "Test: everything, no windows",
+            "detail": "The same tests, drawn out of sight",
+            "type": "shell",
+            "command": "ctest --test-dir build/debug --output-on-failure",
+            "options": { "env": { "SDL_VIDEO_DRIVER": "offscreen", "SDL_AUDIO_DRIVER": "dummy" } },
+            "dependsOn": "Build (debug)",
+            "group": "test",
+            "problemMatcher": []
+        },
+        {
+            "label": "Test: only the drawing (viewer)",
+            "detail": "Compares the viewer's model, sprite and picture with a reference, pixel by pixel",
+            "type": "shell",
+            "command": "ctest --test-dir build/debug --output-on-failure -R '^viewer'",
+            "dependsOn": "Build (debug)",
+            "group": "test",
+            "problemMatcher": []
+        },
+        {
+            "label": "Show: ring corner post (model)",
+            "detail": "A window that stays open. F1 shows the menu bar, with Quit at its right end.",
+            "type": "shell",
+            "command": "./viewer --model",
+            "options": { "cwd": "${workspaceFolder}/build/debug" },
+            "dependsOn": "Build (debug)",
+            "problemMatcher": []
+        },
+        {
+            "label": "Show: effect sprite",
+            "detail": "A window that stays open. F1 shows the menu bar, with Quit at its right end.",
+            "type": "shell",
+            "command": "./viewer --sprite",
+            "options": { "cwd": "${workspaceFolder}/build/debug" },
+            "dependsOn": "Build (debug)",
+            "problemMatcher": []
+        },
+        {
+            "label": "Show: picture",
+            "detail": "A window that stays open. F1 shows the menu bar, with Quit at its right end.",
+            "type": "shell",
+            "command": "./viewer --picture ${input:pictureId}",
+            "options": { "cwd": "${workspaceFolder}/build/debug" },
+            "dependsOn": "Build (debug)",
+            "problemMatcher": []
+        },
+        {
+            "label": "Show: hello window",
+            "detail": "The renderer's own test picture, without game data",
+            "type": "shell",
+            "command": "./hello",
+            "options": { "cwd": "${workspaceFolder}/build/debug" },
+            "dependsOn": "Build (debug)",
+            "problemMatcher": []
+        }
+    ],
+    "inputs": [
+        {
+            "id": "pictureId",
+            "type": "promptString",
+            "description": "Picture's resource id: 0x458A is 320x240 in 256 colours, 0x4589 is 32x32",
+            "default": "0x458A"
+        }
+    ]
+}

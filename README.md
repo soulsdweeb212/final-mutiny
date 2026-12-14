@@ -187,6 +187,19 @@ suggests. In the Run and Debug view, pick "Debug Final Mutiny", "Debug hello win
 F5: VS Code builds that program and starts it under the debugger. The first time, CMake Tools asks for a configure preset: pick Debug. F7 only
 builds.
 
+**The tests and their windows in VS Code.** Terminal, Run Task... lists them (`.vscode/tasks.json`); each builds first:
+
+| Task | What it does |
+| :-- | :-- |
+| Test: everything, with the test windows | Every test. Small windows open, draw and close by themselves. "Tasks: Run Test Task" in the Command Palette starts it too. |
+| Test: everything, no windows | The same tests, drawn out of sight. |
+| Test: only the drawing (viewer) | Compares what the viewer draws with a reference, pixel by pixel. |
+| Show: ring corner post (model), effect sprite, picture, hello window | One window that stays open. In the viewer, F1 shows the menu bar, with Quit at its right end. |
+
+Ctrl+Shift+B builds. The same three views and the pixel test are in the Run and Debug view as "Viewer: ...", to run
+them under the debugger with breakpoints in the game's functions. These entries need no choice in CMake Tools. The tests
+of the game's code and the views need the decompilation and its `baserom.z64` in place, as above.
+
 **Visual Studio 2022**: install the "Linux and embedded development with C++" workload, run `sudo apt install rsync zip`
 in WSL as well (Visual Studio copies files with them), open the `final-mutiny` folder, and pick the WSL target in the
 toolbar. Visual Studio uses the same presets, and debugs with gdb inside WSL.
