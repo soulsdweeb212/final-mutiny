@@ -3,8 +3,8 @@
  * plays matches without the menus (src/dev/dev_match.c).
  * Usage: USAGE, below. --res loads only resource ID and prints its first bytes.
  * Exit codes: 0 the supported ROM, and the matches passed their checks; 1 no ROM found, not an N64 ROM, wrong
- * arguments, or a match that failed; 2 an N64 ROM, but not the supported one; 77 --dev-match without a ROM, which CTest
- * reports as a skipped test.
+ * arguments, or a match that failed; 2 an N64 ROM, but not the supported one; 77 --dev-match without a ROM, or without
+ * a screen or OpenGL for its window, which CTest reports as a skipped test.
  * Adapted from Turnbuckle Dive's src/main.c (MIT, Copyright (c) 2026 soulsdweeb212). */
 #include <ctype.h>
 #include <stdio.h>
@@ -28,8 +28,10 @@
 
 static const char USAGE[] =
     "Usage: final-mutiny [--res ID] [ROM]\n"
-    "       final-mutiny --dev-match --headless [--seed N] [--matches N] [--match-file FILE] [--random-pads SEED]\n"
-    "                    [--frame-cap N] [--no-idle-randoms] [--match-log FILE] [--res-log FILE] [ROM]\n";
+    "       final-mutiny --dev-match [--headless] [--seed N] [--matches N] [--match-file FILE] [--random-pads SEED]\n"
+    "                    [--frame-cap N] [--stop-after N] [--no-idle-randoms] [--full-speed]\n"
+    "                    [--match-log FILE] [--men-log FILE] [--res-log FILE]\n"
+    "                    [--capture FOLDER --capture-frames N,N-N,...] [ROM]\n";
 
 /* Reads a resource id written in hex with 0x (0x4C02) or in decimal (19458). Returns 0 if the text is not one. */
 static uint32_t parse_res_id(const char *text) {
@@ -136,6 +138,10 @@ static int match_option(int argc, char **argv, int *i, DevMatchOptions *match, i
         *headless = 1;
         return 1;
     }
+    if (strcmp(option, "--full-speed") == 0) {
+        match->full_speed = 1;
+        return 1;
+    }
     if (strcmp(option, "--no-idle-randoms") == 0) {
         match->no_idle_random = 1;
         return 1;
@@ -153,12 +159,24 @@ static int match_option(int argc, char **argv, int *i, DevMatchOptions *match, i
     if (strcmp(option, "--frame-cap") == 0) {
         return option_number(argc, argv, i, 1, &match->frame_cap) ? 1 : -1;
     }
+    if (strcmp(option, "--stop-after") == 0) {
+        return option_number(argc, argv, i, 1, &match->stop_after) ? 1 : -1;
+    }
+    if (strcmp(option, "--hold") == 0) { /* for the tests (src/dev/dev_match.c), so it is not in USAGE */
+        return option_number(argc, argv, i, 1, &match->hold) ? 1 : -1;
+    }
     if (strcmp(option, "--match-file") == 0) {
         text = &match->match_file;
     } else if (strcmp(option, "--match-log") == 0) {
         text = &match->match_log;
+    } else if (strcmp(option, "--men-log") == 0) {
+        text = &match->men_log;
     } else if (strcmp(option, "--res-log") == 0) {
         text = &match->res_log;
+    } else if (strcmp(option, "--capture") == 0) {
+        text = &match->capture;
+    } else if (strcmp(option, "--capture-frames") == 0) {
+        text = &match->capture_frames;
     } else if (strcmp(option, "--fault") == 0) { /* for the tests (src/dev/dev_match.c), so it is not in USAGE */
         text = &match->fault;
     } else {
@@ -226,10 +244,18 @@ int main(int argc, char **argv) {
         fprintf(stderr, "--dev-match: this build has no match (docs/GAME_CODE.md says how to build it)\n");
         return 1;
 #endif
+#ifndef FM_WINDOW
         if (!headless) {
-            fprintf(stderr, "--dev-match: there is no window for the match yet; --headless plays it without one\n");
+            fprintf(stderr, "--dev-match: this build has no window (it was configured without FM_BUILD_HELLO); "
+                            "--headless plays the match without one\n");
             return 1;
         }
+#endif
+        if ((match.capture != NULL) != (match.capture_frames != NULL)) {
+            fprintf(stderr, "--capture FOLDER and --capture-frames N,N,... belong together\n");
+            return 1;
+        }
+        match.window = !headless;
     }
     path = rom_find(rom_arg);
 

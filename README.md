@@ -10,7 +10,7 @@ takes the game's own C code from the decompilation ([wwf-no-mercy](https://githu
 compiles it for the PC, and runs it there directly.
 
 **Status:** groundwork. You cannot play yet. The program finds your ROM, checks it, and runs whole matches of the game's
-own code between computer players, but without a window, a picture or sound: you only see how each match went. Two more
+own code between computer players, in a window at the N64's speed; you can only watch, and there is no sound. Two more
 programs open a window: a test program, `hello`, draws a test picture, and the asset viewer, `viewer`, draws a model, an
 effect sprite and a picture from your ROM with the game's own code.
 
@@ -119,6 +119,8 @@ the tests:
 | `dev_match`, `dev_match_kinds`, `dev_match_restart` | Only with game code. A whole match of two computer players, a short match of each kind, and one that the pause menu starts again run without a window and pass their own checks ([docs/GAME_CODE.md](docs/GAME_CODE.md#a-match-without-a-window)). | yes; listed as skipped without it |
 | `dev_match_log...`, `dev_match_repeatable`, `dev_match_second_match`, `dev_match_detects_...` | Only with game code. The same match twice gives the same log, frame by frame, and each of the checks finds a mistake made for it. | yes; listed as skipped without it |
 | `dev_match_pipe`, `dev_match_keeps_files`, `dev_match_no_name` | Only with game code, except the last one. The matches can come through a pipe, and an option that writes a log leaves every file alone that is not an older log of its own, also after a mistake in the command. | yes, except the last one; listed as skipped without it |
+| `dev_match_window_...` | Only with game code. The match in its window, drawn out of sight: the same match as without one, at the N64's speed, on all processor cores; closing, holding and capturing it ([docs/GAME_CODE.md](docs/GAME_CODE.md#tests)). Listed as skipped where no window can open, without a screen or without OpenGL. | yes; listed as skipped without it |
+| `retrace_clock`, `retrace_clock_...`, `frame_chain`, `frame_chain_...`, `frame_capture` | The clock that gives the match its speed, on displays of several refresh rates; one picture's drawing commands from the several lists of a frame; and the capture of a frame's lists, which must refuse broken ones. Planted mistakes must be reported. | no |
 | `viewer_reference` | Only with game code. `tools/viewer_ref.py`, a second, separate reader written in Python, works out from your ROM what the asset viewer's subjects must look like, pixel by pixel, into the build folder. | yes; listed as skipped without it |
 | `viewer_check` | Only with game code. The asset viewer draws a corner of the ring from two sides, an effect sprite and a picture with the game's own code, reads each back and compares it with that reference ([docs/VIEWER.md](docs/VIEWER.md)). | yes; listed as skipped without it |
 | `viewer_wrong_reference`, `viewer_check_detects_change` | Only with game code. The same check against a reference that is wrong on purpose must fail. | yes; listed as skipped without it |
@@ -137,7 +139,13 @@ environment variable, `baserom.z64` in the current folder, then `baserom.z64` in
 With game code, it then loads every resource of the ROM with the game's own loader and prints how many there are;
 `--res ID` loads only resource ID (1 to 19458, or in hex such as `0x1EF`) and prints its first bytes.
 
-With game code, it can also play a match of the game, for now without a window:
+With game code, it can also play a match of the game. In a window, at the N64's speed:
+
+```
+./build/debug/final-mutiny --dev-match
+```
+
+F1 shows a menu bar with Quit at its right end. Without a window, as fast as the computer can:
 
 ```
 ./build/debug/final-mutiny --dev-match --headless
@@ -145,11 +153,11 @@ With game code, it can also play a match of the game, for now without a window:
 
 runs The Rock against Steve Austin, both played by the computer, from the start to the end in a few seconds, checks the
 run and says how it went. Options choose other matches, random button presses and a log of every frame;
-[docs/GAME_CODE.md](docs/GAME_CODE.md#a-match-without-a-window) lists them.
+[docs/GAME_CODE.md](docs/GAME_CODE.md#a-match-in-a-window) lists them.
 
 It ends with exit code 0 for the supported ROM, 1 when no ROM is found, the file is not an N64 ROM, the arguments are
-wrong, or a match fails a check, and 2 for an N64 ROM that is not the supported one. `--dev-match` without a ROM ends
-with 77, which CTest reports as a skipped test.
+wrong, or a match fails a check, and 2 for an N64 ROM that is not the supported one. `--dev-match` without a ROM, or
+without a screen or OpenGL for its window, ends with 77, which CTest reports as a skipped test.
 
 ### The test window: hello
 
@@ -218,6 +226,7 @@ preset: pick Debug. F7 only builds.
 | Test: everything, with the test windows | Every test. Small windows open, draw and close by themselves. "Tasks: Run Test Task" in the Command Palette starts it too. |
 | Test: everything, no windows | The same tests, drawn out of sight. |
 | Test: only the drawing (viewer) | Compares what the viewer draws with a reference, pixel by pixel. |
+| Show: a match | A match of the game between two computer players, in its window. |
 | Show: ring corner post (model), effect sprite, picture, hello window | One window that stays open. In the viewer, F1 shows the menu bar, with Quit at its right end. |
 
 Ctrl+Shift+B builds. The same three views and the pixel test are in the Run and Debug view as "Viewer: ...", to run

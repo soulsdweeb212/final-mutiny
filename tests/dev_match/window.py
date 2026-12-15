@@ -1,0 +1,234 @@
+#!/usr/bin/env python3
+"""Checks the developer match in its window (src/dev/match_window.cpp) from outside, where CTest alone cannot.
+
+Usage: python3 tests/dev_match/window.py CHECK FOLDER PROGRAM --dev-match [OPTION ...]
+
+CHECK:
+  all-cores  while the match plays, every thread of the program may use every processor core that this test may use.
+  one-core   the same look at a match without a window: all its threads but one, the watchdog, are kept on one core.
+  close      the program is asked to end while the match plays. SDL turns the signal, as it does Ctrl+C in the terminal,
+             into the same request as the window's close button: the program says so and ends with exit code 0 within
+             ten seconds.
+  speed      the game gets 60 retraces a second, within 1%.
+  capture    frames 100 and 130 are captured with the window and without one: the display lists are the same text, and
+             the two pictures show something, and not the same. capture-white: the same with the frames 1 and 130.
+  no-screen  where no window can open, the program says so and ends with exit code 77, which CTest reports as a skipped
+             test: the window tests are skipped on a machine without a screen or without OpenGL.
+  no-archive the control of no-screen: a fault of the program's own is no reason to skip. Where the program plays in its
+             window, a link to it in FOLDER, where LibUltraShip's f3d.o2r is missing, must fail with exit code 1.
+
+The program writes into FOLDER, which is emptied first. Linux only.
+Exit code: 0 passed, 1 failed, 77 skipped: without the ROM, without a screen for the window (but in no-screen), or with
+a single core where the cores are looked at.
+"""
+import glob
+import os
+import re
+import shutil
+import signal
+import struct
+import subprocess
+import sys
+import time
+import zlib
+
+EXIT_SKIP = 77
+PLAYING = 40  # frames in the match log after which the match plays
+g_failed = 0
+
+
+def expect(ok, what):
+    global g_failed
+    print('%s: %s' % ('ok' if ok else 'FAIL', what))
+    g_failed += not ok
+
+
+def finish():
+    sys.exit(1 if g_failed else 0)
+
+
+def run(program, *options):
+    """Runs the program to its end and returns its exit code and output."""
+    done = subprocess.run([*program, *options], stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True,
+                          errors='replace')
+    sys.stdout.write(done.stdout)
+    if done.returncode == EXIT_SKIP:
+        sys.exit(EXIT_SKIP)
+    return done.returncode, done.stdout
+
+
+class Match:
+    """The program while it plays, from frame PLAYING on."""
+
+    def __init__(self, program, folder):
+        log = os.path.join(folder, 'match.log')
+        self.out = open(os.path.join(folder, 'out.txt'), 'w+', errors='replace')
+        self.process = subprocess.Popen([*program, '--match-log', log], stdout=self.out, stderr=subprocess.STDOUT)
+        for _ in range(1200):
+            if self.process.poll() is not None:
+                break
+            if os.path.exists(log):
+                with open(log) as f:
+                    if sum(1 for _ in f) > PLAYING + 2:
+                        return
+            time.sleep(0.05)
+        self.end()
+        if self.process.returncode == EXIT_SKIP:
+            sys.exit(EXIT_SKIP)
+        sys.exit('window: FAIL: the match did not start')
+
+    def end(self):
+        """Waits for the program's end and returns its output; a program that goes on is stopped after ten seconds."""
+        try:
+            self.process.wait(10)
+        except subprocess.TimeoutExpired:
+            print('window: the program goes on, so it is stopped')
+            self.process.kill()
+            self.process.wait()
+        self.out.seek(0)
+        text = self.out.read()
+        sys.stdout.write(text)
+        return text
+
+
+def cores_of(pid):
+    """For each thread of a program its name and the cores it may use, as the system names them, such as 0-7."""
+    threads = []
+    for path in sorted(glob.glob('/proc/%s/task/*/status' % pid)):
+        try:
+            with open(path) as f:
+                fields = dict(line.split(':', 1) for line in f if ':' in line)
+        except OSError:
+            continue  # the thread has just ended
+        threads.append((fields['Name'].strip(), fields['Cpus_allowed_list'].strip()))
+    return threads
+
+
+def check_cores(program, folder, one):
+    mine = cores_of('self')[0][1]
+    if re.fullmatch(r'\d+', mine):
+        print('window: skipped, this test may use only one core')
+        sys.exit(EXIT_SKIP)
+    match = Match(program, folder)
+    threads = cores_of(match.process.pid)
+    match.process.kill()
+    match.end()
+    for name, cores in threads:
+        print('thread %-16s may use the cores %s' % (name, cores))
+    kept = [cores for _, cores in threads if cores != mine]
+    if one:
+        expect(len(threads) > 3 and len(threads) - len(kept) == 1 and len(set(kept)) == 1 and kept[0].isdigit(),
+               'all threads but one are kept on one core (%d of %d threads)' % (len(kept), len(threads)))
+    else:
+        expect(len(threads) > 3 and not kept,
+               'every thread may use the cores %s (%d of %d threads may not)' % (mine, len(kept), len(threads)))
+
+
+def check_close(program, folder):
+    match = Match(program, folder)
+    start = time.monotonic()
+    match.process.send_signal(signal.SIGTERM)
+    text = match.end()
+    expect(re.search(r'^dev-match: the window was closed in match 1, after frame \d+$', text, re.M) is not None,
+           'the program says that the window was closed')
+    expect(match.process.returncode == 0, 'exit code %d, %.1f seconds later' % (match.process.returncode,
+                                                                             time.monotonic() - start))
+
+
+def check_speed(program):
+    code, text = run(program)
+    expect(code == 0, 'exit code %d' % code)
+    found = re.search(r'retraces in [\d.]+ seconds, ([\d.]+) a second', text)
+    speed = float(found.group(1)) if found else 0.0
+    expect(59.4 <= speed <= 60.6, 'the speed is 60 retraces a second within 1%%: %.2f' % speed)
+
+
+def read_png(path):
+    """The pixels of a PNG picture as src/frame.cpp writes it, 3 bytes each: 8-bit RGB, no row filtered."""
+    with open(path, 'rb') as f:
+        data = f.read()
+    at, packed = 8, b''
+    while at < len(data):
+        size, kind = struct.unpack_from('>I4s', data, at)
+        packed += data[at + 8:at + 8 + size] if kind == b'IDAT' else b''
+        at += 12 + size
+    rows = zlib.decompress(packed)
+    row = struct.unpack_from('>I', data, 16)[0] * 3 + 1  # the byte before each row names its filter
+    return b''.join(rows[at + 1:at + row] for at in range(0, len(rows), row))
+
+
+def check_capture(program, folder, first):
+    lists, pictures = {}, []
+    for name, more in (('window', []), ('headless', ['--headless'])):
+        place = os.path.join(folder, name)
+        os.makedirs(place)
+        code, _ = run(program, '--capture', place, '--capture-frames', '%d,130' % first, '--stop-after', '130', *more)
+        expect(code == 0, 'exit code %d' % code)
+        wanted = ['dl_%05d.txt' % first, 'dl_00130.txt']
+        wanted += [] if more else ['port_%05d.png' % first, 'port_00130.png']
+        expect(sorted(os.listdir(place)) == wanted, 'the files are ' + ' '.join(wanted))
+        if g_failed:
+            return
+        lists[name] = []
+        for path in sorted(glob.glob(place + '/dl_*.txt')):
+            with open(path) as f:
+                lists[name].append(f.read())
+        pictures += [read_png(path) for path in sorted(glob.glob(place + '/port_*.png'))]
+    expect(lists['window'] == lists['headless'] and lists['window'][0].count('# task ') > 1,
+           'the display lists are the same with and without a window')
+    for number, picture in zip((first, 130), pictures):
+        colours = len({picture[at:at + 3] for at in range(0, len(picture), 3 * 101)})
+        expect(colours > 100, 'the picture of frame %d shows something: %d colours' % (number, colours))
+    expect(pictures[0] != pictures[1], 'the two pictures differ')
+
+
+def check_no_screen(program):
+    done = subprocess.run(program, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, errors='replace')
+    sys.stdout.write(done.stdout)
+    if done.returncode == EXIT_SKIP and 'Pass the path to your ROM' in done.stdout:
+        sys.exit(EXIT_SKIP)
+    expect(done.returncode == EXIT_SKIP and re.search(r'^dev-match: no window here; --headless plays the match without '
+                                                      r'one$', done.stdout, re.M) is not None,
+           'the program says that there is no window here and ends with exit code 77 (it ended with %d)'
+           % done.returncode)
+
+
+def check_no_archive(program, folder):
+    code, _ = run(program, '--full-speed', '--stop-after', '1')
+    expect(code == 0, 'the program plays in its window here (exit code %d)' % code)
+    if g_failed:
+        return
+    link = os.path.join(folder, os.path.basename(program[0]))
+    os.link(program[0], link)
+    done = subprocess.run([link, *program[1:], '--full-speed', '--stop-after', '1'], stdout=subprocess.PIPE,
+                          stderr=subprocess.STDOUT, text=True, errors='replace')
+    sys.stdout.write(done.stdout)
+    expect(done.returncode == 1 and re.search(r'could not open .*f3d\.o2r', done.stdout) is not None and
+           'dev-match: FAIL: the window could not be opened' in done.stdout,
+           'without f3d.o2r the program fails with exit code 1 (it ended with %d)' % done.returncode)
+
+
+def main():
+    check, folder, program = sys.argv[1], sys.argv[2], sys.argv[3:]
+    shutil.rmtree(folder, ignore_errors=True)
+    os.makedirs(folder)
+    sys.stdout.reconfigure(line_buffering=True)
+    if check in ('all-cores', 'one-core'):
+        check_cores(program, folder, check == 'one-core')
+    elif check == 'close':
+        check_close(program, folder)
+    elif check == 'speed':
+        check_speed(program)
+    elif check in ('capture', 'capture-white'):
+        check_capture(program, folder, 100 if check == 'capture' else 1)
+    elif check == 'no-screen':
+        check_no_screen(program)
+    elif check == 'no-archive':
+        check_no_archive(program, folder)
+    else:
+        sys.exit(__doc__)
+    finish()
+
+
+if __name__ == '__main__':
+    main()

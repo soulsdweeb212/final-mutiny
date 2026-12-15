@@ -95,7 +95,10 @@ The steps below have the same names as on GitHub.
    "file not found"), `opengl_check` (how the program finds out whether OpenGL can draw, on SDL's dummy screen, which
    has none), `game_sdk` (the port's Nintendo and sound functions), `slots` (the handle table), `game_vars_fill` and
    `game_vars_tool` (the filling of the game's variables, on a made-up example), `res_log` and on Linux `crash_report`
-   (the tools for finding a fault), with a test for each mistake that these must report, `dev_match_no_name` (an
+   (the tools for finding a fault), `retrace_clock` (the clock that gives the match in its window the N64's speed),
+   `frame_chain` (one picture from the several lists of drawing commands of a frame), `frame_capture` (the capture of
+   a frame's lists, on made-up ones), `n64_compare` (the tool that compares a match with the original game, on
+   made-up files), with a test for each mistake that these must report, `dev_match_no_name` (an
    option without its file name is reported) and `dev_match_not_built` (the program says that this build has no
    match). `rom_check` needs your ROM; CI must never have one, so CTest lists it as skipped.
 6. *Check hello's picture*: in `build/debug`, `xvfb-run ./hello --check --frames 30`. hello draws 30 frames; after the

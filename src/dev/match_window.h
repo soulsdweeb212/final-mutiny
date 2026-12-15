@@ -1,0 +1,51 @@
+/* The window of the developer match (final-mutiny --dev-match): it draws each frame of the game with Fast3D and paces
+ * the game at the N64's speed. src/dev/dev_match.c calls it from the game's hooks (src/game_sdk.h), all of them on the
+ * thread that opened the window, while the game stands still. C and C++. */
+#ifndef FM_MATCH_WINDOW_H
+#define FM_MATCH_WINDOW_H
+
+#include <stdint.h>
+
+#include "game_sdk.h"
+
+#ifdef __cplusplus
+extern "C" {
+#endif
+
+typedef struct {
+    int full_speed; /* 1: never wait for a retrace or for the display, for tests */
+    int pictures;   /* 1: match_window_task will be asked to save pictures (Fast3D then draws at twice the size) */
+} MatchWindowOptions;
+
+/* What match_window_open returns when there is no screen to open the window on, or no OpenGL that can draw on it. */
+#define MATCH_WINDOW_NO_SCREEN 2
+
+/* Opens the window and returns 1. If it cannot, it prints why and returns MATCH_WINDOW_NO_SCREEN when the screen is
+ * the reason, else 0. */
+int match_window_open(const MatchWindowOptions *options);
+
+/* Takes one graphics task. After the frame's last one it shows the frame, as one picture, and saves it as a PNG file
+ * at picture if that is not NULL. The Gfx Debugger (F1, Debug) may then hold the frame: this returns when it lets go.
+ * Returns 0 after printing why if the picture could not be saved. */
+int match_window_task(const GameSdkTask *task, const char *picture);
+
+/* Waits for the next retrace, at 60 a second by a clock of its own (src/dev/retrace_clock.h), and answers the window's
+ * events. */
+void match_window_retrace(void);
+
+/* 0 when the player has closed the window, or asked for the program's end in another way (Quit in the F1 menu,
+ * Ctrl+C in the terminal). */
+int match_window_is_open(void);
+
+/* For tests: keeps the program in the window's code for this long, as a window does that the player drags (on Windows)
+ * or whose frame the Gfx Debugger holds. */
+void match_window_hold(uint32_t milliseconds);
+
+/* Closes the window and prints how fast the game ran. Nothing happens if none is open. */
+void match_window_close(void);
+
+#ifdef __cplusplus
+}
+#endif
+
+#endif

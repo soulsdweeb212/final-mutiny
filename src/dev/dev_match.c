@@ -1,5 +1,6 @@
-/* The developer match: final-mutiny --dev-match --headless. It runs the game's own main loop (func_80026888) and its
- * match (overlay 4), both compiled from the decompilation, without the menus, at full speed and without a window.
+/* The developer match: final-mutiny --dev-match. It runs the game's own main loop (func_80026888) and its match
+ * (overlay 4), both compiled from the decompilation, without the menus: in a window at the N64's speed
+ * (src/dev/match_window.cpp), or with --headless without a window and at full speed. The match is the same in both.
  *
  * ---- How a match starts ----
  * The main loop boots the game and then goes round for ever: in each pass it runs the title and the entrances (overlay
@@ -20,7 +21,8 @@
  * ---- What is checked ----
  * - A match ends with a decision before its frame cap.
  * - The game draws a frame at least every STEPS_WITHOUT_FRAME steps, and takes a step every WATCHDOG_SECONDS.
- * - Each match gives back all the memory it took.
+ * - Each match gives back all the memory it took. In a window only the game's own heap is checked: the graphics driver
+ *   and the renderer, which keeps the textures it has decoded, take memory as they need it.
  * - The first resources of a match are loaded in the N64's order.
  *
  * Adapted in part from Turnbuckle Dive's src/dev/dev_match.c (MIT, Copyright (c) 2026 soulsdweeb212). */
@@ -40,8 +42,13 @@
 
 #include "crash_report.h"
 #include "dev/dev_memory.h"
+#include "dev/frame_capture.h"
 #include "dev/match_log.h"
 #include "dev/match_setup.h"
+#ifdef FM_WINDOW
+#include "dev/match_window.h"
+#endif
+#include "dev/men_log.h"
 #include "game.h"
 #include "game_sdk.h"
 #include "game_vars.h"
@@ -92,6 +99,8 @@ extern uint8_t D_8016B599;   /* bit 0x80: the match fades out */
 static const uint16_t kFirstLoads[] = { 0x1EE, 0x1F0, 0x1F2, 0x1F3, 0x1F4, 0x1F5, 0x1F6, 0x1F7, 0x1EF, 0x1F1 };
 #define FIRST_LOADS (sizeof(kFirstLoads) / sizeof(kFirstLoads[0]))
 
+#define HOLD_FRAME 30 /* where DevMatchOptions.hold holds the window */
+
 static struct {
     const DevMatchOptions *options;
     MatchSetup *list;  /* the matches of the file, or the default one */
@@ -108,6 +117,8 @@ static struct {
     uint64_t memory;   /* what the program held at the first match's start */
     uint32_t random;   /* the state of the random controllers */
     uint32_t all_frames;
+    uint32_t first_frames; /* the frames of the first match */
+    int stopped;       /* the player closed the window, or the run has reached DevMatchOptions.stop_after */
     int failed;
 } g;
 
@@ -121,6 +132,9 @@ static const char *const kFaults[] = {
     "order",    /* the match loads a resource out of order */
     "no-loads", /* no resource is reported */
     "quit",     /* the match ends without a decision, and nobody asked for that */
+    "crash",    /* the game writes where the program has no memory */
+    "one-core", /* a program with a window keeps to one processor core, as one without */
+    "hold",     /* DevMatchOptions.hold holds the game outside the window's code */
 };
 
 /* Whether the run makes this mistake. */
@@ -137,9 +151,11 @@ static void fail(const char *what) {
 /* ---- A game that does not go on ----
  * There are two ways. A game that never comes back takes no step at all: a thread, the watchdog, looks every second
  * for a new one. It counts its own seconds, so a debugger that stops the whole program for longer does not set it off.
+ * Nor does a window that keeps the program for longer: while the player drags it, or the Gfx Debugger holds a frame.
  * Or the game waits for ever for something, but goes on reading the controllers, or loading. Its steps without a frame
  * are counted, so that this does not depend on how fast the computer is. */
 static atomic_uint g_alive;
+static atomic_int g_in_window; /* 1 while the window has the program, which may take as long as the player likes */
 static atomic_int g_watch_ends;
 static pthread_t g_watchdog;
 
@@ -167,7 +183,7 @@ static void *watch(void *unused) {
             continue;
         }
         now = atomic_load(&g_alive);
-        still = now == last ? still + 1 : 0;
+        still = now == last && !atomic_load(&g_in_window) ? still + 1 : 0;
         last = now;
         if (still == WATCHDOG_SECONDS) {
             crash_report_hang(WATCHDOG_SECONDS);
@@ -288,7 +304,7 @@ static void match_over(void) {
                  (int)D_800A945C, (int)g.blocks);
         fail(what);
     }
-    if (memory > g.memory + MEMORY_LIMIT) {
+    if (!g.options->window && memory > g.memory + MEMORY_LIMIT) {
         snprintf(what, sizeof(what), "the program holds %llu KiB more memory than at the first match's start",
                  (unsigned long long)((memory - g.memory) / 1024));
         fail(what);
@@ -369,12 +385,41 @@ static void on_load(void *user, uint32_t frame, uint32_t id) {
 
 static void *volatile g_lost; /* the last block of the fault "leak": no one knows the others any more */
 
+/* ---- The window ---- */
+
+#ifdef FM_WINDOW
+/* After each time the window had the program: ends the run if the player has closed it. */
+static void window_back(void) {
+    atomic_store(&g_in_window, 0);
+    step();
+    if (!match_window_is_open() && !g.stopped) {
+        printf("dev-match: the window was closed in match %u, after frame %u\n", g.number, g.frames);
+        g.stopped = 1;
+        game_sdk_stop();
+    }
+}
+
+static void window_task(const GameSdkTask *task, const char *picture) {
+    atomic_store(&g_in_window, 1);
+    if (!match_window_task(task, picture)) {
+        fail("the picture could not be saved");
+    }
+    if (g.options->hold != 0 && task->last && g.all_frames + 1 == HOLD_FRAME) {
+        atomic_store(&g_in_window, !fault("hold"));
+        match_window_hold(g.options->hold);
+    }
+    window_back();
+}
+#endif
+
 /* A frame has been handed over and drawn; the game stands still where it has handed it over. */
 static void on_frame(void) {
     g.steps = 0;
     g.frames++;
     g.all_frames++;
+    g.first_frames += g.number == 1;
     match_log_frame(g.frames);
+    men_log_frame(g.number, g.frames);
     port_set_frame(g.frames + 1); /* the one that the game makes next */
     if (D_801591FC != PHASE_DECIDED) {
         g.decided = 0; /* the pause menu can start a match again whose decision has just come */
@@ -384,7 +429,11 @@ static void on_frame(void) {
     if (fault("leak")) {
         g_lost = malloc(1024);
     }
-    if (g.frames >= g.match.frame_cap) {
+    if (g.number == 1 && g.frames == g.options->stop_after && !g.stopped) {
+        printf("dev-match: match 1 (%s): stopped after %u frames, as asked\n", g.match.name, g.frames);
+        g.stopped = 1;
+        game_sdk_stop();
+    } else if (g.frames >= g.match.frame_cap) {
         char what[96];
 
         snprintf(what, sizeof(what), "the match is not over at its frame cap (phase %d)", (int)D_801591FC);
@@ -397,6 +446,15 @@ static void on_draw(void *user, const GameSdkTask *task) {
     (void)user;
     step();
     match_log_draw(task->commands, task->count);
+    if (g.options->capture != NULL && g.number == 1 && !frame_capture_task(g.frames + 1, task)) {
+        fail(frame_capture_error());
+        game_sdk_stop();
+    }
+#ifdef FM_WINDOW
+    if (g.options->window) {
+        window_task(task, g.options->capture != NULL && g.number == 1 ? frame_capture_picture(g.frames + 1) : NULL);
+    }
+#endif
     if (task->last) {
         on_frame();
     }
@@ -406,6 +464,13 @@ static void on_retrace(void *user, uint32_t number) {
     (void)user;
     (void)number;
     step();
+#ifdef FM_WINDOW
+    if (g.options->window) {
+        atomic_store(&g_in_window, 1);
+        match_window_retrace();
+        window_back();
+    }
+#endif
 }
 
 /* ---- The controllers ---- */
@@ -453,6 +518,11 @@ static void read_pads(void *user, GamePad pads[4]) {
         }
         return;
     }
+    if (fault("crash") && g.frames == 100) {
+        static volatile uintptr_t nowhere = 0x10; /* volatile, so that no compiler sees the mistake */
+
+        *(volatile int *)nowhere = 1;
+    }
     if (fault("quit") && g.frames == 100) {
         D_8016B599 |= 0x80; /* as after a decision, but there was none, and nobody has left the match */
     }
@@ -469,7 +539,7 @@ static void read_pads(void *user, GamePad pads[4]) {
 /* Keeps this thread, and every thread made after it, on the processor core that it is on now. The game's threads take
  * turns (src/game_sdk.c), so they never need two, and to wake a thread on the same core costs far less: a match then
  * takes half the time or less. The watchdog is made before and stays free. A program with a window must not do this:
- * the threads that draw and play the sound would share the one core. */
+ * the threads of the graphics driver and of the sound would share the one core. */
 static void stay_on_one_core(void) {
 #ifdef __linux__
     const int core = sched_getcpu();
@@ -481,6 +551,14 @@ static void stay_on_one_core(void) {
         sched_setaffinity(0, sizeof(cores), &cores); /* without it the match only takes longer */
     }
 #endif
+}
+
+/* Closes the window, if one is open, for a run that fails before its first frame. Returns the exit code. */
+static int fail_before_run(void) {
+#ifdef FM_WINDOW
+    match_window_close();
+#endif
+    return 1;
 }
 
 int dev_match_run(const Rom *rom, const DevMatchOptions *options) {
@@ -503,13 +581,39 @@ int dev_match_run(const Rom *rom, const DevMatchOptions *options) {
     if (!list_make()) {
         return 1;
     }
+    if (options->capture != NULL && !frame_capture_open(options->capture, options->capture_frames)) {
+        printf("dev-match: FAIL: \"%s\" is no list of frames such as 30,300-302\n", options->capture_frames);
+        return 1;
+    }
+    /* The window opens before the logs do: where there is no screen for it, the run is skipped and leaves no empty log
+     * behind, which a test would then compare. */
+#ifdef FM_WINDOW
+    if (options->window) {
+        const MatchWindowOptions window = { options->full_speed, options->capture != NULL };
+        const int opened = match_window_open(&window);
+
+        if (opened == MATCH_WINDOW_NO_SCREEN) {
+            /* As without the ROM: CTest then reports a test as skipped. */
+            printf("dev-match: no window here; --headless plays the match without one\n");
+            return 77;
+        }
+        if (!opened) {
+            printf("dev-match: FAIL: the window could not be opened\n");
+            return 1;
+        }
+    }
+#endif
     if (options->match_log != NULL && !match_log_open(options->match_log)) {
         printf("dev-match: FAIL: %s: %s\n", options->match_log, log_file_error());
-        return 1;
+        return fail_before_run();
+    }
+    if (options->men_log != NULL && !men_log_open(options->men_log)) {
+        printf("dev-match: FAIL: %s: %s\n", options->men_log, log_file_error());
+        return fail_before_run();
     }
     if (options->res_log != NULL && !res_log_open(options->res_log)) {
         printf("dev-match: FAIL: %s: %s\n", options->res_log, log_file_error());
-        return 1;
+        return fail_before_run();
     }
     if (dev_memory_in_use() == 0) {
         printf("dev-match: this system does not say how much memory a program holds, so that is not checked\n");
@@ -523,7 +627,9 @@ int dev_match_run(const Rom *rom, const DevMatchOptions *options) {
     }
 
     fflush(stdout);
-    stay_on_one_core();
+    if (!options->window || fault("one-core")) {
+        stay_on_one_core();
+    }
     timespec_get(&start, TIME_UTC);
     game_sdk_run(func_80026888, func_80000F8C());
     timespec_get(&end, TIME_UTC);
@@ -540,9 +646,19 @@ int dev_match_run(const Rom *rom, const DevMatchOptions *options) {
     if (!match_log_close()) {
         fail("the match log could not be written");
     }
-    if (!g.failed && (g.playing || g.number != g.count)) {
+    if (!men_log_close()) {
+        fail("the men's log could not be written");
+    }
+#ifdef FM_WINDOW
+    match_window_close();
+#endif
+    if (!g.stopped && !g.failed && (g.playing || g.number != g.count)) {
         fail("the game ended before its last match was over");
     }
+    if (!g.failed && frame_capture_last() > g.first_frames) {
+        fail("the first match ended before the last frame that was to be captured");
+    }
+    frame_capture_close();
     free(g.list);
     seconds = (double)(end.tv_sec - start.tv_sec) + (double)(end.tv_nsec - start.tv_nsec) / 1e9;
     printf("dev-match: %s: %u matches, %u frames in %.1f seconds, %u handles in use\n",

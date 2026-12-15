@@ -1,4 +1,4 @@
-// Starting and stopping LibUltraShip (LUS) for the port's programs: hello uses this file, and the game will too. LUS is
+// Starting and stopping LibUltraShip (LUS) for the port's programs: hello, the viewer and final-mutiny. LUS is
 // made of parts (the log, the settings, the resource archive, the window, the GUI, the controllers, sound and others)
 // that must be created and started in a fixed order; StartLibUltraShip does that once, the same way for every program,
 // and says why each step is where it is. C++ only.
@@ -25,6 +25,10 @@ struct LibUltraShip {
     std::shared_ptr<Ship::Context> ctx;
     std::shared_ptr<Fast::Fast3dWindow> window;
     std::shared_ptr<LUS::UltraBridge> bridge;
+    // When window is null: true if the window could not open because there is no screen, or no OpenGL that can draw
+    // on it (a machine without a display or a graphics driver, where a test is skipped); false for a fault of the
+    // program's own, such as a log that cannot be written or a missing f3d.o2r.
+    bool noScreen = false;
 };
 
 // Under WSL, Mesa draws on the CPU (llvmpipe) unless it is told to use the GPU through Direct3D 12. This sets that up
@@ -37,7 +41,7 @@ void PreferWslGpu();
 // crash with a message box that waits for someone to close it: leave it out in checks that run with nobody watching, as
 // on CI. width and height: the window's size the first time it opens, before the settings file remembers one (0: Fast3D's
 // own size). If a step fails, for example when there is no screen to open the window on, it prints why and returns a
-// LibUltraShip whose window is null.
+// LibUltraShip whose window is null, and says in noScreen whether the screen was the reason.
 LibUltraShip StartLibUltraShip(const char* program, bool withCrashHandler, int width = 0, int height = 0);
 
 // Whether the mouse cursor stays shown all the time instead of hiding a few seconds after the mouse last moved: under a

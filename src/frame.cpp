@@ -63,7 +63,7 @@ uint16_t Picture::At(uint32_t x, uint32_t y) const {
     return px[row * w + fx];
 }
 
-bool ReadPicture(const std::shared_ptr<Fast::Fast3dWindow>& window, Picture* pic) {
+bool ReadPicture(const std::shared_ptr<Fast::Fast3dWindow>& window, Picture* pic, bool printSize) {
     auto interp = window->GetInterpreterWeak().lock();
 
     if (interp == nullptr || !interp->mRendersToFb) {
@@ -75,8 +75,10 @@ bool ReadPicture(const std::shared_ptr<Fast::Fast3dWindow>& window, Picture* pic
     pic->h = interp->mCurDimensions.height;
     pic->px.resize(pic->w * pic->h);
     interp->mRapi->ReadFramebufferToCPU(interp->mGameFb, pic->w, pic->h, pic->px.data());
-    std::printf("check: framebuffer %ux%u for a %ux%u picture (%.2fx)\n", pic->w, pic->h, kGameWidth, kGameHeight,
-                (double)pic->h / kGameHeight);
+    if (printSize) {
+        std::printf("check: framebuffer %ux%u for a %ux%u picture (%.2fx)\n", pic->w, pic->h, kGameWidth, kGameHeight,
+                    (double)pic->h / kGameHeight);
+    }
     return true;
 }
 
@@ -235,7 +237,7 @@ bool SaveRgbPng(const std::vector<uint8_t>& rgb, uint32_t w, uint32_t h, const c
     return true;
 }
 
-void WalkDisplayList(const Gfx* list, const std::function<void(const DisplayListStep&)>& visit, uint32_t maxSteps) {
+bool WalkDisplayList(const Gfx* list, const std::function<void(const DisplayListStep&)>& visit, uint32_t maxSteps) {
     // The lists being run, innermost last, each at the command it runs next: like Fast3D's g_exec_stack.
     std::vector<const Gfx*> stack = { list };
     uint32_t steps = 0;
@@ -274,12 +276,13 @@ void WalkDisplayList(const Gfx* list, const std::function<void(const DisplayList
             stack.back() = cmd + 1;
         }
     }
+    return stack.empty();
 }
 
 uint32_t DumpDisplayList(const Gfx* list, std::FILE* out) {
     uint32_t count = 0;
 
-    WalkDisplayList(list, [&](const DisplayListStep& step) {
+    bool ended = WalkDisplayList(list, [&](const DisplayListStep& step) {
         uint8_t opcode = (uint8_t)(step.cmd->words.w0 >> 24);
         const char* name;
         char note[64] = "";
@@ -315,6 +318,9 @@ uint32_t DumpDisplayList(const Gfx* list, std::FILE* out) {
             }
         }
     });
+    if (!ended) {
+        std::fprintf(out, "(the list does not end: stopped after %u commands)\n", count);
+    }
     return count;
 }
 

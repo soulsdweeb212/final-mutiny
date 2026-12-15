@@ -102,6 +102,13 @@ set(GBI_UCODE F3DEX_GBI_2 CACHE STRING "GBI microcode LibUltraShip is built for"
 
 # SYSTEM: warnings inside LibUltraShip's headers are LibUltraShip's business, not part of our strict build.
 add_subdirectory(${FM_LUS_DIR} ${CMAKE_BINARY_DIR}/libultraship SYSTEM)
+# In the asan preset Fast3D's interpreter, which turns the display lists into drawing, takes nearly all the time of the
+# tests that open a window. So that one file is optimised there. Every check of the sanitizers stays on in it, and a
+# report still names the file and the line.
+if(FM_SANITIZE AND NOT MSVC)
+    set_source_files_properties(${FM_LUS_DIR}/src/fast/interpreter.cpp TARGET_DIRECTORY libultraship
+                                PROPERTIES COMPILE_OPTIONS -O1)
+endif()
 
 # f3d.o2r holds LibUltraShip's shaders (no game data), zipped with their paths kept, e.g.
 # shaders/opengl/default.shader.glsl, and placed next to the programs.

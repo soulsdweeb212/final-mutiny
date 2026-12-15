@@ -29,6 +29,9 @@ logs/
 # The viewer's screenshots and check references hold the game's data from your ROM
 *.png
 viewer_ref*.json
+# So do the display lists of captured frames (final-mutiny --capture) and the men's logs (--men-log)
+dl_[0-9]*.txt
+*.men
 
 # Editors and local tool settings (the shared VS Code launch and extension files are kept)
 .vscode/*

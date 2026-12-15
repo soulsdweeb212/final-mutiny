@@ -40,8 +40,8 @@ With game code, a second line is about the match program:
 Two libraries hold game files. `fm_game` has the few that the asset viewer runs. `fm_match`
 (`cmake/match.cmake`) has all 1,280 that a match needs: those that a match reaches from its start, and all of overlay
 4. CMake gets that list from the decompilation each time it configures, and configures again when a file that the list
-depends on changes. `final-mutiny` links `fm_match` and plays matches with it, without the menus and for now without a
-window ([below](#a-match-without-a-window)). A program links one of the two libraries, not both, because some files are
+depends on changes. `final-mutiny` links `fm_match` and plays matches with it, without the menus, in a window or without
+one ([below](#a-match-in-a-window)). A program links one of the two libraries, not both, because some files are
 in each; where `fm_match` cannot be built, `final-mutiny` links `fm_game` and has no match.
 
 `fm_game` holds the game's ROM loader and heap, seven files of the decompilation's `src/main`:
@@ -165,16 +165,54 @@ Most resources are read byte by byte, or stay big-endian because LibUltraShip's 
 numbers that the game reads as plain C integers. `src/res_convert.c` lists every resource of the match by kind and turns
 those five when `port_res_loaded` reports them. A resource that only the menus load is not sorted yet.
 
+## A match in a window
+
+```
+./build/debug/final-mutiny --dev-match
+```
+
+plays a whole match with the game's own code: The Rock against Steve Austin, both played by the computer, from the
+first frame to the end that the game gives it. It skips the title and the menus; `src/dev/dev_match.c` explains how a
+match starts and ends without them. You can only watch, and there is no sound yet.
+
+**The picture.** The game hands each frame over as several lists of drawing commands, one for each *graphics task*
+(about five). The port chains them into one (`src/frame_chain.cpp`), and Fast3D, LibUltraShip's renderer, draws that as
+one picture. The game's lists are drawn as they are; `src/dev/match_window.cpp` says why they can be chained.
+
+**The speed.** The N64 starts a new TV picture, a *retrace*, 60 times a second, and the game takes two of them for each
+frame. The window lets the retraces come by the computer's clock (`src/dev/retrace_clock.c`), so the game runs at the
+N64's speed on a display of any refresh rate. A frame that comes late by less than a tenth of a second is made up for.
+After a longer stop, such as a window that is held, the game goes on at its normal speed and does not run fast to catch
+up.
+
+**In the window.** F1 shows and hides the menu bar. Its Debug menu opens LibUltraShip's Console, Stats and Gfx Debugger,
+as in the asset viewer ([VIEWER.md](VIEWER.md)); Quit, at the right end, ends the program, as does closing the window or
+Ctrl+C in the terminal. The program then ends with exit code 0 if no check has failed. The window's settings
+(`final-mutiny.cfg.json`) and LibUltraShip's log (`logs/final-mutiny.log`) lie beside the program.
+
+At the end the program prints how many retraces a second the game got, and how long the game's work and the drawing took
+for each picture. Some options are for the window or for single frames; the table [below](#a-match-without-a-window)
+has the others, which work with and without a window.
+
+| Option | What it does |
+| :-- | :-- |
+| `--full-speed` | Does not wait for the retraces or the display. |
+| `--stop-after N` | Ends the run after N frames of the first match, without a failure. |
+| `--capture FOLDER --capture-frames LIST` | Saves single frames of the first match into a folder that is there already. The list has numbers from 1 and ranges, such as `30,300-302`. For frame 30 it writes the picture, `port_00030.png`, without the menu bar, and the display lists as text, `dl_00030.txt` (`src/dev/frame_capture.c` explains the format). With `--headless` it writes only the text. |
+
+The pictures and lists are made from your ROM, so keep the folder in the build folder and never add them to a commit.
+
+A build without LibUltraShip (`-DFM_BUILD_HELLO=OFF`) has no window; the match then needs `--headless`.
+
 ## A match without a window
 
 ```
 ./build/debug/final-mutiny --dev-match --headless
 ```
 
-plays a whole match with the game's own code: The Rock against Steve Austin, both played by the computer, from the
-first frame to the end that the game gives it. It skips the title and the menus, draws nothing and waits for no clock,
-so a match of eight minutes takes a few seconds. `src/dev/dev_match.c` explains how a match starts and ends without the
-menus. Without `--headless` the program says that there is no window for the match yet.
+plays the same match, frame by frame, but draws nothing and waits for no clock, so a match of eight minutes takes a few
+seconds. It also keeps to one processor core, which makes the game's threads change places faster; in a window the
+program may use all cores.
 
 | Option | What it does |
 | :-- | :-- |
@@ -185,9 +223,10 @@ menus. Without `--headless` the program says that there is no window for the mat
 | `--frame-cap N` | A match that is not over after N frames has failed (90,000 without this option; of 500 default matches the longest took 44,040 to its decision). |
 | `--no-idle-randoms` | Leaves out the random number of each frame, for a comparison with the N64's code without its idle thread. |
 | `--match-log FILE` | Writes one line for each frame (below). |
+| `--men-log FILE` | Writes the whole records of the four men at each frame, for a comparison with the original game ([below](#comparing-with-the-original-game)). A whole match takes some 70 MB. |
 | `--res-log FILE` | Writes one line for each resource that the game loads ([below](#finding-a-fault-in-a-match)). |
 
-The two logs replace an older log of the same kind, but no other file: the program then says that the file stays as it
+The three logs replace an older log of the same kind, but no other file: the program then says that the file stays as it
 is, and ends. So a forgotten file name cannot cost you your ROM.
 
 The program checks each match and ends with exit code 1 if a check fails, with a line that starts with
@@ -195,9 +234,12 @@ The program checks each match and ends with exit code 1 if a check fails, with a
 
 - the match ends with a decision before its frame cap;
 - it loads its first ten resources in the N64's order;
-- it gives back every block of the game's heap, and the program holds no more memory than before;
+- it gives back every block of the game's heap, and, without a window, the program holds no more memory than before;
 - the game goes on. If it does nothing at all for 10 seconds, the program prints where each thread is and ends at once.
   If it reads the controllers, waits or loads 20,000 times without drawing a frame, the run ends too.
+
+The time in the window's own code does not count for the 10 seconds: the player may hold the window, or the Gfx Debugger
+a frame, for as long as they like.
 
 On a system that does not say how much memory a program holds (a C library other than glibc), the program prints that it
 does not check that.
@@ -259,6 +301,97 @@ A second match in the same run, from the same seed, goes exactly as the first (t
 match's variables). The main program's variables and the drawing differ a little, because some of them keep what the
 last match left, as on the N64.
 
+### Comparing with the original game
+
+The measuring stick is the original game. It runs in the emulator Project64, which is only a tool on the developer's
+computer and never a part of the port. A script inside Project64, `nm_lockstep.js`, plays the same match there and
+writes down what the game does; the port writes the same from its own run; and `tools/n64_compare.py` compares the two.
+The script is in neither repository: it lies with the decompilation's local notes. What both sides write is made from
+your ROM, so keep it out of the repository too.
+
+| What | From Project64 | From the port |
+| :-- | :-- | :-- |
+| The four men, the seed of the random numbers, how far the match is and the decision, at every frame | `nm_men.bin` | the file of `--men-log` (`src/dev/men_log.c` describes it) |
+| The display lists of chosen frames, with every vertex and matrix | `dl_NNNNN.txt` | the same (`src/dev/frame_capture.c` describes it) |
+| The pictures of these frames | `fb_NNNNN.png`, 480x240 | `port_NNNNN.png`, as the window shows it |
+
+NNNNN is the number of the frame in its match, from 1, on both sides.
+
+**The script's match.** The script starts the match as `src/dev/dev_match.c` does: straight from the boot, without the
+title and the menus, with the settings of `src/dev/match_setup.c` in the same variables. It understands a line of a
+[file of matches](#the-file-of-matches), also its `random-pads` and `leave-after`, and presses the same buttons. Two
+things must be the same on both sides:
+
+- The N64 draws random numbers without end while it waits, as many as there is time for. The script takes that out of
+  the game, and the port runs with `--no-idle-randoms`.
+- The N64 draws a frame in one thread while another already makes the next frame. That one then changes what is still
+  being drawn: the brightness of a vertex, a colour that fades, a mesh that goes away. The port draws the whole frame
+  first (`src/game_sdk.c`). So the script makes the second thread wait for the first. The men and the seed are the
+  same with and without this; the display lists are the same only with it.
+
+**The steps.**
+
+1. Project64 (a 4.0 development build) needs its debugger and the interpreter core turned on, and "Randomize SI/PI
+   interrupts" turned off. For pictures, set `frameBufferEmulation\copyToRDRAM=1` in the settings file of its graphics
+   plugin GLideN64, so that each picture comes back into the N64's memory whole. Keep copies of the two settings files,
+   and put them back afterwards.
+2. Put `nm_lockstep.js` into Project64's `Scripts` folder, and add `Autorun Scripts=nm_lockstep.js` under `[Debugger]`
+   in `Config/Project64.cfg`.
+3. Say in the file `config.json`, in the script's output folder, what to record. This plays the default match and
+   captures three frames:
+
+   ```json
+   {"capture": [1, 100, 300]}
+   ```
+
+   `"seed": N` starts it from another seed, and `"match": "LINE"` plays a line of a file of matches. The script
+   explains the other keys.
+4. Start Project64 with the ROM. When `done.txt` is there, the match is over; close Project64. The default match of
+   20,925 frames takes about a quarter of an hour.
+5. Let the port play the same match twice, once for the men and once in the window for the frames:
+
+   ```
+   mkdir -p build/frames
+   ./build/debug/final-mutiny --dev-match --headless --no-idle-randoms --men-log build/port.men
+   ./build/debug/final-mutiny --dev-match --no-idle-randoms --stop-after 301 --capture build/frames \
+       --capture-frames 1,100,300
+   ```
+
+   With `--headless`, `--capture` writes the display lists alone.
+6. Compare, with the script's output folder as `N64`:
+
+   ```
+   python3 tools/n64_compare.py records N64/nm_men.bin build/port.men
+   python3 tools/n64_compare.py frames N64 build/frames
+   ```
+
+**The results.** `records` prints `the same` with the number of frames, or the first frame that differs, with the place
+in the record, the name where it is known, and both values of everything that differs there. It compares every byte of
+the four records. Of an address it compares which variable it leads to; for the game's heap, whose blocks lie elsewhere
+on the PC, only that it leads into the heap.
+
+`frames` compares the display lists line by line, without the addresses, and names the first lines that differ. One
+value is only counted: the flag of a vertex, which the game does not set in the ropes and nothing reads. Then it cuts
+the port's picture to the game's 4:3, averages it down to 480x240 and looks at how far each pixel is off: 95% of them
+must be within 32 of 255 in red, green and blue. Most of the others are the edges of things, which the port draws in the
+window's finer resolution.
+
+GLideN64 draws at the size of its own window. Only when that is a whole multiple of the N64's 480 columns does its copy
+lie exactly where it should: with the usual window of 640x480, everything lies up to a quarter of an N64 pixel too far
+to the left and to the top, more and more towards the right and the bottom. So a picture that is full of fine edges,
+such as the mesh of a steel cage, can end a little below 95% although nothing in it is wrong. Look at the difference
+then (`--out`), or run Project64 once more with `video\windowedWidth=960` and `video\windowedHeight=720` in GLideN64's
+settings file: there the same pictures lie in the same place. The dots on even areas are GLideN64's as well, which
+dithers its copy; the game turns the N64's dithering off. One kind of difference is real: the N64 draws some parts, such
+as the ropes, with a microcode (F3DLX.Rej) that leaves out every triangle that reaches far beyond the picture's edge,
+where the port draws the part that is in the picture. A rope close to the camera then has a gap on the N64 and none in
+the port. `--out DIR` writes both pictures at the same size and one of their differences, and `--no-pictures` leaves the
+pictures out.
+
+Both end with exit code 0 when everything agrees, 1 for a difference, 2 for a file that cannot be used and 77 when a
+file is missing. The test `n64_compare` (`tests/n64_compare`) checks the tool itself on small files of its own: each
+mistake planted in them must be named.
+
 ### Tests
 
 All are in `tests/dev_match`. Those that play a match need the ROM; without it CTest lists them as skipped.
@@ -274,7 +407,21 @@ All are in `tests/dev_match`. Those that play a match need the ROM; without it C
 | `dev_match_detects_...` | Each check above must see a mistake made for it: a low frame cap, a wrong file of matches, or `--fault NAME`, which makes one of the mistakes listed in `src/dev/dev_match.c`. |
 | `dev_match_pipe` | A file of matches that comes through a pipe. |
 | `dev_match_keeps_files`, `dev_match_no_name` | The options that write a file leave other files alone, also under a second name or a link, and need a name. |
-| `dev_match_window` | Without `--headless` the program says that there is no window for the match yet. |
+| `dev_match_window_log`, `..._same_match`, `..._detects_seed` | A match in the window writes the same log as without one. A log from another seed differs. |
+| `dev_match_window_kinds` | A short match of each kind in the window. |
+| `dev_match_window_speed`, `..._detects_full_speed` | Ten seconds of a match at 60 retraces a second, within 1%. With `--full-speed` the check must fail. Not in the asan build, which is too slow for it. |
+| `dev_match_window_hold`, `..._detects_hang` | A window held for 12 seconds does not set off the check for a hang. A game that stands still for as long does. |
+| `dev_match_window_close`, `..._detects_no_close` | Closing the window ends the program with exit code 0. A program without a window must fail the check. |
+| `dev_match_window_all_cores`, `..._detects_one_core`, `..._headless_one_core` | Every thread may use every core in a window, and not without one. |
+| `dev_match_window_capture`, `..._detects_white`, `..._detects_no_frame`, `..._detects_list` | Captured frames: the same lists with and without a window, and pictures that show something. The first frame, which is white, must fail. So must a frame that never comes, and a wrong list. |
+| `dev_match_window_crash` | The crash report also works with a window. |
+| `dev_match_window_no_screen`, `..._detects_no_archive` | Without a screen the program says so and ends with 77, as on a machine without a screen or without OpenGL, where CTest lists the window tests as skipped. A fault of the program's own, a missing `f3d.o2r`, must fail instead. |
+
+The window tests show no window: SDL draws out of sight (`SDL_VIDEO_DRIVER=offscreen`). `tests/dev_match/window.py`
+makes those checks that look at the program from outside. Three tests need no ROM: `retrace_clock` runs the clock with
+a time of its own, on displays of several refresh rates, `frame_chain` chains made-up lists, and `frame_capture`
+captures made-up lists, among them broken ones that it must refuse: one that leads into a segment that is not set, and
+one that never ends.
 
 ## Tests of the match's parts
 
@@ -335,7 +482,8 @@ resource" asks for the id and does the same.
 
 ## Finding a fault in a match
 
-Four tools help. None needs a window. The examples use the match without a window, `final-mutiny --dev-match --headless`.
+Four tools help. All work with and without a window. The examples use the match without one,
+`final-mutiny --dev-match --headless`.
 
 **1. The crash report** (`src/crash_report.c`). When the program crashes, when `port_fatal` stops it, or when its
 watchdog finds that the game hangs, it says on stderr what happened and where the game was:
@@ -385,9 +533,9 @@ A Debug build also knows the game's macros: stopped in a game file, `print RES_C
 `info macro RES_COUNT` says where it comes from. The game's C has no names for its flags yet; such tests are plain
 numbers.
 
-In VS Code, the Run and Debug view has "Match: no window", the same with another seed, and the same with the asan build,
-where the debugger stops at the fault itself. All three load `man.py`: type `-exec man` in the Debug Console. Build the
-asan one once before, or let VS Code do it.
+In VS Code, the Run and Debug view has "Match: in a window", "Match: no window", the second also with another seed and
+with the asan build, where the debugger stops at the fault itself. All four load `man.py`: type `-exec man` in the Debug
+Console. Build the asan one once before, or let VS Code do it.
 
 The tests of these tools are in `tests/debug_kit` and need no ROM: `res_log`, `crash_report_*` (each crashes on purpose,
 in its own way, and the addresses in its report must lead to the right line), `planted_read` (the asan build: a game

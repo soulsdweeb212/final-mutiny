@@ -167,7 +167,8 @@ add_library(fm_core STATIC
     src/overlay.c
     src/game_data.c
     src/game_sdk.c
-    src/res_convert.c)
+    src/res_convert.c
+    src/dev/retrace_clock.c)
 # The game's threads (src/game_sdk.c) are threads of the system: pthreads, or Windows' own.
 find_package(Threads REQUIRED)
 # The crash report (src/crash_report.c) looks up the names of functions, which needs libdl on some Linux systems.
@@ -240,8 +241,8 @@ set_target_properties(final-mutiny PROPERTIES ENABLE_EXPORTS ON)
 if(TARGET fm_match)
     # With the match's game files, the program also plays matches without the menus (src/dev/dev_match.c). The game's
     # ROM loader is among those files, so it must not link fm_resources as well, only the code that calls the loader.
-    target_sources(final-mutiny PRIVATE src/resources.c src/dev/dev_match.c src/dev/dev_memory.c src/dev/match_log.c
-                                        src/dev/match_setup.c)
+    target_sources(final-mutiny PRIVATE src/resources.c src/dev/dev_match.c src/dev/dev_memory.c src/dev/frame_capture.c
+                                        src/dev/match_log.c src/dev/match_setup.c src/dev/men_log.c)
     target_link_libraries(final-mutiny PRIVATE fm_match)
     target_compile_definitions(final-mutiny PRIVATE FM_GAME_CODE FM_MATCH)
 elseif(FM_GAME_CODE)
@@ -283,6 +284,26 @@ if(BUILD_TESTING)
     fm_control(game_sdk idle "FAIL: a random number for every second retrace")
     fm_control(game_sdk stick "FAIL: the hook's buttons and stick")
 
+    # The clock that paces the match in its window (tests/retrace_clock/main.c says what it checks), with a time of the
+    # test's own. Each control plants a fault, which the test must report.
+    add_executable(retrace_clock tests/retrace_clock/main.c)
+    target_link_libraries(retrace_clock PRIVATE fm_core)
+    fm_strict(retrace_clock)
+    add_test(NAME retrace_clock COMMAND retrace_clock)
+    fm_control(retrace_clock no-wait "FAIL: 60 retraces a second on a display of 60 Hz: 120")
+    fm_control(retrace_clock drift "FAIL: 60 retraces a second on a display of 60 Hz: 40")
+    fm_control(retrace_clock catch-up "FAIL: no rush after a stop of ten seconds: 400")
+
+    # The capture of single frames (tests/frame_capture/main.c says what it checks) on display lists of the test's own,
+    # into a folder of the build folder: a list that is whole, the control, and broken ones that it must refuse. It
+    # takes a moment; the time limit stops a capture that writes without end before it fills the disk.
+    add_executable(frame_capture tests/frame_capture/main.c src/dev/frame_capture.c)
+    target_link_libraries(frame_capture PRIVATE fm_core)
+    fm_strict(frame_capture)
+    file(MAKE_DIRECTORY ${CMAKE_BINARY_DIR}/frame_capture_test)
+    add_test(NAME frame_capture COMMAND frame_capture ${CMAKE_BINARY_DIR}/frame_capture_test)
+    set_tests_properties(frame_capture PROPERTIES TIMEOUT 30)
+
     # The handle table (src/slots.c), the filling of the game's variables on a small map of the test's own
     # (src/game_vars_fill.c, src/overlay.c), and the tool that writes the game's map as C (tools/game_vars.py). None
     # needs a ROM or game code. Each control is one fault, which must stop the program or the tool with its message.
@@ -322,6 +343,10 @@ if(BUILD_TESTING)
         add_test(NAME game_vars_tool
             COMMAND ${Python3_EXECUTABLE} -B ${PROJECT_SOURCE_DIR}/tests/game_vars/test_tool.py
                     ${PROJECT_SOURCE_DIR}/tools/game_vars.py)
+        # The comparison with the original game (tools/n64_compare.py), on files that the test makes itself in a folder
+        # of the build folder.
+        add_test(NAME n64_compare COMMAND ${Python3_EXECUTABLE} -B ${PROJECT_SOURCE_DIR}/tests/n64_compare/test.py
+                                          ${PROJECT_SOURCE_DIR}/tools/n64_compare.py ${CMAKE_BINARY_DIR}/n64_compare)
     endif()
 
     if(TARGET fm_match)
@@ -364,7 +389,7 @@ if(BUILD_TESTING)
     # The debugging tools: the crash report, the resource log, gdb's line for a man, and a planted read past a table.
     include(tests/debug_kit/tests.cmake)
 
-    # Matches without the menus and without a window.
+    # Matches without the menus, with and without a window.
     include(tests/dev_match/tests.cmake)
 
     # The program itself, started with a ROM that does not exist: it must start and say so. CI runs it, with no ROM.
@@ -435,17 +460,25 @@ if(FM_BUILD_HELLO)
     include(cmake/libultraship.cmake)
 
     # What the programs that open a LibUltraShip window share: its start-up (src/context.cpp), whether OpenGL can draw
-    # here (src/opengl_check.cpp), the game picture's size, matrices and read-back (src/frame.cpp), and the Debug menu
-    # of LibUltraShip's own windows (src/debug.cpp). PUBLIC: what
+    # here (src/opengl_check.cpp), the game picture's size, matrices and read-back (src/frame.cpp), the Debug menu
+    # of LibUltraShip's own windows (src/debug.cpp), one picture from a frame's graphics tasks (src/frame_chain.cpp) and
+    # the window of the developer match (src/dev/match_window.cpp), which CI compiles here too. PUBLIC: what
     # links fm_window also gets LibUltraShip and these settings. LibUltraShip keeps its GBI choice private; code that
     # builds display lists must use the same one. Its headers include <windows.h> on Windows, whose min and max macros
     # would break std::min and std::max. f3d_o2r: the programs open f3d.o2r, LibUltraShip's shaders, when they start.
-    add_library(fm_window STATIC src/context.cpp src/frame.cpp src/opengl_check.cpp src/debug.cpp)
+    add_library(fm_window STATIC src/context.cpp src/frame.cpp src/opengl_check.cpp src/debug.cpp src/frame_chain.cpp
+                                 src/dev/match_window.cpp)
     target_link_libraries(fm_window PUBLIC libultraship PRIVATE fm_core)
     target_include_directories(fm_window PUBLIC src)
     target_compile_definitions(fm_window PUBLIC F3DEX_GBI_2 $<$<PLATFORM_ID:Windows>:NOMINMAX>)
     fm_strict(fm_window)
     add_dependencies(fm_window f3d_o2r)
+
+    if(TARGET fm_match)
+        # The program plays its matches in a window too.
+        target_link_libraries(final-mutiny PRIVATE fm_window)
+        target_compile_definitions(final-mutiny PRIVATE FM_WINDOW)
+    endif()
 
     add_executable(hello hello/main.cpp)
     target_link_libraries(hello PRIVATE fm_window)
@@ -458,6 +491,15 @@ if(FM_BUILD_HELLO)
         target_link_libraries(test_opengl_check PRIVATE fm_window)
         fm_strict(test_opengl_check)
         add_test(NAME opengl_check COMMAND test_opengl_check)
+
+        # One picture from a frame's graphics tasks (src/frame_chain.h), with lists of the test's own: no screen needed.
+        # Each control plants a fault, which the test must report.
+        add_executable(frame_chain tests/frame_chain/main.cpp)
+        target_link_libraries(frame_chain PRIVATE fm_window)
+        fm_strict(frame_chain)
+        add_test(NAME frame_chain COMMAND frame_chain)
+        fm_control(frame_chain late "FAIL: every command of every task comes once, in order")
+        fm_control(frame_chain no-clear "FAIL: the next frame has its own commands only")
     endif()
 
     if(FM_GAME_CODE)

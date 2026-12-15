@@ -1,6 +1,7 @@
-# The developer match (src/dev/dev_match.c): whole matches of the game's own code, without its menus and without a
-# window. CMakeLists.txt includes this file. All but the first two tests need the ROM, and end with 77 (skipped)
-# without it. The logs that they write are made from the game's data, so they stay in the build folder.
+# The developer match (src/dev/dev_match.c): whole matches of the game's own code, without its menus, most of them
+# without a window; the last tests are about the window. CMakeLists.txt includes this file. All but the first two tests
+# need the ROM, and end with 77 (skipped) without it. The logs that they write are made from the game's data, so they
+# stay in the build folder.
 set(expect ${Python3_EXECUTABLE} -B ${PROJECT_SOURCE_DIR}/tools/expect_exit.py)
 # An option without its name must not take the next option for it.
 add_test(NAME dev_match_no_name COMMAND final-mutiny --dev-match --headless --match-log --res-log)
@@ -10,9 +11,6 @@ if(NOT TARGET fm_match)
     set_tests_properties(dev_match_not_built PROPERTIES PASS_REGULAR_EXPRESSION "this build has no match")
     return()
 endif()
-add_test(NAME dev_match_window COMMAND final-mutiny --dev-match)
-set_tests_properties(dev_match_window PROPERTIES PASS_REGULAR_EXPRESSION "there is no window for the match yet")
-
 set(match $<TARGET_FILE:final-mutiny> --dev-match --headless)
 set(twice ${CMAKE_CURRENT_LIST_DIR}/twice.txt)
 set(log ${CMAKE_BINARY_DIR}/dev_match)
@@ -97,3 +95,86 @@ add_test(NAME dev_match_pipe COMMAND ${expect} 0 "passed: 2 matches" sh -c "cat 
 add_test(NAME dev_match_keeps_files COMMAND ${Python3_EXECUTABLE} -B ${CMAKE_CURRENT_LIST_DIR}/keeps_files.py
                                             ${log}_files ${match})
 set_tests_properties(dev_match_pipe dev_match_keeps_files PROPERTIES SKIP_RETURN_CODE 77)
+
+# The match in its window (src/dev/match_window.cpp). No window shows: SDL's offscreen driver draws without a screen.
+if(NOT FM_BUILD_HELLO)
+    add_test(NAME dev_match_no_window COMMAND final-mutiny --dev-match)
+    set_tests_properties(dev_match_no_window PROPERTIES PASS_REGULAR_EXPRESSION "this build has no window")
+    return()
+endif()
+set(window $<TARGET_FILE:final-mutiny> --dev-match)
+set(look ${Python3_EXECUTABLE} -B ${CMAKE_CURRENT_LIST_DIR}/window.py)
+# Adds the test dev_match_window_NAME. The window tests run one at a time: they share the program's settings file. In
+# the asan preset they run without LeakSanitizer, as the viewer's do: the graphics driver keeps a few blocks to the end.
+function(dev_match_window name)
+    add_test(NAME dev_match_window_${name} COMMAND ${ARGN})
+    set_tests_properties(dev_match_window_${name} PROPERTIES SKIP_RETURN_CODE 77 RESOURCE_LOCK dev_match_window
+        ENVIRONMENT "SDL_VIDEO_DRIVER=offscreen;SDL_AUDIO_DRIVER=dummy;ASAN_OPTIONS=detect_leaks=0")
+endfunction()
+
+# The same two matches as dev_match_log, in the window at full speed: the same log. The control is another seed's.
+dev_match_window(log ${window} --full-speed --match-file ${twice} --match-log ${log}_window.log)
+set_tests_properties(dev_match_window_log PROPERTIES
+    FIXTURES_SETUP dev_match_window_log FIXTURES_REQUIRED dev_match_window_no_log)
+add_test(NAME dev_match_window_old_log COMMAND ${CMAKE_COMMAND} -E rm -f ${log}_window.log)
+set_tests_properties(dev_match_window_old_log PROPERTIES FIXTURES_SETUP dev_match_window_no_log)
+dev_match_window(same_match ${compare} ${log}_a.log ${log}_window.log)
+dev_match_window(detects_seed ${expect} 1 "the logs differ at frame" ${compare} ${log}_c.log ${log}_window.log
+                              --match 1 1)
+set_tests_properties(dev_match_window_same_match dev_match_window_detects_seed PROPERTIES
+    FIXTURES_REQUIRED "dev_match_logs;dev_match_window_log")
+
+# The matches of every kind in the window, each left after 200 frames: the sanitizers make the drawing slow.
+set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS ${CMAKE_CURRENT_LIST_DIR}/kinds.txt)
+file(READ ${CMAKE_CURRENT_LIST_DIR}/kinds.txt kinds)
+string(REGEX REPLACE "leave-after=[0-9]+" "leave-after=200" kinds "${kinds}")
+file(WRITE ${log}_window_kinds.txt "${kinds}")
+dev_match_window(kinds ${window} --full-speed --match-file ${log}_window_kinds.txt)
+if(FM_SANITIZE)
+    # The sanitizers make the drawing slow. These two took 99 and 134 seconds while LibUltraShip's interpreter was built
+    # without optimisation (cmake/libultraship.cmake), 22 and 25 with it: the limits keep it so.
+    set_tests_properties(dev_match_window_log dev_match_window_kinds PROPERTIES TIMEOUT 80)
+endif()
+
+# A window that is held for longer than the watchdog waits does not set it off, and the clock starts again after it. The
+# control holds the game instead.
+dev_match_window(hold ${expect} 0 "the clock started again [1-9]" ${window} --hold 12000 --stop-after 60)
+dev_match_window(detects_hang ${expect} 1 "the game hangs: no new frame for" ${window} --hold 20000 --fault hold
+                              --stop-after 60)
+
+# Frames captured with the window and without it. The control is the first frame, whose picture is all white.
+dev_match_window(capture ${look} capture ${log}_capture ${window} --full-speed)
+dev_match_window(detects_white ${expect} 1 "FAIL: the picture of frame 1 shows something" ${look}
+                               capture-white ${log}_capture ${window} --full-speed)
+# A frame that the match never comes to, and a list that is none.
+dev_match_window(detects_no_frame ${expect} 1 "ended before the last frame that was to be captured" ${window}
+                                  --full-speed --stop-after 20 --capture ${CMAKE_BINARY_DIR} --capture-frames 21)
+dev_match_window(detects_list ${expect} 1 "\"3,2-1\" is no list of frames" ${window} --capture ${CMAKE_BINARY_DIR}
+                              --capture-frames 3,2-1)
+
+# Without a screen, or without OpenGL for it, the program says what to do and ends with 77: so on such a machine the
+# window tests are skipped rather than failed. The control is a fault of the program's own, which must still fail where
+# the program plays in its window: a link to it in a folder without LibUltraShip's f3d.o2r.
+dev_match_window(no_screen ${look} no-screen ${log}_no_screen ${window})
+set_tests_properties(dev_match_window_no_screen PROPERTIES
+    ENVIRONMENT "SDL_VIDEO_DRIVER=none;ASAN_OPTIONS=detect_leaks=0")
+dev_match_window(detects_no_archive ${look} no-archive ${log}_no_archive ${window})
+
+if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
+    # Only a match without a window keeps to one processor core. Each control is a match that does the other.
+    dev_match_window(all_cores ${look} all-cores ${log}_cores ${window})
+    dev_match_window(detects_one_core ${expect} 1 "FAIL: every thread may use the cores" ${look} all-cores ${log}_cores
+                                      ${window} --fault one-core)
+    dev_match_window(headless_one_core ${look} one-core ${log}_cores ${match})
+    # Closing the window ends the program. The control is a program without a window, which the signal kills.
+    dev_match_window(close ${look} close ${log}_close ${window})
+    dev_match_window(detects_no_close ${expect} 1 "FAIL: exit code -15" ${look} close ${log}_close ${match})
+    if(NOT FM_SANITIZE)
+        # The N64's speed, for ten seconds (the sanitizers make the drawing too slow for it). The control does not wait.
+        dev_match_window(speed ${look} speed ${log}_speed ${window} --stop-after 300)
+        dev_match_window(detects_full_speed ${expect} 1 "FAIL: the speed is 60 retraces a second" ${look} speed
+                                            ${log}_speed ${window} --stop-after 300 --full-speed)
+        # The program's own crash report, with the functions, also with a window.
+        dev_match_window(crash ${expect} -11 "Where: frame 101, " ${window} --full-speed --fault crash)
+    endif()
+endif()

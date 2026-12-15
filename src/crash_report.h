@@ -1,6 +1,7 @@
 /* The crash report: what a program of the port prints when it crashes, or when port_fatal (src/port.c) stops it. It
- * goes to stderr and needs no window (src/crash_report.c says what is in it). A program with a window has
- * LibUltraShip's crash handler for that (StartLibUltraShip, src/context.h), which shows a message box. C and C++. */
+ * goes to stderr and needs no window (src/crash_report.c says what is in it). final-mutiny has it with and without a
+ * window. The viewer and hello have LibUltraShip's crash handler for that (StartLibUltraShip, src/context.h), which
+ * shows a message box. C and C++. */
 #ifndef FM_CRASH_REPORT_H
 #define FM_CRASH_REPORT_H
 

@@ -57,6 +57,14 @@
             "problemMatcher": []
         },
         {
+            "label": "Show: a match",
+            "detail": "The Rock against Steve Austin, both played by the computer. F1 shows the menu bar, with Quit.",
+            "type": "shell",
+            "command": "./build/debug/final-mutiny --dev-match",
+            "dependsOn": "Build (debug)",
+            "problemMatcher": []
+        },
+        {
             "label": "Show: ring corner post (model)",
             "detail": "A window that stays open. F1 shows the menu bar, with Quit at its right end.",
             "type": "shell",

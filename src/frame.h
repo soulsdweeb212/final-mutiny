@@ -60,8 +60,8 @@ struct Picture {
 };
 
 // Reads the picture of the frame just drawn into pic. Only works when Fast3D draws into its own framebuffer, which
-// ShowGamePicture(window, true) (src/context.h) arranges.
-bool ReadPicture(const std::shared_ptr<Fast::Fast3dWindow>& window, Picture* pic);
+// ShowGamePicture(window, true) (src/context.h) arranges. printSize: also print the picture's size, as the checks do.
+bool ReadPicture(const std::shared_ptr<Fast::Fast3dWindow>& window, Picture* pic, bool printSize = true);
 
 // Checks that the markers are in two opposite corners and the other two corners show the background. Either diagonal
 // counts if it is consistent, and it tells which way up the rows were read (pic->topDown).
@@ -90,13 +90,15 @@ struct DisplayListStep {
 // not come back; G_ENDDL returns to the list that called this one, or ends the frame; G_TEXRECT and G_TEXRECTFLIP take
 // the two commands after them as their own. Addresses must be whole pointers, as the port writes them (DL_ADDR in the
 // decompilation's port.h): a segmented address (bit 0 set) is not followed, and is reported through visit as a step
-// whose depth is that of the G_DL. maxSteps stops a list that never ends.
-void WalkDisplayList(const Gfx* list, const std::function<void(const DisplayListStep&)>& visit,
+// whose depth is that of the G_DL. maxSteps stops a list that never ends, such as one that branches back into itself.
+// Returns false when it stopped there, true when the list ended.
+bool WalkDisplayList(const Gfx* list, const std::function<void(const DisplayListStep&)>& visit,
                      uint32_t maxSteps = 100000);
 
 // Prints every command of the display list at list, in the order WalkDisplayList visits them: its address, its two
 // words, and its name as LibUltraShip's interpreter knows it (GfxGetOpcodeName), indented by how deep it is called.
-// Returns the number of commands Fast3D runs, not counting the words G_TEXRECT reads as its own.
+// Returns the number of commands Fast3D runs, not counting the words G_TEXRECT reads as its own. A list that does not
+// end within WalkDisplayList's limit ends with a line that says so.
 uint32_t DumpDisplayList(const Gfx* list, std::FILE* out);
 
 } // namespace fm

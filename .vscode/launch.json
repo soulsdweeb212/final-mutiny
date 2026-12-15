@@ -36,6 +36,29 @@
             ]
         },
         {
+            "name": "Match: in a window",
+            "type": "cppdbg",
+            "request": "launch",
+            "preLaunchTask": "Build (debug)",
+            "program": "${workspaceFolder}/build/debug/final-mutiny",
+            "args": ["--dev-match"],
+            "cwd": "${workspaceFolder}",
+            "environment": [],
+            "MIMode": "gdb",
+            "setupCommands": [
+                {
+                    "description": "Enable pretty-printing for gdb",
+                    "text": "-enable-pretty-printing",
+                    "ignoreFailures": true
+                },
+                {
+                    "description": "Show the men of the match as one line each (tools/gdb/man.py)",
+                    "text": "source ${workspaceFolder}/tools/gdb/man.py",
+                    "ignoreFailures": true
+                }
+            ]
+        },
+        {
             "name": "Match: no window",
             "type": "cppdbg",
             "request": "launch",

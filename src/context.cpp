@@ -137,6 +137,8 @@ void PreferWslGpu() {
 // wait until it has started (WindowOpened).
 LibUltraShip StartLibUltraShip(const char* program, bool withCrashHandler, int width, int height) {
     std::string name = std::string("Final Mutiny ") + program;
+    LibUltraShip screenMissing; // what a step returns that finds no screen, or no OpenGL for it
+    screenMissing.noScreen = true;
 
     // The logger is made before the context so that, when startup fails, it is destroyed after the context: the
     // context's destructor shuts the log down while the config, which logs as it goes away, is still alive.
@@ -182,7 +184,7 @@ LibUltraShip StartLibUltraShip(const char* program, bool withCrashHandler, int w
 #endif
     if (!SDL_InitSubSystem(SDL_INIT_VIDEO)) {
         std::fprintf(stderr, "%s: there is no screen to open a window on: %s\n", program, SDL_GetError());
-        return {};
+        return screenMissing;
     }
 #ifndef __APPLE__
     // On Linux the window always draws with OpenGL, which SDL must be able to load for that screen (an X11 display
@@ -191,7 +193,7 @@ LibUltraShip StartLibUltraShip(const char* program, bool withCrashHandler, int w
     // GLX but refuses OpenGL contexts makes Xlib end the program here, with Xlib's own message.
     if (!SDL_GL_LoadLibrary(nullptr)) {
         std::fprintf(stderr, "%s: cannot draw with OpenGL on this screen: %s\n", program, SDL_GetError());
-        return {};
+        return screenMissing;
     }
 #endif
 #endif
@@ -270,9 +272,10 @@ LibUltraShip StartLibUltraShip(const char* program, bool withCrashHandler, int w
 #endif
     if (!WindowOpened(program, window)) {
         // The window is taken out of the context before the context is let go, which would otherwise save the size and
-        // place of a window that does not exist in the settings file.
+        // place of a window that does not exist in the settings file. What WindowOpened finds missing is the screen's:
+        // SDL could not make a window or an OpenGL context on it, or its OpenGL is too old.
         ctx->GetChildren().Remove(window);
-        return {};
+        return screenMissing;
     }
     if (KeepCursorShown()) {
         window->SetForceCursorVisibility(true);
@@ -283,7 +286,7 @@ LibUltraShip StartLibUltraShip(const char* program, bool withCrashHandler, int w
     bridge->UpdateCaches(ctx);
 
     deck->Init(&sControllerBits);
-    return { ctx, window, bridge };
+    return { ctx, window, bridge, false };
 }
 
 void ShowGamePicture(const std::shared_ptr<Fast::Fast3dWindow>& window, bool readBack) {

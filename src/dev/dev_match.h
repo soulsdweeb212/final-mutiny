@@ -17,12 +17,20 @@ typedef struct {
     uint32_t frame_cap;   /* instead of each match's own; 0: none given */
     int no_idle_random;   /* 1: without the random number of each frame (game_sdk_set_idle_random) */
     const char *match_log; /* write the match log to this file, or NULL */
+    const char *men_log;   /* write the men's log (src/dev/men_log.h) to this file, or NULL */
     const char *res_log;   /* write the resource log (src/res_log.h) to this file, or NULL */
+    int window;            /* 1: play them in a window, at the N64's speed; 0: without one, at full speed */
+    int full_speed;        /* 1: at full speed in the window too, for tests */
+    uint32_t stop_after;   /* end the run after this many frames of the first match; 0: play all of it */
+    const char *capture;        /* a folder for single frames of the first match (src/dev/frame_capture.h), or NULL */
+    const char *capture_frames; /* which frames, such as "30,300-302" */
+    uint32_t hold;         /* for the tests: hold the window for so many milliseconds at frame HOLD_FRAME */
     const char *fault;     /* for the tests: make this mistake on purpose (kFaults in dev_match.c), or NULL */
 } DevMatchOptions;
 
 /* Plays the matches and checks them. Returns the program's exit code: 0 when every check passed, else 1; each reason
- * is on a line of its own that starts with "dev-match: FAIL". */
+ * is on a line of its own that starts with "dev-match: FAIL". 77 when the window cannot open because there is no screen
+ * or no OpenGL for it, which CTest reports as a skipped test. */
 int dev_match_run(const Rom *rom, const DevMatchOptions *options);
 
 #endif

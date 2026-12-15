@@ -11,7 +11,7 @@ import shutil
 import subprocess
 import sys
 
-OPTIONS = ('--match-log', '--res-log')  # every option that writes a file
+OPTIONS = ('--match-log', '--men-log', '--res-log')  # every option that writes a file
 TEXT = b'match 1 was the best one\nframe 1 of the film: a resource\n'
 g_failed = 0
 
@@ -59,7 +59,7 @@ def main():
     write('file', TEXT)
     os.link('file', 'hard link')
     os.symlink('file', 'link')
-    for option, other in zip(OPTIONS, reversed(OPTIONS)):
+    for option, other in zip(OPTIONS, OPTIONS[1:] + OPTIONS[:1]):
         for name in ('file', 'hard link', 'link'):
             expect('stays as it is' in run(option, name) and read('file') == TEXT, '%s keeps "%s"' % (option, name))
         before = read(other[2:])
