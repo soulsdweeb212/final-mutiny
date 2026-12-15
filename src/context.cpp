@@ -1,5 +1,5 @@
-// Adapted from Turnbuckle Dive's src/context.cpp (MIT, Copyright (c) 2026 soulsdweeb212). Its game pad mappings, game
-// pad list, sound rate and graphics settings are left out until the port's own steps for them.
+// Adapted from Turnbuckle Dive's src/context.cpp (MIT, Copyright (c) 2026 soulsdweeb212). Its sound rate and graphics
+// settings are left out until the port's own steps for them.
 #include "context.h"
 
 #include <algorithm>
@@ -7,6 +7,7 @@
 #include <cstdio>
 #include <cstdlib>
 #include <exception>
+#include <filesystem>
 #include <fstream>
 #include <string>
 #include <thread>
@@ -29,8 +30,10 @@
 #include "fast/Fast3dWindow.h"
 #include "frame.h"
 #include "opengl_check.h"
+#include "pad_ports.h"
 #include "libultraship/bridge/UltraBridge.h"
 #include "libultraship/controller/controldeck/ControlDeck.h"
+#include "libultraship/controller/controldevice/controller/mapping/ControllerDefaultMappings.h"
 #include "libultraship/libultraship.h"
 #include "ship/audio/Audio.h"
 #include "ship/config/Config.h"
@@ -50,6 +53,14 @@ namespace {
 
 // The bitmask of connected controller ports. The control deck keeps a pointer to it, so it must outlive startup.
 uint8_t sControllerBits;
+
+// Which version of the port's default mappings (DefaultMappings) the settings file's controller mappings started from.
+// A settings file with an older number, or without one, holds mappings that started from other defaults: without
+// one, LibUltraShip's own (the port had no defaults then); 1, the first keyboard layout (I J K L the C buttons, U L,
+// O R). Its mappings are dropped once, so that the current defaults apply; the file then holds the current number,
+// and the user's own changes from then on are kept. Raise the number when the defaults change.
+constexpr const char* kControllerDefaults = "gControllerDefaults";
+constexpr int32_t kControllerDefaultsVersion = 2;
 
 #ifdef _WIN32
 // Where the settings file keeps the window's backend (what draws it): LibUltraShip's number for it and its name.
@@ -100,6 +111,100 @@ bool OnWsl() {
 #endif
 }
 #endif
+
+// The names of the N64's buttons, as LibUltraShip's own control deck gives them; its input editor shows them.
+std::unordered_map<CONTROLLERBUTTONS_T, std::string> ButtonNames() {
+    return { { BTN_A, "A" },          { BTN_B, "B" },           { BTN_L, "L" },          { BTN_R, "R" },
+             { BTN_Z, "Z" },          { BTN_START, "Start" },   { BTN_CLEFT, "CLeft" },  { BTN_CRIGHT, "CRight" },
+             { BTN_CUP, "CUp" },      { BTN_CDOWN, "CDown" },   { BTN_DLEFT, "DLeft" },  { BTN_DRIGHT, "DRight" },
+             { BTN_DUP, "DUp" },      { BTN_DDOWN, "DDown" } };
+}
+
+// The defaults, until the settings file holds mappings of its own (LibUltraShip uses these only then; the input editor
+// changes them, and the settings file then keeps the changes): controller 1 gets the keyboard's and the game pad's,
+// controllers 2 to 4 the game pad's.
+// - Keyboard: the arrow keys the stick, W A S D the d-pad (up, left, down, right), H A, Y B, T L, I R, Z Z, U C-up,
+//   G C-left, J C-down, K C-right, the space bar Start.
+// - Gamepad, by an Xbox controller's names (SDL's south, east, west and north buttons): the right stick the stick;
+//   the left stick and the d-pad both the d-pad; A A, X B, B C-down, Y C-up, LB C-left, RB C-right, LT L, RT R,
+//   Menu Start, View Z.
+// Every table that LibUltraShip would fill with its own defaults when it is empty is given; the one left empty (pad
+// buttons that move the stick) stays empty.
+std::shared_ptr<LUS::ControllerDefaultMappings> DefaultMappings() {
+    using Ship::KbScancode;
+    std::unordered_map<CONTROLLERBUTTONS_T, std::unordered_set<KbScancode>> keys = {
+        { BTN_A, { KbScancode::LUS_KB_H } },          { BTN_B, { KbScancode::LUS_KB_Y } },
+        { BTN_L, { KbScancode::LUS_KB_T } },          { BTN_R, { KbScancode::LUS_KB_I } },
+        { BTN_Z, { KbScancode::LUS_KB_Z } },          { BTN_START, { KbScancode::LUS_KB_SPACE } },
+        { BTN_CUP, { KbScancode::LUS_KB_U } },        { BTN_CLEFT, { KbScancode::LUS_KB_G } },
+        { BTN_CDOWN, { KbScancode::LUS_KB_J } },      { BTN_CRIGHT, { KbScancode::LUS_KB_K } },
+        { BTN_DUP, { KbScancode::LUS_KB_W } },        { BTN_DLEFT, { KbScancode::LUS_KB_A } },
+        { BTN_DDOWN, { KbScancode::LUS_KB_S } },      { BTN_DRIGHT, { KbScancode::LUS_KB_D } },
+    };
+    std::unordered_map<Ship::StickIndex, std::vector<std::pair<Ship::Direction, KbScancode>>> keyStick = {
+        { Ship::LEFT_STICK,
+          { { Ship::UP, KbScancode::LUS_KB_ARROWKEY_UP },
+            { Ship::DOWN, KbScancode::LUS_KB_ARROWKEY_DOWN },
+            { Ship::LEFT, KbScancode::LUS_KB_ARROWKEY_LEFT },
+            { Ship::RIGHT, KbScancode::LUS_KB_ARROWKEY_RIGHT } } },
+    };
+    std::unordered_map<CONTROLLERBUTTONS_T, std::unordered_set<SDL_GamepadButton>> padButtons = {
+        { BTN_A, { SDL_GAMEPAD_BUTTON_SOUTH } },
+        { BTN_B, { SDL_GAMEPAD_BUTTON_WEST } },
+        { BTN_CDOWN, { SDL_GAMEPAD_BUTTON_EAST } },
+        { BTN_CUP, { SDL_GAMEPAD_BUTTON_NORTH } },
+        { BTN_CLEFT, { SDL_GAMEPAD_BUTTON_LEFT_SHOULDER } },
+        { BTN_CRIGHT, { SDL_GAMEPAD_BUTTON_RIGHT_SHOULDER } },
+        { BTN_START, { SDL_GAMEPAD_BUTTON_START } },
+        { BTN_Z, { SDL_GAMEPAD_BUTTON_BACK } },
+        { BTN_DUP, { SDL_GAMEPAD_BUTTON_DPAD_UP } },
+        { BTN_DDOWN, { SDL_GAMEPAD_BUTTON_DPAD_DOWN } },
+        { BTN_DLEFT, { SDL_GAMEPAD_BUTTON_DPAD_LEFT } },
+        { BTN_DRIGHT, { SDL_GAMEPAD_BUTTON_DPAD_RIGHT } },
+    };
+    std::unordered_map<CONTROLLERBUTTONS_T, std::vector<std::pair<SDL_GamepadAxis, int32_t>>> padAxisButtons = {
+        { BTN_L, { { SDL_GAMEPAD_AXIS_LEFT_TRIGGER, 1 } } },
+        { BTN_R, { { SDL_GAMEPAD_AXIS_RIGHT_TRIGGER, 1 } } },
+        { BTN_DUP, { { SDL_GAMEPAD_AXIS_LEFTY, -1 } } },
+        { BTN_DDOWN, { { SDL_GAMEPAD_AXIS_LEFTY, 1 } } },
+        { BTN_DLEFT, { { SDL_GAMEPAD_AXIS_LEFTX, -1 } } },
+        { BTN_DRIGHT, { { SDL_GAMEPAD_AXIS_LEFTX, 1 } } },
+    };
+    std::unordered_map<Ship::StickIndex, std::vector<std::pair<Ship::Direction, std::pair<SDL_GamepadAxis, int32_t>>>>
+        padStick = {
+            { Ship::LEFT_STICK,
+              { { Ship::LEFT, { SDL_GAMEPAD_AXIS_RIGHTX, -1 } },
+                { Ship::RIGHT, { SDL_GAMEPAD_AXIS_RIGHTX, 1 } },
+                { Ship::UP, { SDL_GAMEPAD_AXIS_RIGHTY, -1 } },
+                { Ship::DOWN, { SDL_GAMEPAD_AXIS_RIGHTY, 1 } } } },
+        };
+    return std::make_shared<LUS::ControllerDefaultMappings>(
+        keys, keyStick, padButtons,
+        std::unordered_map<Ship::StickIndex, std::vector<std::pair<Ship::Direction, SDL_GamepadButton>>>(),
+        padAxisButtons, padStick);
+}
+
+// SDL_GameControllerDB's list of game pads (lib/SDL_GameControllerDB, zlib licence), which tells SDL where the buttons
+// and sticks are on pads it has no mapping of its own for, as the other LibUltraShip ports ship it. The program's own
+// folder (beside the settings) is looked at first, so that a player can drop in a newer list, then the folder the
+// program came with (the same on Windows; inside the AppImage on Linux). std::filesystem::exists with an error code:
+// its other form throws when a folder cannot be read, which stopped BattleShip's Windows releases at start-up.
+// Without the list SDL still knows the common pads (Xbox pads, PlayStation, Switch).
+void AddControllerDatabase() {
+    for (const std::string& path : { Ship::Context::GetPathRelativeToAppDirectory("gamecontrollerdb.txt"),
+                                     Ship::Context::GetPathRelativeToAppBundle("gamecontrollerdb.txt") }) {
+        std::error_code error;
+        if (std::filesystem::exists(path, error)) {
+            const int added = SDL_AddGamepadMappingsFromFile(path.c_str());
+            if (added < 0) {
+                SPDLOG_ERROR("Could not read the game pad list {}: {}", path, SDL_GetError());
+            } else {
+                SPDLOG_INFO("Game pads: {} mappings from {}", added, path);
+            }
+            return;
+        }
+    }
+}
 
 } // namespace
 
@@ -158,6 +263,13 @@ LibUltraShip StartLibUltraShip(const char* program, bool withCrashHandler, int w
     ctx->GetChildren().Add(config);
     auto cvars = std::make_shared<Ship::ConsoleVariable>(config);
     ctx->GetChildren().Add(cvars);
+    if (cvars->GetInteger(kControllerDefaults, 0) != kControllerDefaultsVersion) {
+        // LibUltraShip's CVAR_PREFIX_CONTROLLERS (its cmake/cvars.cmake, which defines it for its own files only).
+        // ClearBlock writes the file and reads it again.
+        cvars->ClearBlock("gControllers");
+        cvars->SetInteger(kControllerDefaults, kControllerDefaultsVersion);
+        cvars->Save();
+    }
     auto threads = std::make_shared<Ship::ThreadPool>(std::max(1u, std::thread::hardware_concurrency() / 2));
     ctx->GetChildren().Add(threads);
     auto resources = std::make_shared<Ship::ResourceManager>(threads);
@@ -239,11 +351,11 @@ LibUltraShip StartLibUltraShip(const char* program, bool withCrashHandler, int w
         config->SetInt("Window.Height", height);
     }
     // The window comes before the control deck, which needs it; the deck must be in the context before the window
-    // initialises, because the GUI looks it up then. Until the port's controller step, the deck has LibUltraShip's own
-    // default mappings.
+    // initialises, because the GUI looks it up then. The deck has the port's default mappings (DefaultMappings).
     auto window = std::make_shared<Fast::Fast3dWindow>(config, cvars, nullptr);
     ctx->GetChildren().Add(window);
-    auto deck = std::make_shared<LUS::ControlDeck>(window, cvars);
+    auto deck = std::make_shared<LUS::ControlDeck>(std::vector<CONTROLLERBUTTONS_T>(), DefaultMappings(), ButtonNames(),
+                                                   window, cvars);
     ctx->GetChildren().Add(deck);
 
     // Sound is opened at LibUltraShip's default rate until the port plays the game's own sound.
@@ -285,7 +397,30 @@ LibUltraShip StartLibUltraShip(const char* program, bool withCrashHandler, int w
     audio->Init();
     bridge->UpdateCaches(ctx);
 
+    // Game pads (XInput and other pads on Windows, any pad SDL knows on Linux). LibUltraShip starts SDL's game pad part
+    // in its osContInit, which the port does not use (the game's osContInit is game_sdk.c's, because LibUltraShip's
+    // writes past the game's pad records: docs/GAME_CODE.md, "Playing with a game pad or the keyboard"), so the program
+    // does what it does, here: it gives SDL the controller database, then starts the game pad part, with SDL reading
+    // the pads on a thread of its own, which the DirectX 11 window also needs, since SDL does not run that window's
+    // messages. Then the pads plugged in already are opened; one plugged in later is opened when SDL reports it
+    // (LibUltraShip's SDLAddRemoveDeviceEventHandler). Without the game pad part the keyboard still plays.
+    AddControllerDatabase();
+    SDL_SetHint(SDL_HINT_JOYSTICK_THREAD, "1");
+    if (SDL_InitSubSystem(SDL_INIT_GAMEPAD)) {
+        deck->GetConnectedPhysicalDeviceManager()->RefreshConnectedSDLGamepads();
+    } else {
+        std::fprintf(stderr, "%s: game pads cannot be read: %s\n", program, SDL_GetError());
+    }
     deck->Init(&sControllerBits);
+    // Controller 1 has its mappings now (the keyboard's and a game pad's, LibUltraShip's Init). Controllers 2 to 4 get
+    // a game pad's, the same buttons, the first time the program starts, so that a second pad plays controller 2 at
+    // once (src/pad_ports.h). The settings file keeps them, and any change made in F1, Settings, Input Editor.
+    for (uint8_t port = 1; port < 4; port++) {
+        auto controller = deck->GetControllerByPort(port);
+        if (controller != nullptr && !controller->HasConfig()) {
+            controller->AddDefaultMappings(Ship::PhysicalDeviceType::SDLGamepad);
+        }
+    }
     return { ctx, window, bridge, false };
 }
 
@@ -306,6 +441,10 @@ void ShowGamePicture(const std::shared_ptr<Fast::Fast3dWindow>& window, bool rea
 void StopLibUltraShip(LibUltraShip* lus) {
     if (lus->window == nullptr) {
         return;
+    }
+    // A pad left rumbling would go on after the program ends.
+    if (auto deck = lus->ctx->GetChildren().GetFirst<LUS::ControlDeck>()) {
+        StopRumble(*deck);
     }
     if (WindowIsRunning()) {
         lus->window->Close();

@@ -8,6 +8,9 @@
  * 3. songs: func_80017C64 changes from song to song, which waits for the old one to end, and func_800036DC waits until
  *    nothing sounds.
  * 4. pads: func_800056C0 and func_80005818 read the controllers.
+ * 5. rumble: with a Rumble Pak on controller 1, func_80005818 starts and stops its motor as func_80005D34,
+ *    func_80005D64 and func_80005DA4 ask; the order of the motor's starts and stops is compared with what the game's
+ *    code does (frame_game.c's rumble_main says what that is).
  * The game's side of it is frame_game.c.
  *
  * Usage: game_sdk_frame [CONTROL]. Each control must fail, which shows that the test sees the fault:
@@ -15,6 +18,7 @@
  *   no-task-queue  the port is not told the queue of the graphics tasks: the program stops
  *   flip           one bit of the stream is changed: "FAIL: each piece of the stream"
  *   song-plays-on  a song starts whenever one is stopped: "FAIL: the second song starts"
+ *   no-rumble-pak  the program gives no Rumble Pak: "FAIL: the game finds the Rumble Pak"
  * Exit code: 0 passed, 1 failed, 2 wrong arguments, 3 the port stopped the program, 77 skipped (no ROM). */
 #include "frame.h"
 
@@ -69,6 +73,11 @@ static uint32_t on_random(void) {
     return 0;
 }
 
+/* The motor of a Rumble Pak (game_sdk_set_rumble). */
+static void on_rumble(int channel, int on) {
+    note("%d%c", channel, on ? '+' : '-');
+}
+
 static void on_read_pads(void *user, GamePad pads[4]) {
     Seen *seen = user;
 
@@ -79,7 +88,7 @@ static void on_read_pads(void *user, GamePad pads[4]) {
 }
 
 int main(int argc, char **argv) {
-    static const char *const controls[] = { "lost-done", "no-task-queue", "flip", "song-plays-on" };
+    static const char *const controls[] = { "lost-done", "no-task-queue", "flip", "song-plays-on", "no-rumble-pak" };
     Seen seen = { { NULL, NULL }, 0 };
     const GameSdkHooks hooks = { &seen, on_draw, on_retrace, on_read_pads };
     const char *path;
@@ -96,7 +105,7 @@ int main(int argc, char **argv) {
         }
     }
     if (argc > 2 || (argc == 2 && g_fault[0] == '\0')) {
-        fprintf(stderr, "usage: game_sdk_frame [lost-done | no-task-queue | flip | song-plays-on]\n");
+        fprintf(stderr, "usage: game_sdk_frame [lost-done | no-task-queue | flip | song-plays-on | no-rumble-pak]\n");
         return 2;
     }
     path = rom_find(NULL);
@@ -127,6 +136,17 @@ int main(int argc, char **argv) {
     game_sdk_run(song_main, NULL);
     game_sdk_run(pads_main, NULL);
     expect(seen.reads == 20, "the game reads the controllers once a frame");
+
+    /* The boot stops the motor it finds; a motor that is asked for is first stopped three times more, as after a
+     * pause, and then started; one that is let go is stopped three times; and so is each one, after a new look for its
+     * pak, when all four are let go. */
+    g_log[0] = '\0';
+    game_sdk_set_rumble(on_rumble);
+    game_sdk_set_rumble_paks(strcmp(g_fault, "no-rumble-pak") == 0 ? 0 : 0x1);
+    game_sdk_run(rumble_main, NULL);
+    expect_log("0-boot 0-|0-|0-|0+|| 0-|0-|0-||| 0+||0-|0-|0-|||", "the game's motor calls");
+    game_sdk_set_rumble_paks(0);
+    game_sdk_set_rumble(NULL);
 
     game_sdk_set_hooks(NULL);
     res_shutdown();

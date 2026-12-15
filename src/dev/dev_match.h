@@ -10,7 +10,8 @@
 /* What the command line can choose. All zeros: one default match. */
 typedef struct {
     const char *match_file; /* a file of matches (docs/GAME_CODE.md) to play instead of the default one, or NULL */
-    uint32_t matches;       /* how many matches; 0: all of the file, or one */
+    uint32_t matches;       /* how many matches; 0: all of the file, or one. Without a file each of them is the
+                             * default match from the first one's seed, and gets the same pads */
     int has_seed;
     uint32_t seed;        /* where the random numbers start in the first match */
     uint32_t random_pads; /* press random buttons, from this seed, in every match that does not say it itself */
@@ -24,6 +25,13 @@ typedef struct {
     uint32_t stop_after;   /* end the run after this many frames of the first match; 0: play all of it */
     const char *capture;        /* a folder for single frames of the first match (src/dev/frame_capture.h), or NULL */
     const char *capture_frames; /* which frames, such as "30,300-302" */
+    /* The players (src/dev/dev_pads.h says where their controllers come from): places 1 to players are played on
+     * controllers 1 to players, the others by the computer. main makes it 1 with a window, 0 without. */
+    uint32_t players;
+    const char *record_pads; /* write every read of the controllers to this pad file, or NULL */
+    const char *replay_pads; /* give the game the reads of this pad file instead, or NULL */
+    const char *pad_script;  /* a pad script that presses the buttons, or NULL */
+    uint32_t pad_bot;        /* the pad bot plays the players' controllers, from this seed; 0: no bot */
     uint32_t hold;         /* for the tests: hold the window for so many milliseconds at frame HOLD_FRAME */
     const char *fault;     /* for the tests: make this mistake on purpose (kFaults in dev_match.c), or NULL */
 } DevMatchOptions;

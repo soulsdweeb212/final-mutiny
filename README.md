@@ -9,8 +9,9 @@ It is not an emulator. An emulator pretends to be the Nintendo 64 and runs the c
 takes the game's own C code from the decompilation ([wwf-no-mercy](https://github.com/soulsdweeb212/wwf-no-mercy)),
 compiles it for the PC, and runs it there directly.
 
-**Status:** groundwork. You cannot play yet. The program finds your ROM, checks it, and runs whole matches of the game's
-own code between computer players, in a window at the N64's speed; you can only watch, and there is no sound. Two more
+**Status:** groundwork. There are no menus yet. The program finds your ROM, checks it, and runs whole matches of the
+game's own code in a window at the N64's speed, where you play The Rock with a game pad or the keyboard against the
+computer; there is no sound yet. Two more
 programs open a window: a test program, `hello`, draws a test picture, and the asset viewer, `viewer`, draws a model, an
 effect sprite and a picture from your ROM with the game's own code.
 
@@ -105,19 +106,21 @@ the tests:
 | `sha1` | The checksum code gives the known answers for four standard inputs. | no |
 | `rom_order` | A made-up image is recognised in all three byte orders with the same checksum, and is refused because it is not the game. A wrong first word, a too-small file and one changed byte are caught. | no |
 | `rom_check` | Your ROM is accepted. Copies of it in `.n64` and `.v64` order, made in memory, are accepted with the same checksum. A copy with one changed byte is refused. No copy is ever written to disk. | yes; listed as skipped without it |
-| `game_sdk`, `game_sdk_...` | The port's versions of the Nintendo and sound functions: messages, threads, retraces, controllers and songs. Each `game_sdk_...` test plants one mistake, which must be reported. | no |
+| `game_sdk`, `game_sdk_...` | The port's versions of the Nintendo and sound functions: messages, threads, retraces, controllers, the Rumble Pak and songs. Each `game_sdk_...` test plants one mistake, which must be reported. | no |
 | `slots`, `slots_...` | The table of handles, the 4-byte numbers that stand for addresses in some of the game's records. Four wrong uses must stop the program. | no |
 | `game_vars_fill`, `game_vars_fill_...`, `game_vars_tool` | How the game's variables are defined and filled, on a small made-up example. Each planted mistake must be reported. | no |
 | `rom_missing` | The program, started with a ROM path that does not exist, says "file not found". | no |
+| `pad_ports`, `pad_ports_...` | The game pads and the keyboard on the four controllers, with SDL's virtual pads, so no real pad is needed: each pad gets a controller of its own; every key and pad button of the default layouts gives the game its button; a settings file of an older build gets these defaults once, and the user's own changes after that are kept; each controller's rumble reaches its own pad, and the game's Rumble Pak starts and stops it. The `window` ones open a window out of sight and are listed as skipped where none can open. Planted mistakes must be reported. | no |
 | `opengl_check` | How the program finds out whether OpenGL can draw: OpenGL versions from 3.0 up are accepted and older ones refused with the reason, and SDL's dummy screen, which has no OpenGL, gives a reason too. | no |
 | `rom_loader` | Only with game code. The game's own loader loads all 19458 resources of your ROM, and they equal what a second, separate reader finds (one checksum over them all); also from `.n64` and `.v64` copies made in memory. The game's heap gives back every block it takes. | yes; listed as skipped without it |
 | `rom_loader_detects_change` | Only with game code. `rom_loader` with one byte of a resource changed after loading must fail on the checksum. | yes |
 | `game_vars`, `game_vars_...` | Only with game code. All the game's variables that a match uses, filled from your ROM, equal what a second, separate reader works out; and loading the match's part again gives them their first values again. Planted mistakes must be reported. | yes; listed as skipped without it |
 | `res_convert`, `res_convert_fault_...` | Only with game code. Every resource that a match loads has its numbers in the PC's byte order, and the game's functions read from it what the N64's own instructions read. Planted mistakes must be reported. | yes; listed as skipped without it |
-| `game_sdk_frame`, `game_sdk_frame_...` | Only with game code. The game's own render thread, animation reader, songs and controller code run on the port's Nintendo functions. Planted mistakes must be reported. | yes; listed as skipped without it |
+| `game_sdk_frame`, `game_sdk_frame_...` | Only with game code. The game's own render thread, animation reader, songs, controller code and Rumble Pak motor code run on the port's Nintendo functions. Planted mistakes must be reported. | yes; listed as skipped without it |
 | `res_log`, `res_log_...`, `crash_report_...`, `gdb_man...`, `planted_read...` | The tools for finding a fault: the list of loaded resources, the report after a crash, gdb's line for a wrestler, and in the asan build a planted mistake in the game's code. The last two only with game code. | no |
 | `dev_match`, `dev_match_kinds`, `dev_match_restart` | Only with game code. A whole match of two computer players, a short match of each kind, and one that the pause menu starts again run without a window and pass their own checks ([docs/GAME_CODE.md](docs/GAME_CODE.md#a-match-without-a-window)). | yes; listed as skipped without it |
 | `dev_match_log...`, `dev_match_repeatable`, `dev_match_second_match`, `dev_match_detects_...` | Only with game code. The same match twice gives the same log, frame by frame, and each of the checks finds a mistake made for it. | yes; listed as skipped without it |
+| `pads_...` | Only with game code. Players and their pads: a match played by the pad bot to its decision, recorded and replayed to the same log; a pad file of plain inputs with one byte changed changes the log from that frame on; a second match from the same seed goes as the first; pad scripts pause the match and start it again; `--players` gives the game its players ([docs/GAME_CODE.md](docs/GAME_CODE.md#pad-files-and-pad-scripts)). | yes; listed as skipped without it, except those that check the command |
 | `dev_match_pipe`, `dev_match_keeps_files`, `dev_match_no_name` | Only with game code, except the last one. The matches can come through a pipe, and an option that writes a log leaves every file alone that is not an older log of its own, also after a mistake in the command. | yes, except the last one; listed as skipped without it |
 | `dev_match_window_...` | Only with game code. The match in its window, drawn out of sight: the same match as without one, at the N64's speed, on all processor cores; closing, holding and capturing it ([docs/GAME_CODE.md](docs/GAME_CODE.md#tests)). Listed as skipped where no window can open, without a screen or without OpenGL. | yes; listed as skipped without it |
 | `retrace_clock`, `retrace_clock_...`, `frame_chain`, `frame_chain_...`, `frame_capture` | The clock that gives the match its speed, on displays of several refresh rates; one picture's drawing commands from the several lists of a frame; and the capture of a frame's lists, which must refuse broken ones. Planted mistakes must be reported. | no |
@@ -152,7 +155,10 @@ F1 shows a menu bar with Quit at its right end. Without a window, as fast as the
 ```
 
 runs The Rock against Steve Austin, both played by the computer, from the start to the end in a few seconds, checks the
-run and says how it went. Options choose other matches, random button presses and a log of every frame;
+run and says how it went. In the window you play The Rock on controller 1 (the keyboard, or the first game pad) against
+the computer's Steve Austin; without a window the computer plays both. Options choose other matches, who plays
+(`--players N`, 0 to 4), a pad script or the pad bot that presses the buttons, a recording of every button press to
+replay later (`--record-pads`, `--replay-pads`), several matches from one seed (`--matches N`) and a log of every frame;
 [docs/GAME_CODE.md](docs/GAME_CODE.md#a-match-in-a-window) lists them.
 
 It ends with exit code 0 for the supported ROM, 1 when no ROM is found, the file is not an N64 ROM, the arguments are
@@ -284,6 +290,8 @@ Copyright (c) 2026 soulsdweeb212); each such file says so at its top.
 
 The programs are built with LibUltraShip and its Fast3D renderer (MIT), SDL3 (zlib licence), Dear ImGui (MIT) and the
 other libraries LibUltraShip uses, each licensed by its authors; their notices will ship with the releases.
+`lib/SDL_GameControllerDB` holds SDL_GameControllerDB's list of game pads (zlib licence, its `LICENSE` beside it), which
+the build copies beside the programs as `gamecontrollerdb.txt` and `gamecontrollerdb.LICENSE.txt`.
 
 A build with game code compiles the game's C from the decompilation, which is licensed under the GNU GPL version 3. A
 program built with it, including any release, is distributed under the terms of the GPL version 3, with the source of

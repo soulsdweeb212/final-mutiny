@@ -11,7 +11,7 @@ import shutil
 import subprocess
 import sys
 
-OPTIONS = ('--match-log', '--men-log', '--res-log')  # every option that writes a file
+OPTIONS = ('--match-log', '--men-log', '--res-log', '--record-pads')  # every option that writes a file
 TEXT = b'match 1 was the best one\nframe 1 of the film: a resource\n'
 g_failed = 0
 
@@ -51,7 +51,9 @@ def main():
 
     for option in OPTIONS:
         log = option[2:]
-        expect(played in run(option, log) and len(read(log)) > 100, option + ' writes a new file')
+        # Two frames are a few reads of the controllers, 24 bytes each, behind the pad file's 8.
+        expect(played in run(option, log) and len(read(log)) > (40 if option == '--record-pads' else 100),
+               option + ' writes a new file')
         first = read(log)
         write(log, first + b'more\n')
         expect(played in run(option, log) and read(log) == first, option + ' replaces its older log')

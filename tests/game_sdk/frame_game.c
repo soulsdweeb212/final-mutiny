@@ -288,3 +288,43 @@ void pads_main(void) {
     }
     frame_expect(D_80063539 == 0xF, "the controllers stay");
 }
+
+/* ---- The Rumble Pak: the game's own motor code ----
+ * frame.c gives controller 1 a Rumble Pak and notes each start ("0+") and stop ("0-") of its motor; this notes "|"
+ * after each read of the controllers. func_80005D34 asks for the motor, func_80005D64 lets it go, func_80005DA4 lets
+ * all four go, as the match does when it is paused or ends; func_80005818 does what they ask. */
+
+void func_80005D34(s16);
+void func_80005D64(s16);
+extern s8 D_8006353C[4]; /* 1: the motor is wanted */
+extern s8 D_80063544[4]; /* from 0: the frames it has run; below 0: it is being stopped */
+extern u8 D_8006353B;    /* bit n: controller n + 1 has a Rumble Pak (the last look found one) */
+
+/* Reads the controllers this many times, a "|" after each. */
+static void reads(s32 count) {
+    s32 i;
+
+    for (i = 0; i < count; i++) {
+        func_80005818(0);
+        frame_note("|");
+    }
+}
+
+void rumble_main(void) {
+    func_800056C0(); /* the boot: finds the pak and stops its motor */
+    frame_note("boot ");
+    frame_expect(D_8006353B == 0x1, "the game finds the Rumble Pak of controller 1 only");
+    func_80005DA4(0);
+    func_80005BD8(0xF);
+    func_80005D34(0);
+    reads(5);
+    frame_note(" ");
+    frame_expect(D_8006353C[0] == 1 && D_80063544[0] > 0, "the motor runs, and the game counts its frames");
+    func_80005D64(0);
+    reads(5);
+    frame_note(" ");
+    func_80005D34(0);
+    reads(2);
+    func_80005DA4(1); /* as a pause */
+    reads(5);
+}

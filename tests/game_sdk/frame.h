@@ -12,6 +12,7 @@ void frame_main(void);
 void stream_main(void);
 void song_main(void);
 void pads_main(void);
+void rumble_main(void);
 
 /* Which fault a control plants (frame.c lists them); "" for none. */
 extern const char *g_fault;

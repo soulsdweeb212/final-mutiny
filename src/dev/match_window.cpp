@@ -19,6 +19,12 @@
 // which leaves the game its time as long as the display refreshes more often than the game draws, 30 times a second. On
 // a display that is slower or hardly faster, VSync is off.
 //
+// ---- The controllers ----
+// LibUltraShip's control deck reads the keyboard and the game pads, each pad on a port of its own (src/pad_ports.h).
+// The game's Rumble Pak motors (src/game_sdk.c) start and stop the rumble of the pad on the controller's port. While
+// the program holds the game still, as when the Gfx Debugger shows a frame, the pads do not rumble; when the window
+// closes, they stop.
+//
 // Adapted in part from Turnbuckle Dive's src/dev/inspector.cpp (MIT, Copyright (c) 2026 soulsdweeb212).
 #include "dev/match_window.h"
 
@@ -32,10 +38,15 @@
 #include "debug.h"
 #include "dev/retrace_clock.h"
 #include "fast/Fast3dWindow.h"
+#include "fast/debug/GfxDebugger.h"
 #include "fast/interpreter.h"
 #include "frame.h"
 #include "frame_chain.h"
+#include "libultraship/controller/controldeck/ControlDeck.h"
 #include "libultraship/libultraship.h"
+#include "libultraship/window/gui/InputEditorWindow.h"
+#include "pad_ports.h"
+#include "ship/core/Context.h"
 
 namespace {
 
@@ -124,6 +135,21 @@ void Draw(Gfx* list) {
     window->EndFrame();
 }
 
+// The control deck, or null when the window is gone.
+std::shared_ptr<LUS::ControlDeck> Deck() {
+    if (sWindow == nullptr || sWindow->lus.ctx == nullptr) {
+        return nullptr;
+    }
+    return sWindow->lus.ctx->GetChildren().GetFirst<LUS::ControlDeck>();
+}
+
+// game_sdk's motor function (game_sdk_set_rumble).
+void RumblePad(int channel, int on) {
+    if (auto deck = Deck()) {
+        fm::Rumble(*deck, channel, on != 0);
+    }
+}
+
 // Saves the picture that was drawn last, read back from Fast3D's own framebuffer, so without the menu bar and the
 // windows over it.
 bool SavePicture(const char* path) {
@@ -152,7 +178,12 @@ extern "C" int match_window_open(const MatchWindowOptions* options) {
     sWindow->options = *options;
     fm::ShowGamePicture(lus.window, options->pictures != 0);
     lus.window->SetTargetFps(options->full_speed ? kPicturesFullSpeed : kPictures);
-    fm::AddDebugMenu(lus.window);
+    // The Input Editor, in F1's Settings menu: which keys and pad buttons play each controller, and its rumble.
+    const char* inputEditor = "Input Editor";
+    lus.window->GetGui()->AddGuiWindow(std::make_shared<LUS::InputEditorWindow>(
+        "gInputEditorShown", inputEditor, lus.ctx->GetChildren().GetFirst<LUS::ControlDeck>(), lus.window));
+    fm::AddDebugMenu(lus.window, { inputEditor });
+    game_sdk_set_rumble(RumblePad);
     ChooseVsync();
     return 1;
 }
@@ -179,7 +210,11 @@ extern "C" int match_window_task(const GameSdkTask* task, const char* picture) {
         if (picture != nullptr) {
             ok = SavePicture(picture);
         }
+        auto debugger = sWindow->lus.window->GetGfxDebugger();
+        const bool held = debugger != nullptr && debugger->IsDebuggingRequested();
+        game_sdk_hold_rumble(held);
         fm::HoldForGfxDebugger(sWindow->lus.window, list);
+        game_sdk_hold_rumble(0);
     }
     sWindow->frame.Clear();
     return ok;
@@ -189,10 +224,29 @@ extern "C" void match_window_hold(uint32_t milliseconds) {
     InHook hook;
     const uint64_t end = Now() + (uint64_t)milliseconds * 1000000u;
 
+    game_sdk_hold_rumble(1);
     while (Now() < end && WindowIsRunning()) {
         sWindow->lus.window->HandleEvents();
         SDL_Delay(1000 / kPictures);
     }
+    game_sdk_hold_rumble(0);
+}
+
+extern "C" unsigned match_window_pads(GamePad pads[4], unsigned* rumble_paks) {
+    auto deck = Deck();
+
+    *rumble_paks = 0;
+    if (deck == nullptr) {
+        for (int i = 0; i < 4; i++) {
+            pads[i] = {};
+        }
+        return 1;
+    }
+    auto devices = deck->GetConnectedPhysicalDeviceManager();
+    const unsigned plugged = fm::RoutePads(*devices);
+    *rumble_paks = fm::RumblePorts(*devices) & plugged;
+    fm::ReadPads(*deck, pads);
+    return plugged;
 }
 
 extern "C" void match_window_retrace(void) {
@@ -235,6 +289,10 @@ extern "C" void match_window_close(void) {
                     (double)sWindow->game.sum / pictures / ms, (double)sWindow->game.longest / ms,
                     (double)sWindow->drawing.sum / pictures / ms, (double)sWindow->drawing.longest / ms);
     }
+    // The game's motors are let go first, so that none is started again; StopLibUltraShip stops the pads.
+    game_sdk_set_rumble_paks(0);
+    game_sdk_set_rumble(nullptr);
+    game_sdk_hold_rumble(0);
     fm::StopLibUltraShip(&sWindow->lus);
     delete sWindow;
     sWindow = nullptr;

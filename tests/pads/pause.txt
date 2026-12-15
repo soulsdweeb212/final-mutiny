@@ -1,0 +1,5 @@
+# The pause menu, opened and closed (docs/GAME_CODE.md, "Pad files and pad scripts"): controller 1 presses Start, and
+# 100 frames later Start again, which closes the menu, and the match goes on. FRAME INPUTS [FRAMES [PAD]]; the frames
+# count the frames that the match has drawn.
+600 START
+700 START

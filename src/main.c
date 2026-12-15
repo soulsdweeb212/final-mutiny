@@ -31,6 +31,7 @@ static const char USAGE[] =
     "       final-mutiny --dev-match [--headless] [--seed N] [--matches N] [--match-file FILE] [--random-pads SEED]\n"
     "                    [--frame-cap N] [--stop-after N] [--no-idle-randoms] [--full-speed]\n"
     "                    [--match-log FILE] [--men-log FILE] [--res-log FILE]\n"
+    "                    [--players N] [--pad-script FILE] [--pad-bot SEED] [--record-pads FILE] [--replay-pads FILE]\n"
     "                    [--capture FOLDER --capture-frames N,N-N,...] [ROM]\n";
 
 /* Reads a resource id written in hex with 0x (0x4C02) or in decimal (19458). Returns 0 if the text is not one. */
@@ -130,7 +131,7 @@ static int option_number(int argc, char **argv, int *i, uint32_t least, uint32_t
 
 /* Reads one option of the developer match at argv[*i] and moves *i to its last word. Returns 1, 0 if argv[*i] is no
  * such option, or -1 if something is wrong with it. */
-static int match_option(int argc, char **argv, int *i, DevMatchOptions *match, int *headless) {
+static int match_option(int argc, char **argv, int *i, DevMatchOptions *match, int *headless, int *players) {
     const char *option = argv[*i];
     const char **text = NULL;
 
@@ -153,6 +154,20 @@ static int match_option(int argc, char **argv, int *i, DevMatchOptions *match, i
     if (strcmp(option, "--matches") == 0) {
         return option_number(argc, argv, i, 1, &match->matches) ? 1 : -1;
     }
+    if (strcmp(option, "--players") == 0) {
+        if (!option_number(argc, argv, i, 0, &match->players)) {
+            return -1;
+        }
+        if (match->players > 4) {
+            fprintf(stderr, "--players %u: from 0 to 4\n", match->players);
+            return -1;
+        }
+        *players = 1;
+        return 1;
+    }
+    if (strcmp(option, "--pad-bot") == 0) {
+        return option_number(argc, argv, i, 1, &match->pad_bot) ? 1 : -1;
+    }
     if (strcmp(option, "--random-pads") == 0) {
         return option_number(argc, argv, i, 1, &match->random_pads) ? 1 : -1;
     }
@@ -173,6 +188,12 @@ static int match_option(int argc, char **argv, int *i, DevMatchOptions *match, i
         text = &match->men_log;
     } else if (strcmp(option, "--res-log") == 0) {
         text = &match->res_log;
+    } else if (strcmp(option, "--record-pads") == 0) {
+        text = &match->record_pads;
+    } else if (strcmp(option, "--replay-pads") == 0) {
+        text = &match->replay_pads;
+    } else if (strcmp(option, "--pad-script") == 0) {
+        text = &match->pad_script;
     } else if (strcmp(option, "--capture") == 0) {
         text = &match->capture;
     } else if (strcmp(option, "--capture-frames") == 0) {
@@ -195,6 +216,7 @@ int main(int argc, char **argv) {
     DevMatchOptions match;
     int dev_match = 0;
     int headless = 0;
+    int players = 0; /* --players was given */
     int match_options = 0;
     int result = 0;
     const char *path;
@@ -206,7 +228,7 @@ int main(int argc, char **argv) {
     crash_report_install();
     memset(&match, 0, sizeof(match));
     for (i = 1; i < argc; i++) {
-        int got = match_option(argc, argv, &i, &match, &headless);
+        int got = match_option(argc, argv, &i, &match, &headless, &players);
 
         if (got < 0) {
             return 1;
@@ -256,6 +278,17 @@ int main(int argc, char **argv) {
             return 1;
         }
         match.window = !headless;
+        if ((match.replay_pads != NULL) + (match.pad_script != NULL) + (match.pad_bot != 0) > 1) {
+            fprintf(stderr, "--replay-pads, --pad-script and --pad-bot each give the pads: one of them at most\n");
+            return 1;
+        }
+        /* One player in a window, or for the pad bot; without them the computer plays both. */
+        if (!players) {
+            match.players = match.window || match.pad_bot != 0 ? 1 : 0;
+        } else if (match.pad_bot != 0 && match.players == 0) {
+            fprintf(stderr, "--pad-bot plays the players' controllers, and --players 0 has none\n");
+            return 1;
+        }
     }
     path = rom_find(rom_arg);
 

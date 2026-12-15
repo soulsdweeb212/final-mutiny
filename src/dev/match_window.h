@@ -37,6 +37,13 @@ void match_window_retrace(void);
  * Ctrl+C in the terminal). */
 int match_window_is_open(void);
 
+/* The window's controllers, as LibUltraShip's control deck maps the keyboard and the game pads (F1, Settings, Input
+ * Editor changes the mapping): fills pads, and returns which controllers are plugged in (bit n for controller n + 1:
+ * controller 1, which the keyboard plays, and one more for each game pad; src/pad_ports.h). *rumble_paks gets those
+ * whose pad can rumble, which have a Rumble Pak for the game. The game's motor calls start and stop the pads' rumble
+ * from match_window_open on (game_sdk_set_rumble). */
+unsigned match_window_pads(GamePad pads[4], unsigned *rumble_paks);
+
 /* For tests: keeps the program in the window's code for this long, as a window does that the player drags (on Windows)
  * or whose frame the Gfx Debugger holds. */
 void match_window_hold(uint32_t milliseconds);

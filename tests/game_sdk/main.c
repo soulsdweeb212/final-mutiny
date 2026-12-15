@@ -10,6 +10,9 @@
  *   dropped    a thread waits on the retraces' queue for a message that never comes: the program stops
  *   idle       two random numbers where one is due: "FAIL: a random number for every second retrace"
  *   stick      the hook gives the stick's two numbers in the wrong order: "FAIL: the hook's buttons and stick"
+ *   no-pak     the program gives controller 1 no Rumble Pak: "FAIL: a controller with a Rumble Pak"
+ *   kept       controller 3 is not taken out while its motor runs: "FAIL: a controller taken out stops its motor"
+ *   unheld     the program lets the motors go where it should hold them: "FAIL: a hold stops the motors"
  * Exit code: 0 passed, 1 failed, 2 wrong arguments, 3 the port stopped the program. */
 #include <stdint.h>
 
@@ -211,6 +214,7 @@ static void test_pads(void) {
     GameSdkHooks hooks = { NULL, NULL, NULL, press_a };
     uint8_t status[16];
     uint8_t pads[24];
+    uint8_t pak[0x68];
     uint8_t ports[4] = { 0, 0xEE, 0xEE, 0xEE };
     uint16_t value;
     int32_t msg = 0;
@@ -233,8 +237,12 @@ static void test_pads(void) {
         expect(value == 5 && status[4 * i + 2] == 0 && status[4 * i + 3] == 0, "a standard controller without a pak");
         memcpy(&value, &pads[6 * i], 2);
         expect(value == 0 && pads[6 * i + 2] == 0 && pads[6 * i + 3] == 0 && pads[6 * i + 4] == 0, "nothing pressed");
-        expect(func_800399D4(&g_s, NULL, (int16_t)i) != 0, "no Rumble Pak");
-        expect(func_80039890(NULL, 0) == 5, "a motor that was never set up");
+        memset(pak, 0, sizeof(pak));
+        expect(func_80039890(pak, 0) == 5, "a motor that was never set up");
+        expect(func_800399D4(&g_s, pak, (int16_t)i) == 1, "no Rumble Pak");
+        expect(pak[0] == 0 && memcmp(pak, pak + 1, sizeof(pak) - 1) == 0,
+               "without a pak, the game's record stays as it was");
+        expect(func_80039890(pak, 1) == 5, "the motor of a controller without a pak");
     }
 
     game_sdk_set_hooks(&hooks);
@@ -252,6 +260,75 @@ static void test_pads(void) {
     expect(status[7] == 0 && status[11] == 8 && status[15] == 8, "the query sees two controllers");
     game_sdk_set_plugged(0xF);
     game_sdk_set_hooks(NULL);
+}
+
+/* ---- The Rumble Pak ---- */
+
+/* 1 on the program's thread, which calls the motor function; 0 on the game's threads. */
+static _Thread_local int t_program;
+
+/* The fake motor function: notes "N+" when controller N's motor starts, "N-" when it stops. */
+static void fake_rumble(int channel, int on) {
+    expect(t_program, "the motors start and stop on the program's thread");
+    note("%d%c", channel, on ? '+' : '-');
+}
+
+typedef struct {
+    uint8_t bytes[0x68]; /* the game's record of a pak (OSPfs) */
+} TestPak;
+
+static TestPak g_paks[4];
+
+/* The game's side: what func_80005C54 and func_80005818 do, on a game thread. */
+static void rumble_main(void) {
+    int32_t channel = 0x10000; /* upper bits that a 16-bit argument can leave in a register */
+
+    expect(func_800399D4(&g_s, &g_paks[0], channel) == 0, "a controller with a Rumble Pak");
+    expect(func_80039890(&g_paks[0], 1) == 0, "its motor starts");
+    note("|");
+    expect(func_80039890(&g_paks[0], 0) == 0, "its motor stops");
+}
+
+static void test_rumble(void) {
+    int i;
+
+    t_program = 1;
+    game_sdk_set_rumble(fake_rumble);
+    for (i = 0; i < 4; i++) {
+        memset(&g_paks[i], 0xEE, sizeof(g_paks[i]));
+        expect(func_800399D4(&g_s, &g_paks[i], i) == 1, "no Rumble Pak until the program gives one");
+    }
+    expect(g_log[0] == '\0', "no motor runs without a pak");
+
+    game_sdk_set_rumble_paks(control("no-pak") ? 0x4 : 0x5);
+    game_sdk_run(rumble_main, NULL);
+    expect_log("0+|0-", "the game's motor calls on controller 1");
+
+    expect(func_800399D4(&g_s, &g_paks[1], 1) == 1 && func_80039890(&g_paks[1], 1) == 5,
+           "controller 2 has no Rumble Pak");
+    expect(func_800399D4(&g_s, &g_paks[2], 2) == 0 && func_80039890(&g_paks[2], 1) == 0, "controller 3 has one");
+    game_sdk_set_plugged(control("kept") ? 0x7 : 0x3);
+    note("|");
+    expect(func_80039890(&g_paks[2], 0) == 4, "a pak that was taken out does not answer");
+    expect_log("2+2-|", "a controller taken out stops its motor");
+    game_sdk_set_plugged(0xF);
+    game_sdk_set_rumble_paks(0x5);
+    expect(func_800399D4(&g_s, &g_paks[2], 2) == 0, "a pak plugged in again is found");
+
+    func_80039890(&g_paks[0], 1);
+    func_80039890(&g_paks[2], 1);
+    game_sdk_hold_rumble(!control("unheld"));
+    note("|");
+    func_80039890(&g_paks[2], 0); /* the game stops one while the program holds it */
+    game_sdk_hold_rumble(1);
+    note("|");
+    game_sdk_hold_rumble(0);
+    expect_log("0+2+0-2-||0+", "a hold stops the motors, and they go on after it as the game left them");
+
+    game_sdk_set_rumble_paks(0);
+    expect_log("0-", "the program takes the paks away: the motor stops");
+    expect(func_80039890(&g_paks[0], 0) == 4, "a pak that was taken away does not answer");
+    game_sdk_set_rumble(NULL);
 }
 
 /* ---- Sound ---- */
@@ -293,7 +370,8 @@ static void test_sound(void) {
 }
 
 int main(int argc, char **argv) {
-    static const char *const controls[] = { "swap", "deadlock", "no-queue", "endless", "dropped", "idle", "stick" };
+    static const char *const controls[] = { "swap",  "deadlock", "no-queue", "endless", "dropped",
+                                            "idle", "stick",    "no-pak",   "kept",    "unheld" };
     size_t i;
 
     exit_on_abort();
@@ -305,7 +383,9 @@ int main(int argc, char **argv) {
         }
     }
     if (argc > 2 || (argc == 2 && g_control[0] == '\0')) {
-        fprintf(stderr, "usage: game_sdk [swap | deadlock | no-queue | endless | dropped | idle | stick]\n");
+        fprintf(stderr,
+                "usage: game_sdk [swap | deadlock | no-queue | endless | dropped | idle | stick | no-pak | kept | "
+                "unheld]\n");
         return 2;
     }
     if (control("no-queue")) {
@@ -315,6 +395,7 @@ int main(int argc, char **argv) {
     test_threads();
     test_retrace();
     test_pads();
+    test_rumble();
     test_sound();
     printf("game_sdk: %s\n", g_failures == 0 ? "passed" : "FAILED");
     return g_failures == 0 ? 0 : 1;

@@ -292,6 +292,10 @@ static void thread_yield(void) {
 
 static GameSdkHooks g_hooks;
 static unsigned g_plugged = 0xF;
+static unsigned g_rumble_paks;         /* bit n: controller n + 1 has a Rumble Pak (only plugged-in controllers) */
+static unsigned g_rumbling;            /* bit n: the game has controller n + 1's motor running */
+static int g_rumble_held;              /* game_sdk_hold_rumble: the motors are stopped for now */
+static void (*g_rumble)(int channel, int on);
 static uint32_t g_retraces;
 static uint32_t (*g_idle_random)(void);
 static const void *g_task_queue;
@@ -320,6 +324,49 @@ void game_sdk_set_hooks(const GameSdkHooks *hooks) {
 
 void game_sdk_set_plugged(unsigned ports) {
     g_plugged = ports & 0xF;
+    game_sdk_set_rumble_paks(g_rumble_paks);
+}
+
+/* Starts or stops a motor (see game_sdk_set_rumble). */
+static void motor(int channel, int on) {
+    if (g_rumble != NULL) {
+        g_rumble(channel, on);
+    }
+}
+
+void game_sdk_set_rumble_paks(unsigned paks) {
+    unsigned gone;
+    int i;
+
+    paks &= g_plugged;
+    gone = g_rumbling & ~paks;
+    for (i = 0; i < 4; i++) {
+        if ((gone >> i) & 1) {
+            g_rumbling &= ~(1u << i);
+            if (!g_rumble_held) {
+                motor(i, 0); /* a pak taken out stops: the game cannot reach it any more */
+            }
+        }
+    }
+    g_rumble_paks = paks;
+}
+
+void game_sdk_set_rumble(void (*rumble)(int channel, int on)) {
+    g_rumble = rumble;
+}
+
+void game_sdk_hold_rumble(int hold) {
+    int i;
+
+    if (g_rumble_held == (hold != 0)) {
+        return;
+    }
+    g_rumble_held = hold != 0;
+    for (i = 0; i < 4; i++) {
+        if ((g_rumbling >> i) & 1) {
+            motor(i, !hold);
+        }
+    }
 }
 
 void game_sdk_set_idle_random(uint32_t (*draw)(void)) {
@@ -862,21 +909,83 @@ void func_80034618(void *pads) {
     }
 }
 
-/* osMotorInit: looks for a Rumble Pak in a controller and sets its record up. No controller has one here yet, so the
- * answer is the N64's for an empty slot, 1 (PFS_ERR_NOPACK). */
-int32_t func_800399D4(void *mq, void *pak, int32_t channel) {
-    (void)mq;
-    (void)pak;
-    (void)channel;
-    return 1;
+/* The Rumble Pak. A controller has one when the program says so (game_sdk_set_rumble_paks: in a window, a game pad that
+ * can rumble). The game's record of a pak has the N64's 0x68 bytes (OSPfs), of which only these functions read
+ * anything: at offset 0 the N64's status word, whose bit 0x8 (PFS_MOTOR_INITIALIZED) osMotorInit sets when it has
+ * found a Rumble Pak and clears when not, and at offset 8 the controller's number. They are kept in the PC's byte
+ * order.
+ * The game (func_80005C54, func_80005818, func_800056C0) only asks whether osMotorInit answered 0, and whether
+ * __osMotorAccess answered 4 (PFS_ERR_CONTRFAIL), on which it tries to stop the motor again in the next frame. */
+#define PAK_STATUS 0
+#define PAK_CHANNEL 8
+#define PFS_MOTOR_INITIALIZED 0x8
+#define PFS_ERR_NOPACK 1
+#define PFS_ERR_CONTRFAIL 4
+#define PFS_ERR_INVALID 5
+
+typedef struct {
+    int channel;
+    int on;
+} MotorCall;
+
+static void call_motor(void *argument) {
+    const MotorCall *call = argument;
+
+    motor(call->channel, call->on);
 }
 
-/* __osMotorAccess: starts (1) or stops (0) the motor of a Rumble Pak. The game also calls it for a controller without
- * one; the N64 then answers 5 (PFS_ERR_INVALID), because osMotorInit has not set the record up. */
+/* osMotorInit: looks for a Rumble Pak in controller `channel` and sets its record up. Answers 0 when there is one, and
+ * 1 (PFS_ERR_NOPACK) when not, as the N64 does for a controller without a pak or without a controller. Without a pak
+ * the N64 also writes the record (status 0, the channel and the queue), which nothing in the game reads; here a record
+ * is only written when it has to change, so that a run without paks leaves the game's variables as they were before
+ * the port had paks (the match log's digest of them stays the same). The channel is taken as 16 bits: one of the
+ * game's files declares it so (func_80005C54), and on 64-bit Windows a caller may then leave the upper bits of the
+ * register unset. */
+int32_t func_800399D4(void *mq, void *pak, int32_t channel) {
+    const int32_t number = (int16_t)channel;
+    int32_t status;
+
+    (void)mq;
+    memcpy(&status, (const uint8_t *)pak + PAK_STATUS, 4);
+    if (number >= 0 && number < 4 && ((g_rumble_paks >> number) & 1)) {
+        status = PFS_MOTOR_INITIALIZED;
+        memcpy((uint8_t *)pak + PAK_CHANNEL, &number, 4);
+        memcpy((uint8_t *)pak + PAK_STATUS, &status, 4);
+        return 0;
+    }
+    if (status & PFS_MOTOR_INITIALIZED) { /* a pak that was there before: its record is set up no more */
+        status = 0;
+        memcpy((uint8_t *)pak + PAK_STATUS, &status, 4);
+    }
+    return PFS_ERR_NOPACK;
+}
+
+/* __osMotorAccess: starts (1) or stops (0) the motor of a Rumble Pak. For a record that osMotorInit has not set up the
+ * N64 answers 5 (PFS_ERR_INVALID), as for a controller without a pak, which the game also calls it for. A pak that has
+ * been taken out since does not answer: 4 (PFS_ERR_CONTRFAIL); its motor was stopped when it went. */
 int32_t func_80039890(void *pak, int32_t on) {
-    (void)pak;
-    (void)on;
-    return 5;
+    int32_t status, channel;
+    MotorCall call;
+
+    memcpy(&status, (const uint8_t *)pak + PAK_STATUS, 4);
+    memcpy(&channel, (const uint8_t *)pak + PAK_CHANNEL, 4);
+    if (!(status & PFS_MOTOR_INITIALIZED) || channel < 0 || channel > 3) {
+        return PFS_ERR_INVALID;
+    }
+    if (!((g_rumble_paks >> channel) & 1)) {
+        return PFS_ERR_CONTRFAIL;
+    }
+    if (on) {
+        g_rumbling |= 1u << channel;
+    } else {
+        g_rumbling &= ~(1u << channel);
+    }
+    if (!g_rumble_held) {
+        call.channel = channel;
+        call.on = on != 0;
+        on_program_thread(call_motor, &call);
+    }
+    return 0;
 }
 
 /* ---- Video ----

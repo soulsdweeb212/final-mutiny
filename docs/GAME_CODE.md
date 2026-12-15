@@ -171,9 +171,10 @@ those five when `port_res_loaded` reports them. A resource that only the menus l
 ./build/debug/final-mutiny --dev-match
 ```
 
-plays a whole match with the game's own code: The Rock against Steve Austin, both played by the computer, from the
-first frame to the end that the game gives it. It skips the title and the menus; `src/dev/dev_match.c` explains how a
-match starts and ends without them. You can only watch, and there is no sound yet.
+plays a whole match with the game's own code: The Rock, whom you play on controller 1 (the keyboard or the first game
+pad, [below](#playing-with-a-game-pad-or-the-keyboard)), against Steve Austin, whom the computer plays, from the first
+frame to the end that the game gives it (`--players 0`: the computer plays both). It skips the title and the menus;
+`src/dev/dev_match.c` explains how a match starts and ends without them. There is no sound yet.
 
 **The picture.** The game hands each frame over as several lists of drawing commands, one for each *graphics task*
 (about five). The port chains them into one (`src/frame_chain.cpp`), and Fast3D, LibUltraShip's renderer, draws that as
@@ -185,10 +186,43 @@ N64's speed on a display of any refresh rate. A frame that comes late by less th
 After a longer stop, such as a window that is held, the game goes on at its normal speed and does not run fast to catch
 up.
 
-**In the window.** F1 shows and hides the menu bar. Its Debug menu opens LibUltraShip's Console, Stats and Gfx Debugger,
-as in the asset viewer ([VIEWER.md](VIEWER.md)); Quit, at the right end, ends the program, as does closing the window or
-Ctrl+C in the terminal. The program then ends with exit code 0 if no check has failed. The window's settings
-(`final-mutiny.cfg.json`) and LibUltraShip's log (`logs/final-mutiny.log`) lie beside the program.
+**In the window.** F1 shows and hides the menu bar. Its Settings menu opens the Input Editor (below), its Debug menu
+LibUltraShip's Console, Stats and Gfx Debugger, as in the asset viewer ([VIEWER.md](VIEWER.md)); Quit, at the right end,
+ends the program, as does closing the window or Ctrl+C in the terminal. The program then ends with exit code 0 if no
+check has failed. The window's settings (`final-mutiny.cfg.json`) and LibUltraShip's log (`logs/final-mutiny.log`) lie
+beside the program.
+
+### Playing with a game pad or the keyboard
+
+In the window the game reads LibUltraShip's controllers: the keyboard and any game pad that SDL knows. These are the
+defaults; F1, Settings, Input Editor changes them, and the settings file keeps the changes.
+
+| N64 | Keyboard | Game pad (an Xbox pad's names) |
+| :-- | :-- | :-- |
+| Stick | arrow keys | right stick |
+| D-pad | W A S D (up, left, down, right) | left stick and d-pad |
+| A, B | H, Y | A, X |
+| C up, left, down, right | U, G, J, K | Y, LB, B, RB |
+| L, R, Z | T, I, Z | LT, RT, View |
+| Start | space bar | Menu |
+
+- **Controllers.** Each game pad plays a controller of its own, in the order the pads were plugged in: the first
+  controller 1, which the keyboard also plays, the second controller 2, and so on. A pad keeps its controller while it
+  stays plugged in, and one plugged in later takes the lowest free one; a fifth pad plays controller 1 too
+  (`src/pad_ports.h`). When nothing else plays (no pad file, pad script, pad bot or random buttons), the game is
+  told which controllers are plugged in: controller 1 always, and each one with a pad. The program says when the
+  game's count changes ("the game counts controllers 1 as plugged in from frame 5").
+- **Game pads.** SDL knows the common pads (Xbox, PlayStation, Switch). For others it reads `gamecontrollerdb.txt`,
+  SDL_GameControllerDB's list of pads (zlib licence, `gamecontrollerdb.LICENSE.txt`), which the build puts beside the
+  program; a newer copy can be dropped in its place. Without a pad, the keyboard plays.
+- **Rumble.** A pad that can rumble gives its controller a Rumble Pak, so the game finds one there and starts and stops
+  its motor, as on the N64 (`src/game_sdk.c`). The rumble stops while the Gfx Debugger holds a frame, when the pad is
+  taken out, and when the program ends. The Input Editor sets how strongly each controller's pad rumbles. Without a
+  window, and in a window where something else plays, the game is told that no controller has a Rumble Pak.
+- **Settings.** `final-mutiny.cfg.json` beside the program keeps the mappings. A settings file from a build before
+  these defaults has other mappings: LibUltraShip's own, or an earlier keyboard layout of the port's (I J K L the C
+  buttons, U L, O R). The program replaces those once with the defaults above, and keeps the changes made after that.
+- While a window of the F1 menu takes the keyboard (as when typing in the Console), the game sees nothing pressed.
 
 At the end the program prints how many retraces a second the game got, and how long the game's work and the drawing took
 for each picture. Some options are for the window or for single frames; the table [below](#a-match-without-a-window)
@@ -217,7 +251,12 @@ program may use all cores.
 | Option | What it does |
 | :-- | :-- |
 | `--seed N` | Starts the game's random numbers at N: another number, another match. The same number gives the same match. |
-| `--matches N` | Plays N matches in one run, each from where the random numbers of the last one ended. With a file, its first N; a file with fewer is a mistake. |
+| `--matches N` | Plays N matches in one run. Without a file each is the default match again, from the seed the first one started with and with the same pads, so that it plays as the first ([below](#two-matches-from-one-seed)). With a file, its first N, each from where the random numbers of the last one ended unless its line gives a seed; a file with fewer is a mistake. |
+| `--players N` | Places 1 to N are played on controllers 1 to N, the others by the computer; 0 to 4, and each of those places must have a man. The default is 1 in a window and 0 without one, or 1 with `--pad-bot`. Only the players' controllers can pause the match; with no player, every controller can. |
+| `--pad-script FILE` | Presses buttons as a text file says ([below](#pad-files-and-pad-scripts)). |
+| `--pad-bot SEED` | The pad bot plays the players' controllers: it holds the stick in one direction for a while and now and then presses A, B, L, R, Z or a C button, never Start and never two at once. The same seed gives the same presses. |
+| `--record-pads FILE` | Writes every read of the controllers to a pad file, as the game got it. Like the logs, it replaces only an older pad file. |
+| `--replay-pads FILE` | Gives the game the reads of a pad file instead, and nothing else: the same options then give the same match, `--players` included ([below](#pad-files-and-pad-scripts)). |
 | `--match-file FILE` | Plays the matches of a text file (below), which can also be a pipe. |
 | `--random-pads SEED` | Presses random buttons and moves the sticks of all four controllers, but never Start. It matters for men whom a controller plays, and it ends the decision sooner. |
 | `--frame-cap N` | A match that is not over after N frames has failed (90,000 without this option; of 500 default matches the longest took 44,040 to its decision). |
@@ -225,6 +264,8 @@ program may use all cores.
 | `--match-log FILE` | Writes one line for each frame (below). |
 | `--men-log FILE` | Writes the whole records of the four men at each frame, for a comparison with the original game ([below](#comparing-with-the-original-game)). A whole match takes some 70 MB. |
 | `--res-log FILE` | Writes one line for each resource that the game loads ([below](#finding-a-fault-in-a-match)). |
+
+Only one of `--pad-script`, `--pad-bot` and `--replay-pads` at a time.
 
 The three logs replace an older log of the same kind, but no other file: the program then says that the file stays as it
 is, and ends. So a forgotten file name cannot cost you your ROM.
@@ -297,9 +338,85 @@ The last command prints `the same`, or the first frame where the two differ with
 the place to stop in a debugger ([below](#finding-a-fault-in-a-match)). A log is made from the game's data, so it
 belongs in the build folder.
 
+### Two matches from one seed
+
 A second match in the same run, from the same seed, goes exactly as the first (the columns of the seed, the men and the
 match's variables). The main program's variables and the drawing differ a little, because some of them keep what the
-last match left, as on the N64.
+last match left, as on the N64. Before each match the program writes everything the menus would leave again, the
+health that the last match wrote back included, and with `--matches N` the first match's seed; the pad script and
+the pad bot start again from their beginning, and a pad file of one match is replayed again for each. What still
+differs, in the main program's variables, at every frame of the default match:
+
+- the counters that go on from one match to the next: which of the two frame buffers and their display lists is next
+  (`D_80043610`, with `D_80062B68` and `D_80062B88`), which controller is looked at for a Rumble Pak in this read
+  (`D_80043660`), and a frame counter (`D_80047EBC`);
+- the sounds of the crowd that keep playing, with their handles and which of three is next (`D_800484E4` to
+  `D_800484F4`, `D_80076280`, `D_80076558`), and a fade (`D_80089036`). The sound functions number their handles on
+  from the last match (on the N64 in `D_8008D2A0`, here in `src/game_sdk.c`), so the crowd's handle differs even when
+  everything else is put back;
+- what was left in work buffers (`D_8006A270`, `D_80071DA0`, `D_800845F0`);
+- the last match's result, which only its decision writes (`D_8009FDEC`, `D_800A10E0`, `D_800A8458`, `D_800A84F0`).
+
+The drawing differs too, because of three things that the first match leaves behind. All three are the game's own
+code at work, so the N64 does the same:
+
+- The tint colours (`D_80062B68`, `D_80062B88`) have a table for each of the two display-list buffers, but the game
+  only ever sets the table of the buffer that is current (func_80001918), as when the game starts and when a match
+  starts. So in the first match the second table stays zero, and every mesh drawn into that buffer gets primitive and
+  environment colour 0; from the second match on both tables hold the same colours. This changes every frame.
+- Which buffer is current when a match starts (`D_80043610`) decides which table that match's start sets.
+- The game's 900 work blocks, its records of the meshes that it draws (at `D_80060B90`, in its heap), are cleared
+  once, when the game starts. At a match's first frame three of the arena's meshes (in `D_800785B0`) get another sort
+  key from what the last match left in their work blocks, and are drawn in another of the frame's graphics tasks; from
+  the second frame on their keys are the same as in the first match.
+
+A third match therefore draws as the second does. Put back before the second match as they were before the first,
+these three make its drawing the same as the first one's at every frame; with all of the main program's variables and
+the sound handles' count put back too, its whole log is the same. `pads_second_match` compares the other columns, and
+its control shows that these two do differ.
+
+### Pad files and pad scripts
+
+One *read* is one time that the game reads its controllers, all four at once. In a match that is once for each frame,
+before the frame is made, and three more times after the match's last frame. The *frame* of a read is the number of
+frames that the match had drawn when it came: 0 for the first read, and the read of frame F is the one that frame F + 1
+of the match log is made with. `src/dev/dev_pads.h` has the details.
+
+A **pad file**, which `--record-pads` writes, is `FMPADS01` and then 24 bytes for each read: the frame, which
+controllers are plugged in, and each controller's buttons and stick. A replay checks each read's frame against the
+game's, so a file recorded with other options fails ("the pad file is out of step"), at the latest where the match
+becomes longer or shorter than the recorded one, instead of quietly playing another match. A file that ends while the
+game still reads fails too. A recording of several matches (a file of matches, or `--matches N`) replays each match
+with its own reads, and a pad file of one match is replayed again for each match. `tests/pads/make_pads.py` writes a
+pad file of plain inputs whose reads fit any frame.
+
+A **pad script** is a text file with one press a line; `#` starts a comment:
+
+```
+# FRAME INPUTS [FRAMES [PAD]]: pause at frame 600, close the menu 100 frames later
+600 START
+700 START
+# hold the stick of controller 2 to the right for 30 frames, with B
+900 X=80+B 30 2
+```
+
+The inputs are A, B, Z, START, L, R, DUP, DDOWN, DLEFT, DRIGHT, CUP, CDOWN, CLEFT, CRIGHT, `X=N` and `Y=N` for the stick
+(-80 to 80 on a real controller), or NONE, joined with `+`. A press lasts FRAMES frames, 1 if left out, on controller
+PAD, 1 if left out. A controller that the script names is the script's for the whole match. `tests/pads` has scripts
+that open and close the pause menu and that start the match again from it.
+
+**Who fills the pads.** For each read, in this order: a replayed pad file gives all four controllers and nothing else
+changes them; otherwise random buttons (`--random-pads`), or in a window the window's controllers; then the pad script
+takes the controllers it names, or the pad bot those of the players; then the program's own presses: A after the
+decision, so that the match ends, and Start when `leave-after` has to close a paused match; and last the read is
+recorded. While a pad file is replayed or recorded, or a script or the bot plays, the game is told that all four
+controllers are plugged in and that none has a Rumble Pak, as without a window, so that a recording made in a window
+replays the same without one, with the same players. The pad file does not keep them: a window has one player unless
+`--players` says otherwise, and a run without a window has none, so a recording made in a window is replayed without
+one with `--players 1` (without it, the replay plays another match and fails out of step by its end).
+
+The program prints when a player pauses the match, when the pause menu closes, when the menu starts the match again,
+and at each match's first frame who plays each man, as the game has it.
 
 ### Comparing with the original game
 
@@ -394,7 +511,8 @@ mistake planted in them must be named.
 
 ### Tests
 
-All are in `tests/dev_match`. Those that play a match need the ROM; without it CTest lists them as skipped.
+All are in `tests/dev_match`, and those named `pads_` in `tests/pads`. Those that play a match need the ROM; without it
+CTest lists them as skipped.
 
 | Test | What it does |
 | :-- | :-- |
@@ -407,8 +525,16 @@ All are in `tests/dev_match`. Those that play a match need the ROM; without it C
 | `dev_match_detects_...` | Each check above must see a mistake made for it: a low frame cap, a wrong file of matches, or `--fault NAME`, which makes one of the mistakes listed in `src/dev/dev_match.c`. |
 | `dev_match_pipe` | A file of matches that comes through a pipe. |
 | `dev_match_keeps_files`, `dev_match_no_name` | The options that write a file leave other files alone, also under a second name or a link, and need a name. |
+| `pads_bot`, `pads_replay`, `pads_replay_same`, `pads_detects_other_options` | One player, played by the pad bot to a pinfall or a submission, with every read recorded; the replay gives the same log. Replayed with other players, the file is out of step. |
+| `pads_replay_plain`, `..._again`, `..._changed`, `pads_plain_same`, `pads_detects_changed_byte`, `pads_detects_end` | A pad file of plain inputs replayed twice gives the same log; with one byte of read 1001 changed, the log differs first at frame 1001. A file that ends too soon fails. |
+| `pads_two_matches`, `pads_second_match`, `pads_detects_second_match_rest` | Two default matches from one seed; the second goes as the first, but for the variables listed above. |
+| `pads_one_player`, `pads_no_player`, `pads_detects_player` | The same match with one player and with none, nothing pressed: the men differ from the first frame on. |
+| `pads_pause`, `pads_restart`, `pads_detects_no_pause`, `pads_detects_no_restart`, `pads_other_pad`, `pads_detects_other_pad` | Pad scripts open and close the pause menu and start the match again from it; without Start, or without the A that confirms, they do not. With one player, Start on controller 2 does not pause; with two it does. |
+| `pads_area`, `pads_area_not_restart` | A bot match walks backstage and back; the program says that the men moved to another area, and does not call it a restart, although the game sets the match up again for the new area. |
+| `pads_players`, `pads_players_none`, `pads_detects_...` | Who plays each man, as the game has it, with and without `--players`; wrong commands and scripts. |
 | `dev_match_window_log`, `..._same_match`, `..._detects_seed` | A match in the window writes the same log as without one. A log from another seed differs. |
 | `dev_match_window_kinds` | A short match of each kind in the window. |
+| `dev_match_window_plugged`, `..._detects_plugged` | With one player the window tells the game which controllers are plugged in: the keyboard's controller 1, not all four. Without a player the game keeps all four. |
 | `dev_match_window_speed`, `..._detects_full_speed` | Ten seconds of a match at 60 retraces a second, within 1%. With `--full-speed` the check must fail. Not in the asan build, which is too slow for it. |
 | `dev_match_window_hold`, `..._detects_hang` | A window held for 12 seconds does not set off the check for a hang. A game that stands still for as long does. |
 | `dev_match_window_close`, `..._detects_no_close` | Closing the window ends the program with exit code 0. A program without a window must fail the check. |
@@ -432,8 +558,8 @@ None of them opens a window, and each planted mistake, a test of its own, must b
 | `slots` | `tests/slots` | The handles' rules, also from several threads. No ROM. |
 | `game_vars_fill`, `game_vars_tool` | `tests/game_vars` | The filling and `tools/game_vars.py`, on a small map of the test's own. No ROM. |
 | `game_vars`, `game_vars_reload` | `tests/game_vars` | All variables after the fill, compared by a separate reader in Python; then overlay 4 loaded again after every variable was overwritten. |
-| `game_sdk` | `tests/game_sdk/main.c` | The system and sound functions by themselves. No ROM. |
-| `game_sdk_frame` | `tests/game_sdk/frame.c` | The same under the game's own render thread, animation reader, songs and controllers. |
+| `game_sdk` | `tests/game_sdk/main.c` | The system and sound functions by themselves, the Rumble Pak's too. No ROM. |
+| `game_sdk_frame` | `tests/game_sdk/frame.c` | The same under the game's own render thread, animation reader, songs, controllers and Rumble Pak motors. |
 | `res_convert` | `tests/res_convert` | Every resource of the match, and the game's functions that read them beside the ROM's own instructions, which a small interpreter runs. |
 
 `game_vars` compares the variables with the map, so it cannot tell whether the map is right.

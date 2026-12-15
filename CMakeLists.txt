@@ -241,8 +241,9 @@ set_target_properties(final-mutiny PROPERTIES ENABLE_EXPORTS ON)
 if(TARGET fm_match)
     # With the match's game files, the program also plays matches without the menus (src/dev/dev_match.c). The game's
     # ROM loader is among those files, so it must not link fm_resources as well, only the code that calls the loader.
-    target_sources(final-mutiny PRIVATE src/resources.c src/dev/dev_match.c src/dev/dev_memory.c src/dev/frame_capture.c
-                                        src/dev/match_log.c src/dev/match_setup.c src/dev/men_log.c)
+    target_sources(final-mutiny PRIVATE src/resources.c src/dev/dev_match.c src/dev/dev_memory.c src/dev/dev_pads.c
+                                        src/dev/frame_capture.c src/dev/match_log.c src/dev/match_setup.c
+                                        src/dev/men_log.c)
     target_link_libraries(final-mutiny PRIVATE fm_match)
     target_compile_definitions(final-mutiny PRIVATE FM_GAME_CODE FM_MATCH)
 elseif(FM_GAME_CODE)
@@ -283,6 +284,9 @@ if(BUILD_TESTING)
     fm_control(game_sdk dropped "stopped: a game thread has waited for 600 retraces in a row")
     fm_control(game_sdk idle "FAIL: a random number for every second retrace")
     fm_control(game_sdk stick "FAIL: the hook's buttons and stick")
+    fm_control(game_sdk no-pak "FAIL: a controller with a Rumble Pak")
+    fm_control(game_sdk kept "FAIL: a controller taken out stops its motor")
+    fm_control(game_sdk unheld "FAIL: a hold stops the motors")
 
     # The clock that paces the match in its window (tests/retrace_clock/main.c says what it checks), with a time of the
     # test's own. Each control plants a fault, which the test must report.
@@ -422,8 +426,9 @@ if(BUILD_TESTING)
             func_80002BB4 func_80002DE4 func_80002FA4 func_80003050 func_80003094 func_800030F4 func_80003138
             func_80003420 func_800036DC func_80003754 func_800037BC func_800037EC func_8000390C func_80003944
             func_800039BC func_80003A38 func_8000567C func_800056C0 func_80005818 func_80005BD8 func_80005C54
-            func_80005D64 func_80005DA4 func_80010BD8 func_80011340 func_80011B68 func_80011BAC func_80011D64
-            func_80011EE0 func_80012A8C func_80012B24 func_80017C64 func_800181F4 func_80038880 work_block_alloc)
+            func_80005D34 func_80005D64 func_80005DA4 func_80010BD8 func_80011340 func_80011B68 func_80011BAC
+            func_80011D64 func_80011EE0 func_80012A8C func_80012B24 func_80017C64 func_800181F4 func_80038880
+            work_block_alloc)
         list(TRANSFORM FM_SDK_TEST_FILES REPLACE "(.+)" "${FM_DECOMP_DIR}/src/main/\\1.c")
         add_library(game_sdk_frame_game OBJECT ${FM_SDK_TEST_FILES})
         fm_game_code(game_sdk_frame_game)
@@ -447,6 +452,7 @@ if(BUILD_TESTING)
         fm_control(game_sdk_frame no-task-queue "stopped: func_80036E00 .osSendMesg.: queue .* was never created")
         fm_control(game_sdk_frame flip "FAIL: each piece of the stream")
         fm_control(game_sdk_frame song-plays-on "FAIL: the second song starts")
+        fm_control(game_sdk_frame no-rumble-pak "FAIL: the game finds the Rumble Pak")
     endif()
 endif()
 
@@ -461,18 +467,25 @@ if(FM_BUILD_HELLO)
 
     # What the programs that open a LibUltraShip window share: its start-up (src/context.cpp), whether OpenGL can draw
     # here (src/opengl_check.cpp), the game picture's size, matrices and read-back (src/frame.cpp), the Debug menu
-    # of LibUltraShip's own windows (src/debug.cpp), one picture from a frame's graphics tasks (src/frame_chain.cpp) and
-    # the window of the developer match (src/dev/match_window.cpp), which CI compiles here too. PUBLIC: what
+    # of LibUltraShip's own windows (src/debug.cpp), one picture from a frame's graphics tasks (src/frame_chain.cpp), a
+    # port of its own for each game pad and the pads' rumble (src/pad_ports.cpp) and the window of the developer match
+    # (src/dev/match_window.cpp), which CI compiles here too. PUBLIC: what
     # links fm_window also gets LibUltraShip and these settings. LibUltraShip keeps its GBI choice private; code that
     # builds display lists must use the same one. Its headers include <windows.h> on Windows, whose min and max macros
     # would break std::min and std::max. f3d_o2r: the programs open f3d.o2r, LibUltraShip's shaders, when they start.
     add_library(fm_window STATIC src/context.cpp src/frame.cpp src/opengl_check.cpp src/debug.cpp src/frame_chain.cpp
-                                 src/dev/match_window.cpp)
+                                 src/pad_ports.cpp src/dev/match_window.cpp)
     target_link_libraries(fm_window PUBLIC libultraship PRIVATE fm_core)
     target_include_directories(fm_window PUBLIC src)
     target_compile_definitions(fm_window PUBLIC F3DEX_GBI_2 $<$<PLATFORM_ID:Windows>:NOMINMAX>)
     fm_strict(fm_window)
     add_dependencies(fm_window f3d_o2r)
+    # SDL_GameControllerDB's list of game pads, which the programs give SDL when they start (src/context.cpp), and its
+    # licence (zlib), beside the programs as f3d.o2r is. lib/SDL_GameControllerDB holds the list as of commit
+    # f510b74438d08d7dd55ed06673f473bd1cc28b85 of github.com/mdqinc/SDL_GameControllerDB; to update it, replace the two
+    # files with those of a newer commit and change the commit here.
+    configure_file(lib/SDL_GameControllerDB/gamecontrollerdb.txt ${CMAKE_BINARY_DIR}/gamecontrollerdb.txt COPYONLY)
+    configure_file(lib/SDL_GameControllerDB/LICENSE ${CMAKE_BINARY_DIR}/gamecontrollerdb.LICENSE.txt COPYONLY)
 
     if(TARGET fm_match)
         # The program plays its matches in a window too.
@@ -485,6 +498,36 @@ if(FM_BUILD_HELLO)
     fm_strict(hello)
 
     if(BUILD_TESTING)
+        # The game pads and the keyboard on the controller ports, their default mappings and their rumble
+        # (src/pad_ports.h, src/context.cpp, the Rumble Pak of src/game_sdk.c), checked with SDL's virtual pads: no real
+        # pad needed (tests/pad_ports/main.cpp says what it checks). pad_ports needs no window; pad_ports_window opens
+        # one with SDL's offscreen driver, and is skipped where there is no screen. Each control plants a fault, which
+        # the test must report. The window tests keep their settings file, pad_ports.cfg.json, to themselves; in the
+        # asan preset they run without LeakSanitizer, as the viewer's do: the graphics driver keeps a few blocks.
+        add_executable(test_pad_ports tests/pad_ports/main.cpp)
+        target_link_libraries(test_pad_ports PRIVATE fm_window fm_core)
+        fm_strict(test_pad_ports)
+        add_test(NAME pad_ports COMMAND test_pad_ports)
+        add_test(NAME pad_ports_unrouted COMMAND test_pad_ports unrouted)
+        set_tests_properties(pad_ports_unrouted PROPERTIES
+            PASS_REGULAR_EXPRESSION "FAILED: two pads: controller 2 reads the second pad only")
+        add_test(NAME pad_ports_window COMMAND test_pad_ports window)
+        add_test(NAME pad_ports_window_old-file COMMAND test_pad_ports window old-file)
+        add_test(NAME pad_ports_window_wrong-port COMMAND test_pad_ports window wrong-port)
+        add_test(NAME pad_ports_window_lus-file COMMAND test_pad_ports window lus-file)
+        add_test(NAME pad_ports_window_kept COMMAND test_pad_ports window kept)
+        add_test(NAME pad_ports_window_kept-old COMMAND test_pad_ports window kept kept-old)
+        set_tests_properties(pad_ports_window_old-file PROPERTIES
+            PASS_REGULAR_EXPRESSION "FAILED: the keyboard's defaults: X gives 8000")
+        set_tests_properties(pad_ports_window_wrong-port PROPERTIES
+            PASS_REGULAR_EXPRESSION "FAILED: the rumble of controller 2 reaches its pad only")
+        set_tests_properties(pad_ports_window_kept-old PROPERTIES
+            PASS_REGULAR_EXPRESSION "FAILED: the user's own mapping is kept")
+        set_tests_properties(pad_ports_window pad_ports_window_old-file pad_ports_window_wrong-port
+                             pad_ports_window_lus-file pad_ports_window_kept pad_ports_window_kept-old PROPERTIES
+            SKIP_RETURN_CODE 77 RESOURCE_LOCK pad_ports_window
+            ENVIRONMENT "SDL_VIDEO_DRIVER=offscreen;SDL_AUDIO_DRIVER=dummy;ASAN_OPTIONS=detect_leaks=0")
+
         # How the program finds out whether OpenGL can draw the game (src/opengl_check.h), where it cannot: no screen
         # needed (tests/opengl_check/main.cpp says what it checks).
         add_executable(test_opengl_check tests/opengl_check/main.cpp)

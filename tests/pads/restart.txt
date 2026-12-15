@@ -1,0 +1,8 @@
+# The pause menu's restart (docs/GAME_CODE.md, "Pad files and pad scripts"): controller 1 pauses the match, moves down
+# to the second item, chooses it, moves up to "yes" and confirms. FRAME INPUTS [FRAMES [PAD]]; the frames count the
+# frames that the match has drawn.
+600 START
+660 DDOWN
+700 A
+740 DUP
+780 A

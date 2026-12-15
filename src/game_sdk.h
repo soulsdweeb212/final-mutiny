@@ -55,8 +55,21 @@ typedef struct {
 void game_sdk_set_hooks(const GameSdkHooks *hooks);
 
 /* Which controllers are plugged in: bit n for controller n + 1. All four (0xF) at first. The game sees a change the
- * next time it reads the controllers. */
+ * next time it reads the controllers. A controller taken out loses its Rumble Pak, and the pak's motor stops. */
 void game_sdk_set_plugged(unsigned ports);
+
+/* Which plugged-in controllers have a Rumble Pak: bit n for controller n + 1; none at first. The game looks for paks
+ * every few frames, so it sees a new one soon. A pak taken out while its motor runs is stopped. */
+void game_sdk_set_rumble_paks(unsigned paks);
+
+/* The function that starts (on 1) or stops (on 0) the motor of controller `channel`'s Rumble Pak (0 to 3), when the
+ * game asks or a pak goes; NULL, as at first, for none. It is called on the thread that called game_sdk_run, or on the
+ * program's own thread when the program itself changes the paks. */
+void game_sdk_set_rumble(void (*rumble)(int channel, int on));
+
+/* 1: stops every running motor for as long as the program holds the game still (as while the Gfx Debugger shows a
+ * frame), without the game knowing; 0: starts again those that the game has left running. */
+void game_sdk_hold_rumble(int hold);
 
 /* Gives the function that draws one of the game's random numbers (the game's func_80036110), or NULL, as at first, for
  * none. It takes the place of the N64's idle thread, which draws them without end while the game waits, so that the

@@ -96,13 +96,18 @@ add_test(NAME dev_match_keeps_files COMMAND ${Python3_EXECUTABLE} -B ${CMAKE_CUR
                                             ${log}_files ${match})
 set_tests_properties(dev_match_pipe dev_match_keeps_files PROPERTIES SKIP_RETURN_CODE 77)
 
+# The players and their pads.
+include(${PROJECT_SOURCE_DIR}/tests/pads/tests.cmake)
+
 # The match in its window (src/dev/match_window.cpp). No window shows: SDL's offscreen driver draws without a screen.
 if(NOT FM_BUILD_HELLO)
     add_test(NAME dev_match_no_window COMMAND final-mutiny --dev-match)
     set_tests_properties(dev_match_no_window PROPERTIES PASS_REGULAR_EXPRESSION "this build has no window")
     return()
 endif()
-set(window $<TARGET_FILE:final-mutiny> --dev-match)
+# With --players 0: a window has one player otherwise, and these matches are the computer's against itself, as
+# without a window.
+set(window $<TARGET_FILE:final-mutiny> --dev-match --players 0)
 set(look ${Python3_EXECUTABLE} -B ${CMAKE_CURRENT_LIST_DIR}/window.py)
 # Adds the test dev_match_window_NAME. The window tests run one at a time: they share the program's settings file. In
 # the asan preset they run without LeakSanitizer, as the viewer's do: the graphics driver keeps a few blocks to the end.
@@ -123,6 +128,15 @@ dev_match_window(detects_seed ${expect} 1 "the logs differ at frame" ${compare} 
                               --match 1 1)
 set_tests_properties(dev_match_window_same_match dev_match_window_detects_seed PROPERTIES
     FIXTURES_REQUIRED "dev_match_logs;dev_match_window_log")
+
+# With one player, the window's controllers tell the game which of them are plugged in: here the keyboard's controller 1
+# (or 1 and the next ones, where game pads are plugged in), not all four, as the game sees it a few frames on. The
+# control is the window without a player, where the game keeps all four and nothing is said.
+set(plugged "the game counts controllers 1( 2)?( 3)? as plugged in from frame")
+dev_match_window(plugged ${expect} 0 "${plugged}" $<TARGET_FILE:final-mutiny> --dev-match --players 1 --full-speed
+                         --stop-after 30)
+dev_match_window(detects_plugged ${expect} 1 "^expect_exit: FAIL, exit code 0 .expected 0.. no line matches"
+                                 ${expect} 0 "${plugged}" ${window} --full-speed --stop-after 30)
 
 # The matches of every kind in the window, each left after 200 frames: the sanitizers make the drawing slow.
 set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS ${CMAKE_CURRENT_LIST_DIR}/kinds.txt)

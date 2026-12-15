@@ -42,6 +42,7 @@
 
 #include "crash_report.h"
 #include "dev/dev_memory.h"
+#include "dev/dev_pads.h"
 #include "dev/frame_capture.h"
 #include "dev/match_log.h"
 #include "dev/match_setup.h"
@@ -70,10 +71,20 @@ extern int32_t D_800A10B0;   /* what the main loop leaves out: 1 overlay 2, 8 ov
 extern uint8_t D_800A10E4[]; /* +8: the decision's bits */
 extern int32_t D_801591FC;   /* the match's phase: 2 the match, 4 after the decision */
 extern int32_t D_801591E4;   /* in phase 4: the frames since the decision */
+extern int32_t D_80159628;   /* the area the match is in: 0 to 9 a ring, 10 and up a backstage area (func_80113E30) */
+extern int32_t D_80159670;   /* the area it goes to next, chosen when the men leave for another one (func_800EDCF4) */
 extern int16_t D_80151EDC;   /* not 0: the pause menu is there */
 extern int16_t D_80151EDE;   /* the controller that has paused the match, from 1; 0: none */
 extern int16_t D_80151EE2;   /* not 0: so many frames until the match is left, and then 1 until it is over */
 extern uint8_t D_8016B599;   /* bit 0x80: the match fades out */
+extern uint32_t D_80053780;  /* the seed of the game's random numbers */
+extern uint8_t D_80159990[]; /* the four men, 0x358 bytes each: +0xA0 not -1 for a man in the match, +0xE9 bit 8 the
+                              * computer plays him */
+extern int32_t D_8016B9D0[]; /* the port, from 0, whose controller each man reads */
+extern uint8_t D_80063388[]; /* the game's four status records of the controllers, 4 bytes each, from its last query
+                              * (osContGetQuery, func_80005818): +3 is 0 for a controller that is plugged in */
+
+#define MAN_SIZE 0x358
 
 #define PHASE_DECIDED 4
 #define DECISION_SHOWN 91 /* the frames before the game looks at the buttons */
@@ -116,6 +127,13 @@ static struct {
     int32_t blocks;    /* the game's count of its heap's blocks at its start */
     uint64_t memory;   /* what the program held at the first match's start */
     uint32_t random;   /* the state of the random controllers */
+    uint32_t first_seed; /* the seed that the first match started from */
+    unsigned plugged;  /* the controllers that are plugged in, as the game was last told */
+    int pads_failed;   /* the pad file to replay is out of step or has ended */
+    int32_t phase;     /* the match's phase at its last frame */
+    int32_t area;      /* the area it was in at its last frame (D_80159628); -1 before its first */
+    int16_t paused_by; /* the controller that had paused it at its last frame, from 1; 0: none */
+    unsigned game_plugged; /* the controllers that the game counted as plugged in at its last frame */
     uint32_t all_frames;
     uint32_t first_frames; /* the frames of the first match */
     int stopped;       /* the player closed the window, or the run has reached DevMatchOptions.stop_after */
@@ -202,6 +220,25 @@ static uint64_t memory_in_use(void) {
     return all > handles ? all - handles : 0;
 }
 
+/* Gives the first places of a match to the players: place i is played on controller i + 1 (D_800A6028), and the bit
+ * of D_80097EC0 that hands it to the computer is cleared. The match reads place i's pad from port i (func_80113E30
+ * copies the controllers, func_80115000 subtracts 1), and only the players' controllers can pause it (func_800D9990).
+ * Returns 0 if a place that is to be played is empty. */
+static int players_set(MatchSetup *match, char *why, size_t size) {
+    uint32_t i;
+
+    for (i = 0; i < g.options->players; i++) {
+        if (match->settings[MATCH_WRESTLERS][i] == -1) {
+            snprintf(why, size, "%s: --players %u, and place %u has no wrestler", match->name, g.options->players,
+                     i + 1);
+            return 0;
+        }
+        match->settings[MATCH_FLAGS][0] &= ~(int32_t)(1u << i);
+        match->settings[MATCH_CONTROLLERS][i] = (int32_t)i + 1;
+    }
+    return 1;
+}
+
 /* Makes the list of matches. The whole file is read before the first match starts, so that a mistake in it shows at
  * once. Returns 0 for a mistake. */
 static int list_make(void) {
@@ -233,11 +270,15 @@ static int list_make(void) {
         match_setup_default(match);
         match->random_pads = o->random_pads;
         if (file == NULL) {
+            if (!players_set(match, why, sizeof(why)) || !match_setup_check(match, why, sizeof(why))) {
+                printf("dev-match: FAIL: %s\n", why);
+                return 0;
+            }
             g.count = o->matches != 0 ? o->matches : 1; /* the default one each time */
             return 1;
         }
         got = match_setup_read(file, match, &line, why, sizeof(why));
-        if (got != 1 || !match_setup_check(match, why, sizeof(why))) {
+        if (got != 1 || !players_set(match, why, sizeof(why)) || !match_setup_check(match, why, sizeof(why))) {
             break;
         }
     }
@@ -268,6 +309,10 @@ static int match_next(void) {
     if (g.number == 0 && o->has_seed) {
         g.match.has_seed = 1;
         g.match.seed = o->seed;
+    } else if (g.number > 0 && o->match_file == NULL) {
+        /* The default match again: from the first one's seed, so that it plays as the first did. */
+        g.match.has_seed = 1;
+        g.match.seed = g.first_seed;
     }
     if (o->frame_cap != 0) {
         g.match.frame_cap = o->frame_cap;
@@ -299,6 +344,10 @@ static void match_over(void) {
     if (g.loads < FIRST_LOADS) {
         fail("the match loaded too few resources");
     }
+    if (g.number == g.count && dev_pads_replaying() && !g.pads_failed && dev_pads_replay_left() != 0) {
+        printf("dev-match: match %u (%s): %u reads of the pad file were left over\n", g.number, g.match.name,
+               dev_pads_replay_left());
+    }
     if (D_800A945C != g.blocks) {
         snprintf(what, sizeof(what), "the game's heap has %d blocks in use, and had %d at the match's start",
                  (int)D_800A945C, (int)g.blocks);
@@ -309,6 +358,17 @@ static void match_over(void) {
                  (unsigned long long)((memory - g.memory) / 1024));
         fail(what);
     }
+}
+
+/* Which controllers the game counts as plugged in, a bit each: those whose status record has no error. */
+static unsigned game_plugged(void) {
+    unsigned bits = 0;
+    int i;
+
+    for (i = 0; i < 4; i++) {
+        bits |= D_80063388[i * 4 + 3] == 0 ? 1u << i : 0;
+    }
+    return bits;
 }
 
 /* The start of a pass of the main loop: the boot or the last match is over, and the next match is to be written. */
@@ -323,10 +383,23 @@ static void on_pass(void) {
     }
     D_800A10B0 = 1 | 8; /* only the match */
     match_setup_write(&g.match);
+    if (g.number == 1) {
+        g.first_seed = D_80053780;
+    }
+    /* Each match from its own pads: the replay where the last match left the file (src/dev/dev_pads.h), the
+     * script's frames and the bot from 0. */
+    dev_pads_match_start();
+    if (g.options->pad_bot != 0) {
+        dev_pads_bot_start(g.options->pad_bot);
+    }
     g.playing = 1;
     g.frames = 0;
     g.decided = 0;
     g.left = 0;
+    g.phase = 0;
+    g.area = -1;
+    g.paused_by = 0;
+    g.game_plugged = game_plugged();
     g.loads = 0;
     g.random = g.match.random_pads;
     match_log_start(g.number, g.match.name);
@@ -410,10 +483,61 @@ static void window_task(const GameSdkTask *task, const char *picture) {
     }
     window_back();
 }
+
+/* The window's controllers for the next reads (src/dev/dev_pads.h). Only when people play (--players) and the window's
+ * controllers are the run's sole source (no pad file, script, bot or random buttons) do they also say which
+ * controllers are plugged in and which have a Rumble Pak. Otherwise the game keeps all four plugged in and no Rumble
+ * Pak, as without a window: the game writes what it is told into its own variables, so a match of the computer
+ * against itself then gives the same log with and without a window. */
+static void window_pads(void) {
+    GamePad pads[4];
+    unsigned rumble_paks;
+    const unsigned plugged = match_window_pads(pads, &rumble_paks);
+    int i;
+
+    for (i = 0; i < 4; i++) {
+        dev_pads_set_window(i, pads[i].buttons, pads[i].stick_x, pads[i].stick_y);
+    }
+    if (g.options->players > 0 && dev_pads_window_owns_ports()) {
+        /* A match with random buttons gets all four and no Rumble Pak again, after a match of the run that had not. */
+        const unsigned now = g.match.random_pads == 0 ? plugged : 0xF;
+
+        if (now != g.plugged) {
+            g.plugged = now;
+            game_sdk_set_plugged(now);
+        }
+        game_sdk_set_rumble_paks(g.match.random_pads == 0 ? rumble_paks & now : 0);
+    }
+}
 #endif
 
+/* Says, at a match's first frame, who plays each man: the game's own view of it, which --players sets up. */
+static void say_players(void) {
+    int i;
+
+    printf("dev-match: match %u (%s):", g.number, g.match.name);
+    for (i = 0; i < 4; i++) {
+        const uint8_t *man = D_80159990 + i * MAN_SIZE;
+        int16_t in_match;
+
+        memcpy(&in_match, man + 0xA0, 2);
+        if (in_match != -1) {
+            if (man[0xE9] & 8) {
+                printf(" man %d the computer;", i + 1);
+            } else {
+                printf(" man %d controller %d;", i + 1, (int)D_8016B9D0[i] + 1);
+            }
+        }
+    }
+    printf("\n");
+}
+
 /* A frame has been handed over and drawn; the game stands still where it has handed it over. */
+static void area_name(int32_t area, char *name, size_t size);
+
 static void on_frame(void) {
+    int i;
+
     g.steps = 0;
     g.frames++;
     g.all_frames++;
@@ -421,6 +545,52 @@ static void on_frame(void) {
     match_log_frame(g.frames);
     men_log_frame(g.number, g.frames);
     port_set_frame(g.frames + 1); /* the one that the game makes next */
+    if (g.frames == 1) {
+        say_players();
+    }
+    /* What a player did in the pause menu, for the tests and the pad scripts. */
+    if (D_80151EDE != g.paused_by) {
+        if (D_80151EDE != 0) {
+            printf("dev-match: match %u (%s): paused by controller %d at frame %u\n", g.number, g.match.name,
+                   (int)D_80151EDE, g.frames);
+        } else {
+            printf("dev-match: match %u (%s): the pause menu closed at frame %u\n", g.number, g.match.name, g.frames);
+        }
+        g.paused_by = D_80151EDE;
+    }
+    /* The phase goes back both when the pause menu restarts the match and when the men go to another area, because the
+     * game sets the match up again for the new area. The area tells the two apart: when the men leave, the game first
+     * chooses the next area (D_80159670) and then makes it the current one (D_80159628). */
+    if (D_801591FC < g.phase) {
+        if (g.area >= 0 && (D_80159670 != g.area || D_80159628 != g.area)) {
+            char from[32];
+            char to[32];
+
+            area_name(g.area, from, sizeof(from));
+            area_name(D_80159628 != g.area ? D_80159628 : D_80159670, to, sizeof(to));
+            printf("dev-match: match %u (%s): moved from %s to %s at frame %u\n", g.number, g.match.name, from, to,
+                   g.frames);
+        } else {
+            printf("dev-match: match %u (%s): started again at frame %u (the pause menu's restart)\n", g.number,
+                   g.match.name, g.frames);
+        }
+    }
+    g.area = D_80159628;
+    /* Which controllers the game counts as plugged in, when it changes: all four unless the window's say otherwise, or
+     * a pad file's. */
+    if (game_plugged() != g.game_plugged) {
+        char list[16] = "";
+
+        g.game_plugged = game_plugged();
+        for (i = 0; i < 4; i++) {
+            if (g.game_plugged & (1u << i)) {
+                snprintf(list + strlen(list), sizeof(list) - strlen(list), "%s%d", list[0] != '\0' ? " " : "", i + 1);
+            }
+        }
+        printf("dev-match: match %u (%s): the game counts controllers %s as plugged in from frame %u\n", g.number,
+               g.match.name, list[0] != '\0' ? list : "none", g.frames);
+    }
+    g.phase = D_801591FC;
     if (D_801591FC != PHASE_DECIDED) {
         g.decided = 0; /* the pause menu can start a match again whose decision has just come */
     } else if (g.decided == 0) {
@@ -468,9 +638,20 @@ static void on_retrace(void *user, uint32_t number) {
     if (g.options->window) {
         atomic_store(&g_in_window, 1);
         match_window_retrace();
+        window_pads();
         window_back();
     }
 #endif
+}
+
+/* Names an area of the game for the messages: 0 to 9 are the rings, 0x1E a special ring, 10 and up the backstage areas
+ * (func_8001B548, func_8001B220). */
+static void area_name(int32_t area, char *name, size_t size) {
+    if (area < 10 || area == 0x1E) {
+        snprintf(name, size, "the ring (area %d)", (int)area);
+    } else {
+        snprintf(name, size, "backstage area %d", (int)area);
+    }
 }
 
 /* ---- The controllers ---- */
@@ -506,18 +687,15 @@ static void leave(GamePad pads[4]) {
     }
 }
 
-static void read_pads(void *user, GamePad pads[4]) {
-    (void)user;
-    step();
-    if (!g.playing) {
-        return;
-    }
-    if (g.decided == 0 && g.match.leave_after != 0 && g.frames >= g.match.leave_after) {
-        if (!g.left) {
-            leave(pads);
-        }
-        return;
-    }
+/* The pads that the match gives the game for one read, in this order (src/dev/dev_pads.h):
+ * 1. a replayed pad file gives all four, and nothing else touches them;
+ * 2. else the base: the match's random buttons, or the window's controllers, or nothing;
+ * 3. then the pad script takes the controllers that it names, or the pad bot those of the players;
+ * 4. then this file's own presses: A after the decision, Start to leave a paused match, the planted faults.
+ * At the end the read is recorded, as the game gets it. */
+static void match_pads(GamePad pads[4]) {
+    uint32_t i;
+
     if (fault("crash") && g.frames == 100) {
         static volatile uintptr_t nowhere = 0x10; /* volatile, so that no compiler sees the mistake */
 
@@ -528,10 +706,55 @@ static void read_pads(void *user, GamePad pads[4]) {
     }
     if (g.random != 0) {
         random_pads(pads);
+    } else if (g.options->window) {
+        dev_pads_window(pads);
     }
+    for (i = 0; i < g.options->players && g.options->pad_bot != 0; i++) {
+        if (!dev_pads_scripted((int)i)) {
+            dev_pads_bot((int)i, &pads[i]);
+        }
+    }
+    dev_pads_script(g.frames, pads);
     if (g.decided != 0 && D_801591E4 >= DECISION_SHOWN && (g.frames - g.decided) % PRESS_EVERY == 0) {
         pads[0].buttons |= PAD_A;
     }
+}
+
+static void read_pads(void *user, GamePad pads[4]) {
+    const int leaving = g.decided == 0 && g.match.leave_after != 0 && g.frames >= g.match.leave_after;
+
+    (void)user;
+    step();
+    if (!g.playing) {
+        return;
+    }
+    if (dev_pads_replaying()) {
+        unsigned plugged = 0;
+        char why[192];
+
+        if (!g.pads_failed && !dev_pads_replay(g.frames, pads, &plugged, why, sizeof(why))) {
+            g.pads_failed = 1;
+            fail(why);
+            game_sdk_stop();
+        }
+        if (plugged != 0 && plugged != g.plugged) {
+            g.plugged = plugged;
+            game_sdk_set_plugged(plugged);
+        }
+        if (leaving && !g.left) {
+            GamePad unused[4];
+
+            memset(unused, 0, sizeof(unused));
+            leave(unused); /* for what it writes into the game's variables; its presses are in the file */
+        }
+    } else if (leaving) {
+        if (!g.left) {
+            leave(pads);
+        }
+    } else {
+        match_pads(pads);
+    }
+    dev_pads_record(g.frames, g.plugged, pads);
 }
 
 /* ---- The run ---- */
@@ -555,6 +778,7 @@ static void stay_on_one_core(void) {
 
 /* Closes the window, if one is open, for a run that fails before its first frame. Returns the exit code. */
 static int fail_before_run(void) {
+    dev_pads_close();
 #ifdef FM_WINDOW
     match_window_close();
 #endif
@@ -603,6 +827,17 @@ int dev_match_run(const Rom *rom, const DevMatchOptions *options) {
         }
     }
 #endif
+    /* The pad files before the logs, so that a wrong one leaves no empty log behind. */
+    {
+        char why[192];
+
+        if (!dev_pads_open(options->replay_pads, options->record_pads, options->pad_script, options->pad_bot != 0,
+                           why, sizeof(why))) {
+            printf("dev-match: FAIL: %s\n", why);
+            return fail_before_run();
+        }
+    }
+    g.plugged = 0xF; /* game_sdk's own at first */
     if (options->match_log != NULL && !match_log_open(options->match_log)) {
         printf("dev-match: FAIL: %s: %s\n", options->match_log, log_file_error());
         return fail_before_run();
@@ -648,6 +883,9 @@ int dev_match_run(const Rom *rom, const DevMatchOptions *options) {
     }
     if (!men_log_close()) {
         fail("the men's log could not be written");
+    }
+    if (!dev_pads_close()) {
+        fail("the pad file could not be written");
     }
 #ifdef FM_WINDOW
     match_window_close();

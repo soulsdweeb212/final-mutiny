@@ -25,8 +25,10 @@ namespace {
 // its constructor: without them it cannot remember whether it is showing.
 class DebugMenuBar : public Ship::GuiMenuBar {
   public:
-    DebugMenuBar(std::shared_ptr<Ship::ConsoleVariable> cvars, std::shared_ptr<Ship::Window> window)
-        : Ship::GuiMenuBar(std::move(cvars), window, "gOpenMenuBar", false), mWindow(std::move(window)) {
+    DebugMenuBar(std::shared_ptr<Ship::ConsoleVariable> cvars, std::shared_ptr<Ship::Window> window,
+                 std::vector<std::string> settings)
+        : Ship::GuiMenuBar(std::move(cvars), window, "gOpenMenuBar", false), mWindow(std::move(window)),
+          mSettings(std::move(settings)) {
     }
 
   protected:
@@ -49,28 +51,29 @@ class DebugMenuBar : public Ship::GuiMenuBar {
         }
     }
 
-    // The Debug menu, then Quit at the bar's right-hand end.
+    // The Settings menu (left out when it has no windows), the Debug menu, then Quit at the bar's right-hand end.
     void DrawElement() override {
         if (!ImGui::BeginMenuBar()) {
             return;
         }
-        DrawDebugMenu();
+        DrawWindowMenu("Settings", mSettings);
+        DrawWindowMenu("Debug", { "Console", "Stats", "Gfx Debugger" });
         DrawQuit();
         ImGui::EndMenuBar();
     }
 
   private:
-    // LibUltraShip's three windows. Each item shows whether its window is open; choosing it opens or closes the window,
-    // and LibUltraShip remembers that in the window's CVar ("gConsoleEnabled", "gStatsEnabled",
-    // "gGfxDebuggerEnabled").
-    void DrawDebugMenu() {
-        if (!ImGui::BeginMenu("Debug")) {
+    // A menu of GUI windows by name. Each item shows whether its window is open; choosing it opens or closes the
+    // window, and LibUltraShip remembers that in the window's CVar (for its own three: "gConsoleEnabled",
+    // "gStatsEnabled", "gGfxDebuggerEnabled"; for the Input Editor, "gInputEditorShown").
+    void DrawWindowMenu(const char* label, const std::vector<std::string>& names) {
+        if (names.empty() || !ImGui::BeginMenu(label)) {
             return;
         }
-        for (const char* name : { "Console", "Stats", "Gfx Debugger" }) {
+        for (const std::string& name : names) {
             auto guiWindow = mWindow->GetGui()->GetGuiWindow(name);
 
-            if (guiWindow != nullptr && ImGui::MenuItem(name, nullptr, guiWindow->IsVisible())) {
+            if (guiWindow != nullptr && ImGui::MenuItem(name.c_str(), nullptr, guiWindow->IsVisible())) {
                 guiWindow->ToggleVisibility();
             }
         }
@@ -91,16 +94,17 @@ class DebugMenuBar : public Ship::GuiMenuBar {
     }
 
     std::shared_ptr<Ship::Window> mWindow;
+    std::vector<std::string> mSettings; // the Settings menu's windows
     bool mCursorKept = false; // the cursor is being kept visible (the bar shows, or KeepCursorShown)
     bool mAlwaysShown = KeepCursorShown();
 };
 
 } // namespace
 
-void AddDebugMenu(const std::shared_ptr<Fast::Fast3dWindow>& window) {
+void AddDebugMenu(const std::shared_ptr<Fast::Fast3dWindow>& window, std::vector<std::string> settingsWindows) {
     auto cvars = window->GetContext()->GetChildren().GetFirst<Ship::ConsoleVariable>();
 
-    window->GetGui()->SetMenuBar(std::make_shared<DebugMenuBar>(cvars, window));
+    window->GetGui()->SetMenuBar(std::make_shared<DebugMenuBar>(cvars, window, std::move(settingsWindows)));
 }
 
 // The Gfx Debugger window's Debug button only asks for a frame (GfxDebugger::RequestDebugging). The program answers by
