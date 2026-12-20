@@ -117,8 +117,9 @@ The port provides the game with:
 
 - `port_fatal` (`src/port.c`): prints a message and stops, where the N64 would hang or crash;
 - `port_rom_read` (`src/rom.c`): copies bytes of the checked ROM; a read past its end stops the program;
-- `port_res_loaded` (`src/port.c`): called once per loaded resource. It turns the numbers of five resources into the
-  PC's byte order (`src/res_convert.c`, which says why all others stay as they are);
+- `port_res_loaded` (`src/port.c`): called once per loaded resource. It turns the numbers of the resources that the
+  game reads as plain C integers into the PC's byte order (`src/res_convert.c`, which says why all others stay as they
+  are);
 - `port_heap_alloc` and `port_heap_free` (`src/game_heap.c`): the game's heap. The N64's heap cannot run on a 64-bit PC
   as it is (that file says why);
 - `port_ptr_to_slot` and `port_slot_to_ptr` (`src/slots.c`): the handles. Some of the game's records keep their N64
@@ -151,8 +152,19 @@ nor the program holds a value of the game.
 4. **Overlay 4.** The N64 loads overlay 4, the match's code and data, from the ROM before every match. On the PC its
    code is part of the program. The game's loader `func_8000073C` calls `port_overlay_load`, which fills the overlay's
    variables again and clears those that start as zeros. They do not move, so pointers and handles to them stay valid.
-   For overlay 1, the menus' code, the same function fills nothing, and any other overlay stops the program. A program
-   can ask to be told of each load (`port_overlay_set_hook`).
+   In the match program, for overlay 1, the menus' code, the same function fills nothing, and any other overlay stops
+   the program (the developer boot's loads: item 5). A program can ask to be told of each load
+   (`port_overlay_set_hook`).
+5. **The developer boot's map.** `final-mutiny-boot` (below, "The developer boot") has its own map,
+   `port/game_vars_devboot.tsv`, written into the build folder's `boot_vars/`. It also has overlay 1 (the front end, in
+   slot 1 at 0x800D9960) and overlay 2 (the logos, the intro and the title, in slot 2 at 0x80106760), which share N64
+   memory with overlay 4: the match fills both slots. On the PC each of their objects is still a variable of its own.
+   `tools/game_vars.py` checks that no two objects overlap within one memory configuration (overlays 1 and 2, overlay 1
+   alone, overlay 4), and `src/overlay.c` remembers which overlay each slot holds (`port_loaded_overlay`), so that an
+   N64 address is looked up among the overlays in memory now (`game_vars_set_in_memory`). One variable, D_801594D8,
+   has a section of its own, `overlays.bss`: the main program reads it, and on the N64 it lies in the second slot's
+   memory, which overlay 2's and overlay 4's loads clear. Names with an overlay's mark (`D_80150640_ovl2`) are
+   variables like the others.
 
 Two variables of overlay 1, which the picture builders use, are not in the map: `src/game_data.c` defines them by hand.
 
@@ -161,9 +173,11 @@ that it does not have. A program with `fm_match` hands those functions over firs
 
 ## The resources' byte order
 
-Most resources are read byte by byte, or stay big-endian because LibUltraShip's renderer reads them so. Five hold
-numbers that the game reads as plain C integers. `src/res_convert.c` lists every resource of the match by kind and turns
-those five when `port_res_loaded` reports them. A resource that only the menus load is not sorted yet.
+Most resources are read byte by byte, or stay big-endian because LibUltraShip's renderer reads them so. Some hold
+numbers that the game reads as plain C integers: five of the match's, and the developer boot's pictures, text sheets,
+tables and frame bank. `src/res_convert.c` lists every resource of the match and of the developer boot by kind and turns
+those when `port_res_loaded` reports them. A resource that only overlays 3 and 5 load (the menus and
+create-a-wrestler) is not sorted yet.
 
 ## A match in a window
 
@@ -549,6 +563,47 @@ a time of its own, on displays of several refresh rates, `frame_chain` chains ma
 captures made-up lists, among them broken ones that it must refuse: one that leads into a segment that is not set, and
 one that never ends.
 
+## The developer boot
+
+`final-mutiny-boot --dev-boot FRAMES` starts the game as the N64 does, from its main loop (`func_80026888`), and stops
+after FRAMES frames. It is a program of its own, built beside `final-mutiny` (`cmake/boot.cmake`), because it links
+other game files and variables: the decompilation's set `devboot` (the main program, overlay 1, the front end, overlay
+2, the logos, the intro and the title, and overlay 4, the match) and its map `port/game_vars_devboot.tsv`. The match
+program and its tests stay as they were. Done Turnbuckle Dive's way (its `--dev-boot`).
+
+```
+./build/debug/final-mutiny-boot --dev-boot 0                  # in a window, until it is closed
+./build/debug/final-mutiny-boot --dev-boot 3000 --headless    # 3,000 frames without a window, as fast as it goes
+```
+
+What it does (`src/dev/dev_boot.c`):
+
+- The main loop loads overlay 1 into slot 1 and overlay 2 into slot 2 and runs overlay 1's entry, which runs overlay 2's
+  screens. `src/overlay.c` gives each overlay its variables at its load and remembers which overlay each slot holds;
+  `func_800007AC` asks it which entry to call (the decompilation's `port_loaded_overlay`).
+- It prints each overlay load with the frame and the game's random seed, a line every 60 frames, and how it ended.
+- Without a button pressed, the N64 runs overlay 2 for about 3,500 frames (hand-off 7021 of Project64's recording);
+  then the title's wait runs out and the main loop loads overlay 3, the menus, which set up the title's demonstration
+  match. Pressing Start on the title loads overlay 3 too. This program does not have overlay 3 yet (step 16, phase C):
+  at its load the run ends with `dev-boot: stopped at frame N: the game loads overlay 3 (the menus) ...`, and exit
+  code 1 when fewer frames were drawn than asked for.
+- Overlay 1 calls 38 functions of overlays 3 and 5 on paths that run only beside them. `src/stand_ins_boot.c` gives
+  each a stand-in that stops the program with its name, and defines overlay 3's nine variables that overlay 1 names;
+  after every frame the boot checks that they are still zeros (a write would mean that the game ran menu code).
+- The flash save is in memory, blank at each start and never written to disk; the Controller Pak and the Transfer Pak
+  answer "no pak" (`src/game_saves.c`). With a blank flash the game makes a new save with its defaults, as a new
+  cartridge does.
+- Controller 1 is plugged in. Its buttons come from `--replay-pads FILE`, else `--pad-script FILE` (frames counted from
+  the boot), else the window's controllers; `--record-pads FILE` saves every read. The files are those of the
+  developer match ("Pad files and pad scripts" above).
+- `--capture FOLDER --capture-frames N,N-N` writes the display lists of those frames, and with a window their pictures;
+  `--res-log FILE` every resource loaded, with its frame; `--no-idle-randoms` leaves out the random number of each frame,
+  as Project64's recordings of the boot are made (`nm_boot.js`), so that the seeds can be compared.
+
+The test `dev_boot` runs 3,000 frames without a window; `dev_boot_menus` runs on until the game loads overlay 3 and
+checks that the run stops there with its message; `dev_boot_other_program` and `dev_boot_match_option` check that each
+program runs its own mode.
+
 ## Tests of the match's parts
 
 None of them opens a window, and each planted mistake, a test of its own, must be reported:
@@ -560,7 +615,7 @@ None of them opens a window, and each planted mistake, a test of its own, must b
 | `game_vars`, `game_vars_reload` | `tests/game_vars` | All variables after the fill, compared by a separate reader in Python; then overlay 4 loaded again after every variable was overwritten. |
 | `game_sdk` | `tests/game_sdk/main.c` | The system and sound functions by themselves, the Rumble Pak's too. No ROM. |
 | `game_sdk_frame` | `tests/game_sdk/frame.c` | The same under the game's own render thread, animation reader, songs, controllers and Rumble Pak motors. |
-| `res_convert` | `tests/res_convert` | Every resource of the match, and the game's functions that read them beside the ROM's own instructions, which a small interpreter runs. |
+| `res_convert` | `tests/res_convert` | Every resource of the match and of the developer boot, and the game's functions that read them (overlays 1 and 2's too) beside the ROM's own instructions, which a small interpreter runs. |
 
 `game_vars` compares the variables with the map, so it cannot tell whether the map is right.
 

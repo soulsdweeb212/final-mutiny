@@ -5,7 +5,12 @@
  * both machines, and how each value in it is turned. tools/game_vars.py writes C from that list into the build folder
  * when CMake configures: one variable per object, with the list as the tables below (game_vars.c),
  * and the functions whose addresses the game's tables hold (game_functions.c). None of it holds a value of the game:
- * the variables are filled from the player's ROM when the program starts.
+ * the variables are filled from the player's ROM when the program starts, and an overlay's each time it is loaded.
+ *
+ * The match program's map (port/game_vars.tsv) has the main program and overlay 4. The developer boot's
+ * (port/game_vars_devboot.tsv) also has overlays 1 and 2, whose N64 memory overlay 4 shares: on the PC each of their
+ * objects is a variable of its own, and an N64 address is looked up among the sections that are in memory now
+ * (game_vars_set_in_memory).
  *
  * Adapted in part from Turnbuckle Dive's src/game_vars.h (MIT, Copyright (c) 2026 soulsdweeb212). */
 #ifndef FM_GAME_VARS_H
@@ -63,25 +68,38 @@ typedef struct {
     uint8_t kind;        /* GameVarKind */
 } GameVar;
 
-/* The parts of the N64's memory that the variables come from. */
+/* The parts of the N64's memory that the variables come from. "data" is filled from the ROM, "bss" starts as zeros. */
 typedef enum {
     GAME_VARS_MAIN_DATA,
     GAME_VARS_MAIN_BSS,
-    GAME_VARS_OVL4_DATA,
+    GAME_VARS_OVL1_DATA, /* overlay 1, the front end, in slot 1 (the developer boot) */
+    GAME_VARS_OVL1_BSS,
+    GAME_VARS_OVL2_DATA, /* overlay 2, the logos, the intro and the title, in slot 2 (the developer boot) */
+    GAME_VARS_OVL2_BSS,
+    GAME_VARS_OVL4_DATA, /* overlay 4, the match, which fills both slots */
     GAME_VARS_OVL4_BSS,
+    /* D_801594D8 alone: a variable in the second slot's memory that the main program reads too. It starts as zero at
+     * each load of overlay 2 or 4, as the N64 clears that memory then (src/overlay.c). */
+    GAME_VARS_OVERLAYS_BSS,
     GAME_VARS_OTHER, /* memory outside the program's own: the frame buffers, the boot code's variables */
     GAME_VARS_SECTIONS
 } GameVarSectionId;
 
 #define GAME_VARS_NO_ROM 0xFFFFFFFFu
 
+/* One bit for each section, for game_vars_set_in_memory. */
+#define GAME_VARS_BIT(section) (1u << (section))
+
 typedef struct {
-    uint32_t start; /* N64 address */
+    uint32_t start; /* N64 address; a section that the map does not have starts and ends at 0 */
     uint32_t end;
-    uint32_t rom; /* where start is in the ROM; GAME_VARS_NO_ROM for a section that starts as zeros */
+    uint32_t rom;        /* where start is in the ROM; GAME_VARS_NO_ROM for a section that starts as zeros */
+    uint32_t first_var;  /* the section's objects: vars[first_var] and the var_count after it, sorted by address */
+    uint32_t var_count;
 } GameVarSection;
 
-/* The whole map. vars is sorted by N64 address. */
+/* The whole map. vars holds the objects section by section, in the order of GameVarSectionId, and each section's
+ * objects sorted by N64 address. */
 typedef struct {
     const GameVarSection *sections; /* GAME_VARS_SECTIONS of them */
     const GameVar *vars;
@@ -117,11 +135,20 @@ void game_vars_use_functions(const GameVarFunction *functions, uint32_t count);
  * first), and zeros for the others. Once, before any game code runs. */
 void game_vars_load_main(void);
 
-/* Gives overlay 4's variables the values they start with. The game's loader calls it for every match
- * (port_overlay_load in src/overlay.c). The objects stay where they are, so pointers and handles to them stay valid. */
-void game_vars_load_overlay4(void);
+/* 1 if the map has this section's variables. The match program's has no overlay 1 or 2. */
+int game_vars_has_section(GameVarSectionId section);
 
-/* The PC address of the N64 address n64 of overlay 4 or the main program. NULL if no object holds it. */
+/* Gives the variables of overlay `number` (1, 2 or 4) the values they start with: its data those of the ROM, its
+ * zeroed memory zeros. The game's loader calls it at each load (port_overlay_load in src/overlay.c). The objects stay
+ * where they are, so pointers and handles to them stay valid. Loading overlay 2 or 4 also clears overlays.bss. */
+void game_vars_load_overlay(int number);
+
+/* Says which sections are in the N64's memory now, a GAME_VARS_BIT each: those that game_vars_address and the filling
+ * of data look an address up in. src/overlay.c sets them at each load from the slots. Until the first call every
+ * section counts; an address that two of them hold then stops the program. */
+void game_vars_set_in_memory(uint32_t sections);
+
+/* The PC address of the N64 address n64, in the sections that are in memory now. NULL if no object holds it. */
 void *game_vars_address(uint32_t n64);
 
 /* ---- What the functions above are made of, for the tests ---- */
@@ -134,5 +161,7 @@ typedef void (*GameVarRead)(void *dst, uint32_t rom, uint32_t size);
 void game_vars_fill_section(const GameVarMap *map, GameVarSectionId section, GameVarRead read);
 /* game_vars_address for any map. */
 void *game_vars_find(const GameVarMap *map, uint32_t n64);
+/* The object that holds n64 in one section of map, or NULL. */
+const GameVar *game_vars_find_in_section(const GameVarMap *map, GameVarSectionId section, uint32_t n64);
 
 #endif

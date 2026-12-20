@@ -86,10 +86,14 @@ int viewer_check_id(const char *where, uint32_t id) {
     return 1;
 }
 
-/* A 16-bit number of a TEX picture's header. The game's loader leaves the header in the N64's byte order, as overlay
- * 1's func_800E0680_ovl1 reads it there, so the number is read big-endian. */
+/* A 16-bit number of a TEX picture's header. The game's loader turns the header's three numbers into the PC's byte
+ * order (src/res_convert.c, RES_MENU_PICTURE), because overlay 1's code reads them as plain numbers, so the number is
+ * read in the PC's order. */
 static uint32_t header16(const uint8_t *p) {
-    return ((uint32_t)p[0] << 8) | p[1];
+    uint16_t number;
+
+    memcpy(&number, p, 2);
+    return number;
 }
 
 /* func_8000C398's mesh header: byte 1 holds the number of vertices (its top bit is a flag), byte 2 the number of

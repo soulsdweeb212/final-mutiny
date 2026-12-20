@@ -1,0 +1,336 @@
+/* The developer boot: final-mutiny-boot --dev-boot FRAMES. It starts the game as the N64 does, from its main loop
+ * (func_80026888), with the game's own code for the main program and overlays 1, 2 and 4 compiled from the
+ * decompilation, and stops after FRAMES frames: in a window at the N64's speed (src/dev/match_window.cpp), or with
+ * --headless without one and at full speed.
+ *
+ * ---- What the game does from the boot ----
+ * The main loop starts the graphics, the sound, the controllers and the table of the resources, then goes round: it
+ * loads overlay 1 (the front end) into slot 1 and overlay 2 (the logos, the intro and the title) into slot 2, and runs
+ * overlay 1's entry, which runs overlay 2's screens. On the N64 (Project64's recording of the boot, nm_boot.js, with no
+ * button pressed) overlay 2 runs until hand-off 7021, about 3,500 frames; then the title's wait runs out and the main
+ * loop loads overlay 3, the menus, which set up the title's demonstration match (overlay 4). Pressing Start on the
+ * title loads overlay 3 too. This program does not have overlay 3 yet (step 16, phase C): at its load the run ends with
+ * a message that says so.
+ *
+ * ---- What this file does ----
+ * 1. The main program's variables start from the ROM (game_vars_load_main); each overlay's start at its load
+ *    (src/overlay.c), and each load is printed with the frame and the game's random seed D_80053780, to compare with
+ *    the recording's "load ovl2" lines.
+ * 2. At every frame (the last graphics task of a frame) it counts the frame, checks that overlay 3's stand-in variables
+ *    are untouched (src/stand_ins.h), prints a line every 60 frames, and at the FRAMES-th ends the run. With a window
+ *    the window draws each task; --capture writes chosen frames (src/dev/frame_capture.h) and, with a window, their
+ *    pictures.
+ * 3. The controllers: controller 1 is plugged in. Its reads come from a pad file (--replay-pads), else a pad script
+ *    (--pad-script, its frames counted from the boot), else the window's controllers when there is a window; without
+ *    any, nothing is pressed. --record-pads saves every read (src/dev/dev_pads.h).
+ *
+ * Adapted in part from Turnbuckle Dive's src/dev/dev_boot.c (MIT, Copyright (c) 2026 soulsdweeb212). */
+#define _GNU_SOURCE /* sched_setaffinity */
+#include "dev/dev_boot.h"
+
+#ifdef __linux__
+#include <sched.h>
+#endif
+#include <stdio.h>
+#include <string.h>
+#include <time.h>
+
+#include "dev/dev_pads.h"
+#include "dev/frame_capture.h"
+#ifdef FM_WINDOW
+#include "dev/match_window.h"
+#endif
+#include "game.h"
+#include "game_sdk.h"
+#include "game_vars.h"
+#include "log_file.h"
+#include "overlay.h"
+#include "res_log.h"
+#include "stand_ins.h"
+
+/* ---- The game ---- */
+
+void func_80026888(void);     /* the main loop */
+void *func_80000F8C(void);    /* the queue of the graphics tasks */
+uint32_t func_80036110(void); /* draws a random number */
+
+extern uint32_t D_80053780; /* the seed of the game's random numbers */
+extern int32_t D_800A10B0;  /* what the main loop leaves out: 1 overlay 2, 8 overlay 3, 2 the match */
+
+/* ---- The run ---- */
+
+#define PROGRESS_EVERY 60   /* frames between two progress lines, one a second at the N64's speed */
+#define CONTROLLER_1 0x1    /* game_sdk_set_plugged's bit for controller 1 */
+#define ALL_CONTROLLERS 0xF
+
+static struct {
+    const DevBootOptions *options;
+    uint32_t frames;   /* the frames the game has drawn since the boot */
+    uint32_t loads;    /* the resources it has loaded */
+    unsigned plugged;  /* the controllers that are plugged in, as the game was last told */
+    int stopped;       /* the run ended before its frames: the game loaded an overlay this program does not have, or
+                        * the window was closed */
+    int failed;
+} g;
+
+static void fail(const char *what) {
+    printf("dev-boot: FAIL: frame %u: %s\n", g.frames, what);
+    fflush(stdout);
+    g.failed = 1;
+}
+
+/* The main loop has loaded an overlay (src/overlay.h). For overlay 3 or 5, which this program does not have, it is
+ * called before the program would stop, and ends the run here instead. */
+static void on_overlay(int number) {
+    const uint32_t seed = D_80053780;
+
+    printf("dev-boot: frame %u: overlay %d loaded (seed %08X, loop bits 0x%X)\n", g.frames, number, seed,
+           (unsigned)D_800A10B0);
+    if (number == 3 || number == 5) {
+        printf("dev-boot: stopped at frame %u: the game loads overlay %d (%s), which the developer boot does not have "
+               "yet (step 16, phase %s)\n",
+               g.frames, number, number == 3 ? "the menus" : "create-a-wrestler", number == 3 ? "C" : "D");
+        fflush(stdout);
+        g.stopped = 1;
+        game_sdk_stop(); /* on the game's thread: does not return */
+    }
+    fflush(stdout);
+}
+
+static void on_load(void *user, uint32_t frame, uint32_t id) {
+    (void)user;
+    (void)frame;
+    (void)id;
+    g.loads++;
+}
+
+/* A frame has been handed over and drawn. */
+static void on_frame(void) {
+    g.frames++;
+    port_set_frame(g.frames + 1); /* the one that the game makes next */
+    stand_ins_check();
+    if (g.frames % PROGRESS_EVERY == 0) {
+        printf("dev-boot: frame %u\n", g.frames);
+        fflush(stdout);
+    }
+    if (g.options->frames != 0 && g.frames == g.options->frames) {
+        printf("dev-boot: passed after %u frames\n", g.frames);
+        fflush(stdout);
+        game_sdk_stop(); /* in a hook: the run ends when it returns */
+    }
+}
+
+/* ---- The window ---- */
+
+#ifdef FM_WINDOW
+/* After each time the window had the program: ends the run if the player has closed it. */
+static void window_back(void) {
+    if (!match_window_is_open() && !g.stopped) {
+        printf("dev-boot: the window was closed after frame %u\n", g.frames);
+        g.stopped = 1;
+        game_sdk_stop();
+    }
+}
+
+/* The window's controllers for the next reads (src/dev/dev_pads.h). When they are the run's only source (no pad file
+ * or script), they also say which controllers are plugged in and which have a Rumble Pak. */
+static void window_pads(void) {
+    GamePad pads[4];
+    unsigned rumble_paks;
+    const unsigned plugged = match_window_pads(pads, &rumble_paks);
+    int i;
+
+    for (i = 0; i < 4; i++) {
+        dev_pads_set_window(i, pads[i].buttons, pads[i].stick_x, pads[i].stick_y);
+    }
+    if (dev_pads_window_owns_ports()) {
+        if (plugged != g.plugged) {
+            g.plugged = plugged;
+            game_sdk_set_plugged(plugged);
+        }
+        game_sdk_set_rumble_paks(rumble_paks & plugged);
+    }
+}
+#endif
+
+/* ---- The hooks (src/game_sdk.h) ---- */
+
+static void on_draw(void *user, const GameSdkTask *task) {
+    const uint32_t frame = g.frames + 1; /* the frame this task belongs to */
+
+    (void)user;
+    if (g.options->capture != NULL && !frame_capture_task(frame, task)) {
+        fail(frame_capture_error());
+        game_sdk_stop();
+    }
+#ifdef FM_WINDOW
+    if (g.options->window) {
+        const char *picture = g.options->capture != NULL ? frame_capture_picture(frame) : NULL;
+
+        if (!match_window_task(task, picture)) {
+            fail("the picture could not be saved");
+        }
+        window_back();
+    }
+#endif
+    if (task->last) {
+        on_frame();
+    }
+}
+
+static void on_retrace(void *user, uint32_t number) {
+    (void)user;
+    (void)number;
+#ifdef FM_WINDOW
+    if (g.options->window) {
+        match_window_retrace();
+        window_pads();
+        window_back();
+    }
+#endif
+}
+
+/* The four controllers for one read: a replayed pad file gives all four; else the window's, then the pad script's
+ * presses on the controllers it names. The read is recorded as the game gets it. */
+static void read_pads(void *user, GamePad pads[4]) {
+    (void)user;
+    if (dev_pads_replaying()) {
+        unsigned plugged = 0;
+        char why[192];
+
+        if (!g.failed && !dev_pads_replay(g.frames, pads, &plugged, why, sizeof(why))) {
+            fail(why);
+            game_sdk_stop();
+        }
+        if (plugged != 0 && plugged != g.plugged) {
+            g.plugged = plugged;
+            game_sdk_set_plugged(plugged);
+        }
+    } else {
+        if (g.options->window) {
+            dev_pads_window(pads);
+        }
+        dev_pads_script(g.frames, pads);
+    }
+    dev_pads_record(g.frames, g.plugged, pads);
+}
+
+/* ---- The run ---- */
+
+/* Keeps this thread, and every thread made after it, on the processor core that it is on now: the game's threads take
+ * turns (src/game_sdk.c), so they never need two, and a run without a window then takes half the time or less. A
+ * program with a window must not do this: the graphics driver's threads would share the one core. As
+ * src/dev/dev_match.c does. */
+static void stay_on_one_core(void) {
+#ifdef __linux__
+    const int core = sched_getcpu();
+    cpu_set_t cores;
+
+    if (core >= 0) {
+        CPU_ZERO(&cores);
+        CPU_SET(core, &cores);
+        sched_setaffinity(0, sizeof(cores), &cores); /* without it the run only takes longer */
+    }
+#endif
+}
+
+/* Opens the window, the pad files and the logs, in that order: where there is no screen, the run is skipped and leaves
+ * no empty file behind. Returns 0 to go on, else the exit code. */
+static int open_all(const DevBootOptions *options) {
+    char why[192];
+
+    if (options->capture != NULL && !frame_capture_open(options->capture, options->capture_frames)) {
+        printf("dev-boot: FAIL: \"%s\" is no list of frames such as 30,300-302\n", options->capture_frames);
+        return 1;
+    }
+#ifdef FM_WINDOW
+    if (options->window) {
+        const MatchWindowOptions window = { options->full_speed, options->capture != NULL };
+        const int opened = match_window_open(&window);
+
+        if (opened == MATCH_WINDOW_NO_SCREEN) {
+            printf("dev-boot: no window here; --headless runs the boot without one\n");
+            return 77; /* as without the ROM: CTest then reports a test as skipped */
+        }
+        if (!opened) {
+            printf("dev-boot: FAIL: the window could not be opened\n");
+            return 1;
+        }
+    }
+#endif
+    if (!dev_pads_open(options->replay_pads, options->record_pads, options->pad_script, 0, why, sizeof(why))) {
+        printf("dev-boot: FAIL: %s\n", why);
+        return 1;
+    }
+    if (options->res_log != NULL && !res_log_open(options->res_log)) {
+        printf("dev-boot: FAIL: %s: %s\n", options->res_log, log_file_error());
+        return 1;
+    }
+    return 0;
+}
+
+static void close_all(void) {
+    if (!res_log_close()) {
+        fail("the resource log could not be written");
+    }
+    if (!dev_pads_close()) {
+        fail("the pad file could not be written");
+    }
+#ifdef FM_WINDOW
+    match_window_close();
+#endif
+}
+
+int dev_boot_run(const Rom *rom, const DevBootOptions *options) {
+    const GameSdkHooks hooks = { NULL, on_draw, on_retrace, read_pads };
+    struct timespec start;
+    struct timespec end;
+    int opened;
+
+    memset(&g, 0, sizeof(g));
+    g.options = options;
+    rom_attach(rom);
+    game_vars_use_functions(game_var_functions, game_var_function_count);
+    game_vars_load_main();
+    opened = open_all(options);
+    if (opened != 0) {
+        close_all();
+        return opened;
+    }
+    /* Controller 1, unless the window's controllers say otherwise (window_pads). */
+    g.plugged = CONTROLLER_1;
+    game_sdk_set_plugged(g.plugged);
+    dev_pads_match_start(); /* the pad files from their first read */
+    res_log_watch(on_load, NULL);
+    port_overlay_set_hook(on_overlay);
+    game_sdk_set_hooks(&hooks);
+    game_sdk_set_idle_random(options->no_idle_random ? NULL : func_80036110);
+    printf("dev-boot: the boot, %u frames%s\n", options->frames, options->frames == 0 ? " (no limit)" : "");
+    fflush(stdout);
+    if (!options->window) {
+        stay_on_one_core();
+    }
+
+    timespec_get(&start, TIME_UTC);
+    game_sdk_run(func_80026888, func_80000F8C());
+    timespec_get(&end, TIME_UTC);
+
+    game_sdk_set_idle_random(NULL);
+    game_sdk_set_hooks(NULL);
+    game_sdk_set_plugged(ALL_CONTROLLERS);
+    port_overlay_set_hook(NULL);
+    res_log_watch(NULL, NULL);
+    close_all();
+    if (!g.failed && options->capture != NULL && frame_capture_last() > g.frames) {
+        fail("the run ended before the last frame that was to be captured");
+    }
+    frame_capture_close();
+    if (!g.failed && g.stopped && options->frames != 0) {
+        printf("dev-boot: FAIL: the run ended after %u of the %u frames asked for\n", g.frames, options->frames);
+        g.failed = 1;
+    }
+    const double seconds = (double)(end.tv_sec - start.tv_sec) + (double)(end.tv_nsec - start.tv_nsec) / 1e9;
+    printf("dev-boot: %s: %u frames, %u resources loaded, in %.1f seconds\n", g.failed ? "FAILED" : "done", g.frames,
+           g.loads, seconds);
+    return g.failed ? 1 : 0;
+}

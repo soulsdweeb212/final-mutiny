@@ -27,6 +27,9 @@ typedef struct {
 static const GameVarFunction *g_functions;
 static uint32_t g_function_count;
 
+/* The sections that are in the N64's memory now (game_vars_set_in_memory): every one until the first call. */
+static uint32_t g_in_memory = 0xFFFFFFFFu;
+
 void game_vars_use_functions(const GameVarFunction *functions, uint32_t count) {
     g_functions = functions;
     g_function_count = count;
@@ -38,11 +41,15 @@ static uint32_t read_be32(const uint8_t *p) {
 
 /* ---- Turning an N64 address into a PC address ---- */
 
-static const GameVar *find_var(const GameVarMap *map, uint32_t n64) {
-    uint32_t lo = 0;
-    uint32_t hi = map->var_count;
+const GameVar *game_vars_find_in_section(const GameVarMap *map, GameVarSectionId section, uint32_t n64) {
+    const GameVarSection *place = &map->sections[section];
+    uint32_t lo = place->first_var;
+    uint32_t hi = place->first_var + place->var_count;
 
-    while (lo < hi) { /* binary search for the first object behind n64 */
+    if (n64 < place->start || n64 >= place->end || hi > map->var_count) {
+        return NULL;
+    }
+    while (lo < hi) { /* binary search for the first object of the section behind n64 */
         uint32_t mid = lo + (hi - lo) / 2;
 
         if (map->vars[mid].n64 <= n64) {
@@ -51,10 +58,38 @@ static const GameVar *find_var(const GameVarMap *map, uint32_t n64) {
             hi = mid;
         }
     }
-    if (lo == 0 || n64 - map->vars[lo - 1].n64 >= map->vars[lo - 1].n64_bytes) {
+    if (lo == place->first_var) {
         return NULL;
     }
-    return &map->vars[lo - 1];
+    const GameVar *var = &map->vars[lo - 1];
+    if (n64 - var->n64 >= var->n64_bytes) {
+        return NULL;
+    }
+    return var;
+}
+
+/* The object that holds n64 in the sections that are in memory now. Two such objects would mean that the sections in
+ * memory are not one configuration of the N64's memory (tools/game_vars.py checks the map's): the program stops. */
+static const GameVar *find_var(const GameVarMap *map, uint32_t n64) {
+    const GameVar *found = NULL;
+    int section;
+
+    for (section = 0; section < GAME_VARS_SECTIONS; section++) {
+        if (!(g_in_memory & GAME_VARS_BIT(section))) {
+            continue;
+        }
+        const GameVar *var = game_vars_find_in_section(map, (GameVarSectionId)section, n64);
+        if (var == NULL) {
+            continue;
+        }
+        if (found != NULL) {
+            port_fatal("game_vars: the address 0x%08X lies in %s and in %s, which are not in memory together; "
+                       "say which overlays are loaded first (game_vars_set_in_memory)",
+                       n64, found->name, var->name);
+        }
+        found = var;
+    }
+    return found;
 }
 
 /* Where byte `offset` of the object on the N64 is in the PC variable. An object with the same layout on both machines
@@ -391,7 +426,8 @@ void game_vars_fill_section(const GameVarMap *map, GameVarSectionId section, Gam
             continue;
         }
         check_var(map, var);
-        if (i > 0 && (uint64_t)map->vars[i - 1].n64 + map->vars[i - 1].n64_bytes > var->n64) {
+        if (i > 0 && map->vars[i - 1].section == section &&
+            (uint64_t)map->vars[i - 1].n64 + map->vars[i - 1].n64_bytes > var->n64) {
             bad_map(var, "it lies over the object before it, or the list is not sorted");
         }
         if (var->kind == GAME_VAR_FILL) {
@@ -407,11 +443,12 @@ void game_vars_fill_section(const GameVarMap *map, GameVarSectionId section, Gam
 
 /* ---- The game's own map ---- */
 
-/* The values that the N64's boot code leaves outside the program: D_80000300 is libultra's osTvType, which the N64 sets
- * from the console. 1 is NTSC, the only region of the supported ROM. */
+/* The values that the N64's boot code leaves outside the program. D_80000300 is libultra's osTvType, which the N64 sets
+ * from the console: 1 is NTSC, the only region of the supported ROM. D_8000030C (the developer boot's map) is
+ * osResetType, 0 for a cold start, the console switched on; it stays as game_vars_load_main cleared it. */
 static void main_start_values(void) {
     uint32_t tv_type = 1;
-    const GameVar *var = find_var(&game_var_map, 0x80000300u);
+    const GameVar *var = game_vars_find_in_section(&game_var_map, GAME_VARS_OTHER, 0x80000300u);
 
     if (var != NULL && var->pc_bytes >= sizeof(tv_type)) {
         memcpy(var->pc, &tv_type, sizeof(tv_type));
@@ -425,7 +462,33 @@ void game_vars_load_main(void) {
     main_start_values();
 }
 
-void game_vars_load_overlay4(void) {
-    game_vars_fill_section(&game_var_map, GAME_VARS_OVL4_BSS, port_rom_read);
-    game_vars_fill_section(&game_var_map, GAME_VARS_OVL4_DATA, port_rom_read);
+int game_vars_has_section(GameVarSectionId section) {
+    const GameVarSection *place = &game_var_map.sections[section];
+    int has = place->end > place->start;
+    return has;
+}
+
+void game_vars_load_overlay(int number) {
+    switch (number) {
+    case 1:
+        game_vars_fill_section(&game_var_map, GAME_VARS_OVL1_BSS, port_rom_read);
+        game_vars_fill_section(&game_var_map, GAME_VARS_OVL1_DATA, port_rom_read);
+        break;
+    case 2:
+        game_vars_fill_section(&game_var_map, GAME_VARS_OVL2_BSS, port_rom_read);
+        game_vars_fill_section(&game_var_map, GAME_VARS_OVL2_DATA, port_rom_read);
+        game_vars_fill_section(&game_var_map, GAME_VARS_OVERLAYS_BSS, port_rom_read);
+        break;
+    case 4:
+        game_vars_fill_section(&game_var_map, GAME_VARS_OVL4_BSS, port_rom_read);
+        game_vars_fill_section(&game_var_map, GAME_VARS_OVL4_DATA, port_rom_read);
+        game_vars_fill_section(&game_var_map, GAME_VARS_OVERLAYS_BSS, port_rom_read);
+        break;
+    default:
+        port_fatal("game_vars_load_overlay: overlay %d has no variables in this program", number);
+    }
+}
+
+void game_vars_set_in_memory(uint32_t sections) {
+    g_in_memory = sections;
 }

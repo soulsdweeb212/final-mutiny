@@ -24,10 +24,10 @@ if(NOT fm_vars_result EQUAL 0)
 endif()
 add_library(fm_game_vars STATIC ${fm_vars_dir}/game_vars.c)
 fm_strict(fm_game_vars)
-# The two libraries need each other: the variables' file includes src/game_vars.h, and fm_core's functions that fill
-# the variables read the map in it. CMake allows such a circle between static libraries.
+# fm_core's functions that fill the variables (src/game_vars_fill.c, src/overlay.c) read the map in it, so whatever
+# links these variables links fm_core after them. fm_core itself links no variables: the match's programs take these,
+# the developer boot its own (cmake/boot.cmake), and the tests that fill a small map of their own define it themselves.
 target_link_libraries(fm_game_vars PUBLIC fm_core)
-target_link_libraries(fm_core PUBLIC fm_game_vars)
 
 # The game files of a match, compiled in place from the decompilation: those that a match reaches from its start, and
 # all of overlay 4. The decompilation's tools/port_filelist.py works out the list (its docs/port.md says how). It also
@@ -67,7 +67,9 @@ fm_game_code(fm_match_game)
 target_compile_options(fm_match_game PRIVATE
     -Wno-incompatible-pointer-types -Wno-pointer-sign
     $<$<C_COMPILER_ID:Clang>:-Wno-deprecated-non-prototype>)
-add_library(fm_match_functions OBJECT ${fm_vars_dir}/game_functions.c)
+# The functions in the game's tables, and the stand-in for overlay 1's entry, which func_800007AC names for the time
+# overlay 1 is loaded and which this program never calls (src/stand_ins_match.c).
+add_library(fm_match_functions OBJECT ${fm_vars_dir}/game_functions.c src/stand_ins_match.c)
 target_include_directories(fm_match_functions PRIVATE src)
 fm_strict(fm_match_functions)
 
@@ -84,7 +86,7 @@ else()
 endif()
 target_sources(fm_match INTERFACE $<TARGET_OBJECTS:fm_match_game> $<TARGET_OBJECTS:fm_match_functions>)
 target_link_options(fm_match INTERFACE ${fm_vars_link})
-target_link_libraries(fm_match INTERFACE fm_core $<$<PLATFORM_ID:Linux>:m>)
+target_link_libraries(fm_match INTERFACE fm_game_vars fm_core $<$<PLATFORM_ID:Linux>:m>)
 
 # The target match_compile_check: gcc and clang both read every game file of the match with the settings that this build
 # gives them, and any error or warning fails it. Not a part of a normal build, which uses one compiler.

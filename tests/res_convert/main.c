@@ -1,5 +1,5 @@
-/* res_convert: checks that the game sees the right numbers in the resources that the match program loads, once
- * src/res_convert.c has turned them into the PC's byte order.
+/* res_convert: checks that the game sees the right numbers in the resources that the match program and the developer
+ * boot load, once src/res_convert.c has turned them into the PC's byte order.
  *
  * 1. Layouts: every resource of a kind has that kind's layout: sizes, counts, vertex numbers, the bits that make up an
  *    animation's poses, the offsets of the names. So a kind's ids in src/res_convert.c hold nothing else.
@@ -7,7 +7,8 @@
  *    number, read as the plain C integer that the game reads, with the one this test puts together from the ROM's
  *    bytes, which it unpacks itself. Every other byte must still be the ROM's.
  * 3. Readers: it runs the game's functions that read the resources, compiled for the PC, and the ROM's own instructions
- *    for the same functions in a small interpreter (n64.c), and compares what they leave (readers.c).
+ *    for the same functions in a small interpreter (n64.c), and compares what they leave: those of the match program
+ *    (readers.c), then those of overlays 1 and 2 that the developer boot adds (boot_readers.c).
  *
  * It needs the ROM and the decompilation, so CI never runs it. Without a ROM it ends with exit code 77, which CTest
  * reports as skipped.
@@ -18,7 +19,9 @@
  *   (everything is converted twice) and layout (one byte of a mesh changed) for parts 1 and 2; halves (the moves'
  *   32-bit words are turned as two 16-bit numbers), names (one offset is another name's), palettes (the palettes
  *   are converted too) and pose (one bit of each piece of an animation changed) for part 3, which then runs without the
- *   others.
+ *   others; and for the developer boot's kinds, also part 3: sheets (the text sheets' offsets left as the ROM has
+ *   them), pictures (the same for the "TEX" pictures' headers), frames (the same for the frame bank's offsets) and
+ *   lists (the same for resources 0x68 and 0x69).
  * Exit code: 0 passed, 1 failed, 2 wrong arguments, 77 skipped (no ROM). */
 #include <stdarg.h>
 #include <stdio.h>
@@ -35,10 +38,26 @@
 #define RES_BASE 0x001BD150u  /* port.h's ROM_RES_BASE and ROM_RES_TABLE */
 #define RES_TABLE 0x016C31D8u
 
-/* The faults of part 3 come last. */
+/* The faults of part 3 come last, from FAULT_HALVES on. */
 typedef enum {
-    FAULT_NO, FAULT_NONE, FAULT_TWICE, FAULT_LAYOUT, FAULT_HALVES, FAULT_NAMES, FAULT_PALETTES, FAULT_POSE
+    FAULT_NO,
+    FAULT_NONE,
+    FAULT_TWICE,
+    FAULT_LAYOUT,
+    FAULT_HALVES,
+    FAULT_NAMES,
+    FAULT_PALETTES,
+    FAULT_POSE,
+    FAULT_SHEETS,
+    FAULT_PICTURES,
+    FAULT_FRAMES,
+    FAULT_LISTS,
+    FAULT_COUNT
 } Fault;
+
+/* The names of the faults for --fault, in the order of Fault. */
+static const char *const kFaultNames[FAULT_COUNT] = { "",      "none",   "twice",    "layout", "halves", "names",
+                                                      "palettes", "pose", "sheets", "pictures", "frames", "lists" };
 
 static Fault g_fault;
 static Rom g_rom;
@@ -61,6 +80,24 @@ static void swap2(uint8_t *p) {
 
     p[0] = p[1];
     p[1] = t;
+}
+
+/* Whether the fault leaves the developer boot's kind of resource id as the ROM has it. */
+static int undoes_conversion(Fault fault, uint32_t id) {
+    ResKind kind = res_kind(id);
+
+    switch (fault) {
+    case FAULT_SHEETS:
+        return kind == RES_TEXT_SHEET;
+    case FAULT_PICTURES:
+        return kind == RES_MENU_PICTURE;
+    case FAULT_FRAMES:
+        return kind == RES_FRAME_BANK;
+    case FAULT_LISTS:
+        return id == 0x68 || id == 0x69;
+    default:
+        return 0;
+    }
 }
 
 void port_res_loaded(uint32_t id, void *buf, int32_t size) {
@@ -87,6 +124,8 @@ void port_res_loaded(uint32_t id, void *buf, int32_t size) {
         for (i = 0; i < size; i += 2) {
             swap2(p + i);
         }
+    } else if (undoes_conversion(g_fault, id)) {
+        res_convert(id, p, size); /* a second conversion turns the numbers back to the ROM's order */
     }
 }
 
@@ -252,16 +291,106 @@ static int good_moves(const uint8_t *b, uint32_t size) {
     return size % 0x24 == 0;
 }
 
-/* 0x1F0 holds animation numbers from 0x3322 on, 0x1F1 rows of 0x1EF. */
+/* 0x1F0 holds animation numbers from 0x3322 on, 0x1F1 rows of 0x1EF, 0x69 text numbers of the banks 0x6A to 0x6E
+ * (bank << 9 | entry), and 0x68 places in 0x69 (and a few counts, all smaller). */
 static int good_numbers(uint32_t id, const uint8_t *b, uint32_t size) {
-    uint32_t i, limit = id == 0x1F0 ? 0x4474 - 0x3322 : 0x12C60 / 0x24;
+    uint32_t i, limit;
 
+    if (id == 0x68) {
+        limit = 0x8368 / 2;
+    } else if (id == 0x69) {
+        limit = 5 << 9;
+    } else if (id == 0x1F0) {
+        limit = 0x4474 - 0x3322;
+    } else {
+        limit = 0x12C60 / 0x24;
+    }
     for (i = 0; i < size; i += 2) {
         if (be(b + i, 2) >= limit) {
             return 0;
         }
     }
-    return size == 0x8368;
+    return size == (id == 0x68 ? 0x1060u : 0x8368u);
+}
+
+/* How many 16-bit offsets the table at the start of a text sheet has: up to the first text, where the first offset
+ * points; bank 0x6F has 0x100, then 0x100 bytes that are not offsets. */
+static uint32_t text_sheet_offsets(uint32_t id, const uint8_t *b) {
+    if (id == 0x6F) {
+        return 0x100;
+    }
+    return be(b, 2) / 2;
+}
+
+/* Every offset is 0 or the start of a text behind the table, and the last text ends the resource. */
+static int good_text_sheet(uint32_t id, const uint8_t *b, uint32_t size) {
+    uint32_t count = text_sheet_offsets(id, b);
+    uint32_t tableEnd = be(b, 2);
+    uint32_t i;
+
+    if (tableEnd < 2 * count || tableEnd >= size) {
+        return 0;
+    }
+    for (i = 0; i < count; i++) {
+        uint32_t at = be(b + 2 * i, 2);
+
+        if (at != 0 && (at < tableEnd || at >= size || (at > tableEnd && b[at - 1] != 0))) {
+            return 0;
+        }
+    }
+    return b[size - 1] == 0;
+}
+
+/* "TEX", a zero byte, 4 or 8 bits per texel with a palette of 16 or 256 entries, four zero bytes, and the size that
+ * the header gives. */
+static int good_menu_picture(const uint8_t *b, uint32_t size) {
+    uint32_t width = be(b + 4, 2);
+    uint32_t height = be(b + 6, 2);
+    uint32_t bits = b[8];
+    uint32_t colours = be(b + 0xA, 2);
+    int goodDepth = (bits == 4 && colours == 16) || (bits == 8 && colours == 256);
+
+    if (size < 0x10 || memcmp(b, "TEX", 4) != 0 || be(b + 0xC, 4) != 0 || !goodDepth) {
+        return 0;
+    }
+    return size == 0x10 + 2 * colours + width * height * bits / 8;
+}
+
+/* A count of 4 (most significant byte first), four offsets to frames of 0x800 bytes, the first after the table. */
+static int good_frame_bank(const uint8_t *b, uint32_t size) {
+    uint32_t frame;
+
+    if (be(b, 4) != 4) {
+        return 0;
+    }
+    for (frame = 0; frame < 4; frame++) {
+        if (be(b + 4 + 4 * frame, 4) != 0x18 + 0x800 * frame) {
+            return 0;
+        }
+    }
+    return size == 0x18 + 4 * 0x800;
+}
+
+/* Rows of three 16-bit numbers; the last is three -1s. */
+static int good_unlocks(const uint8_t *b, uint32_t size) {
+    return size >= 6 && size % 6 == 0 && be(b + size - 6, 4) == 0xFFFFFFFFu && be(b + size - 2, 2) == 0xFFFF;
+}
+
+/* The size of each font: glyphs or small pictures, and 0x1DA's 0x24 bytes before its 0x51 glyphs of 0x120. */
+static uint32_t font_size(uint32_t id) {
+    if (id == 0x396) {
+        return 0x8C4;
+    }
+    if (id == 0x1DA) {
+        return 0x24 + 0x51 * 0x120;
+    }
+    if (id == 0x4993) {
+        return 0xC00;
+    }
+    if (id == 0x4477 || (id >= 0x447A && id <= 0x4482)) {
+        return 0x1DA9;
+    }
+    return 0xD20;
 }
 
 static int good_layout(uint32_t id, ResKind kind, const uint8_t *b, uint32_t size) {
@@ -271,25 +400,34 @@ static int good_layout(uint32_t id, ResKind kind, const uint8_t *b, uint32_t siz
     case RES_BITS: return size >= 30 && size <= 184;
     case RES_ANIMATION_INFO: return size == 0x169B * 0x24;
     case RES_ANIMATION: return good_animation(b, size);
-    case RES_FONT: return size == (id == 0x396 ? 0x8C4u : id == 0x4477 ? 0x1DA9u : id == 0x4993 ? 0xC00u : 0xD20u);
+    case RES_FONT: return size == font_size(id);
+    case RES_UNLOCKS: return good_unlocks(b, size);
     case RES_MESH: return good_mesh(b, size);
     case RES_PICTURE: return good_picture(b, size);
+    case RES_TEXELS: return size == 0x800 || size == 0x400;
     case RES_SONG: return be(b, 4) == 0x215;
     case RES_NAMES: return good_names(b, size);
     case RES_MOVES: return good_moves(b, size);
     case RES_NUMBERS: return good_numbers(id, b, size);
+    case RES_TEXT_SHEET: return good_text_sheet(id, b, size);
+    case RES_MENU_PICTURE: return good_menu_picture(b, size);
+    case RES_FRAME_BANK: return good_frame_bank(b, size);
     default: return 0;
     }
 }
 
 /* ---- 2. Numbers ---- */
 
-/* The width of the number that starts at place at of a resource, as the game's C declares it; 1 for a single byte. */
-static int width_at(ResKind kind, uint32_t at) {
+/* The width of the number that starts at place at of resource id, as the game's C declares it; 1 for a single byte.
+ * rom is the resource as the ROM has it. */
+static int width_at(ResKind kind, uint32_t id, const uint8_t *rom, uint32_t at) {
     switch (kind) {
     case RES_NAMES: return at < 0x400 ? 2 : 1;
     case RES_MOVES: return at % 0x24 < 6 || at % 0x24 == 0x1C ? 2 : at % 0x24 == 0x20 ? 4 : 1;
     case RES_NUMBERS: return 2;
+    case RES_TEXT_SHEET: return at < 2 * text_sheet_offsets(id, rom) ? 2 : 1;
+    case RES_MENU_PICTURE: return at == 4 || at == 6 || at == 0xA ? 2 : 1;
+    case RES_FRAME_BANK: return at >= 4 && at < 4 + 4 * 4 ? 4 : 1;
     default: return 1;
     }
 }
@@ -309,9 +447,13 @@ static uint32_t pc_number(const uint8_t *p, int width) {
     return word;
 }
 
-static const char *const kNames[] = { "unsorted", "costumes", "flags", "bits", "animation info", "animations",
-                                      "fonts", "meshes", "pictures", "songs", "names", "moves", "numbers" };
+/* The kinds' names, in the order of ResKind. */
+static const char *const kNames[] = { "unsorted",   "costumes", "flags",  "bits",          "animation info",
+                                      "animations", "fonts",    "unlocks", "meshes",       "pictures",
+                                      "texels",     "songs",    "names",  "moves",         "numbers",
+                                      "text sheets", "menu pictures", "frame banks" };
 #define KINDS (sizeof(kNames) / sizeof(kNames[0]))
+_Static_assert(KINDS == RES_FRAME_BANK + 1, "kNames has a name for each ResKind");
 
 static int test_numbers(void) {
     static Check layouts = { "layouts of every sorted resource", 0, 0, 0 };
@@ -346,7 +488,7 @@ static int test_numbers(void) {
         pc = test_load(id, &pc_size);
         check_value(&numbers, "size", id, 0, (uint32_t)pc_size, size);
         for (at = 0; at < size && (uint32_t)pc_size == size;) {
-            int width = width_at((ResKind)kind, at);
+            int width = width_at((ResKind)kind, id, rom, at);
 
             check_value(&numbers, kNames[kind], id, at, pc_number(pc + at, width), be(rom + at, width));
             wide[kind] += width > 1;
@@ -363,7 +505,6 @@ static int test_numbers(void) {
 }
 
 int main(int argc, char **argv) {
-    static const char *const faults[] = { "", "none", "twice", "layout", "halves", "names", "palettes", "pose" };
     RomStatus status;
     int all = 0, failed, i;
 
@@ -376,11 +517,12 @@ int main(int argc, char **argv) {
         }
         if (strcmp(argv[i], "--fault") == 0 && i + 1 < argc) {
             i++;
-            for (f = FAULT_POSE; f > 0 && strcmp(argv[i], faults[f]) != 0; f--) {
+            for (f = FAULT_COUNT - 1; f > 0 && strcmp(argv[i], kFaultNames[f]) != 0; f--) {
             }
         }
         if (f == 0) {
-            fprintf(stderr, "usage: res_convert [--all] [--fault none|twice|layout|halves|names|palettes|pose]\n");
+            fprintf(stderr, "usage: res_convert [--all] [--fault none|twice|layout|halves|names|palettes|pose|sheets|"
+                            "pictures|frames|lists]\n");
             return 2;
         }
         g_fault = (Fault)f;
@@ -396,6 +538,7 @@ int main(int argc, char **argv) {
     failed = g_fault < FAULT_HALVES ? test_numbers() : 0;
     if (failed == 0) { /* with wrong numbers the game's functions would read outside their tables */
         failed = test_readers(all, g_fault == FAULT_POSE);
+        failed += test_boot_readers();
     }
     printf("%llu of the ROM's instructions run\n", n64_instructions());
     printf(failed ? "FAIL: %d checks failed\n" : "PASS: every check passed\n", failed);

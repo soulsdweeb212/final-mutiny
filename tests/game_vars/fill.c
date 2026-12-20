@@ -48,12 +48,13 @@ static GameVar g_vars[] = {
     { "raw", g_raw, 0x80040070u, 0x4, 0x4, 3, 1, GAME_VARS_MAIN_DATA, GAME_VAR_FILL },
     { "rows", g_rows, 0x80150000u, 0x18, 0x30, 4, 1, GAME_VARS_OVL4_BSS, GAME_VAR_ZERO },
 };
+/* The sections this map has; the others are empty. Each lists its objects of g_vars: the first and how many. */
 static GameVarSection g_sections[GAME_VARS_SECTIONS] = {
-    { 0x80040000u, 0x80040080u, 0x100 },
-    { 0x80050000u, 0x80050000u, GAME_VARS_NO_ROM },
-    { 0x80140000u, 0x80150000u, 0x1000 },
-    { 0x80150000u, 0x80150100u, GAME_VARS_NO_ROM },
-    { 0, 0xFFFFFFFFu, GAME_VARS_NO_ROM },
+    [GAME_VARS_MAIN_DATA] = { 0x80040000u, 0x80040080u, 0x100, 0, 4 },
+    [GAME_VARS_MAIN_BSS] = { 0x80050000u, 0x80050000u, GAME_VARS_NO_ROM, 0, 0 },
+    [GAME_VARS_OVL4_DATA] = { 0x80140000u, 0x80150000u, 0x1000, 0, 0 },
+    [GAME_VARS_OVL4_BSS] = { 0x80150000u, 0x80150100u, GAME_VARS_NO_ROM, 4, 1 },
+    [GAME_VARS_OTHER] = { 0, 0xFFFFFFFFu, GAME_VARS_NO_ROM, 0, 0 },
 };
 /* Named as the generated map is, because src/overlay.c reads that one. */
 const GameVarMap game_var_map = {
@@ -216,6 +217,14 @@ static int spoil(const char *control) {
         g_sections[GAME_VARS_MAIN_DATA].end = 0x80040070u;
     } else if (strcmp(control, "no-functions") == 0) {
         game_vars_use_functions(NULL, 0);
+    } else if (strcmp(control, "two-sections") == 0) {
+        /* overlay 2's zeros at the same N64 addresses as overlay 4's, both counted as in memory: an address there is
+         * in two objects */
+        g_sections[GAME_VARS_OVL2_BSS] = g_sections[GAME_VARS_OVL4_BSS];
+    } else if (strcmp(control, "not-in-memory") == 0) {
+        /* overlay 4's zeros not in memory: an address there is in no object */
+        game_vars_set_in_memory(GAME_VARS_BIT(GAME_VARS_MAIN_DATA) | GAME_VARS_BIT(GAME_VARS_MAIN_BSS) |
+                                GAME_VARS_BIT(GAME_VARS_OTHER));
     } else if (strcmp(control, "overlay2") == 0) {
         port_overlay_load(overlay2);
     } else if (strcmp(control, "overlay-row") == 0) {

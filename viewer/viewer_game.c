@@ -133,22 +133,25 @@ void viewer_sprite_free(ViewerSprite *sprite) {
 /* The game finds its pictures in overlay 1's picture cache (func_800DF3BC_ovl1), which the port cannot run yet. So the
  * viewer loads a picture with the game's loader into a block of the game's heap, and reads it as func_800E0680_ovl1
  * does: the palette 16 bytes in, after the header, and the texels after the palette's entries, whose count is the
- * header's 16-bit number at byte 10, in the N64's byte order. */
+ * header's paletteCount. The header is port_decls.h's MenuPicture, whose numbers the loader has turned into the PC's
+ * byte order (src/res_convert.c). */
 void viewer_picture_load(uint32_t id, ViewerPicture *picture) {
     ResDesc desc;
     u8 *data;
+    MenuPicture *header;
 
     *picture = (ViewerPicture){ 0 };
     func_80003BD0(&desc, (u16)id);
     data = func_800007D4((u32)desc.size);
     func_80003C94((u16)id, data);
 
+    header = (MenuPicture *)data;
     picture->id = id;
     picture->data = data;
-    picture->width = READ_BE16(data + 4);
-    picture->height = READ_BE16(data + 6);
-    picture->bits = data[8];
-    picture->palette_entries = READ_BE16(data + 10);
+    picture->width = header->width;
+    picture->height = header->height;
+    picture->bits = header->bitsPerTexel;
+    picture->palette_entries = header->paletteCount;
     picture->palette = data + 0x10;
     picture->texels = picture->palette + picture->palette_entries * 2;
 }

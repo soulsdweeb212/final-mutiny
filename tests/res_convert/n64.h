@@ -21,6 +21,15 @@ uint32_t n64_call(uint32_t address, uint32_t a0, uint32_t a1, uint32_t a2, uint3
 /* Loads a resource with the ROM's own loader func_80003C94. */
 void n64_load(uint32_t id, uint32_t address);
 
+/* Puts overlay 1 and overlay 2 into the memory where n64_start put overlay 4, with their zeroed memory, as the
+ * developer boot has them, and empties the stand-in for overlay 1's cache. The match program's functions of overlay 4
+ * cannot run after it. */
+void n64_load_front_end(void);
+
+/* Loads resource id at address with the ROM's own loader, and makes the stand-in for overlay 1's cache
+ * (func_800DF3BC_ovl1, which needs overlay 1's heap and the frames that pass) hand out that address for the key id. */
+void n64_cache_resource(uint32_t id, uint32_t address);
+
 /* Writes argument number index (4 or more) to where the next n64_call's function looks for it on the stack. */
 void n64_stack_argument(int index, uint32_t value);
 

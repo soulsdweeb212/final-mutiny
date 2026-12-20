@@ -149,11 +149,11 @@ endif()
 
 # Our port code, linked into the program and the tests. Besides the ROM check, it holds what the game's C calls in the
 # port: port.h's functions (src/port.c, port_rom_read in src/rom.c, and the heap in src/game_heap.c), the Nintendo and
-# sound functions (src/game_sdk.c), the handles (src/slots.c), the filling of the game's variables
-# (src/game_vars_fill.c, src/overlay.c, src/game_data.c) and the resources' byte order (src/res_convert.c). It also has
-# the resource log (src/res_log.c, src/log_file.c) and the crash report (src/crash_report.c) for the programs that use
-# them. All of it is built even without game code, so CI compiles it with both of its compilers; what needs the game's
-# variables is only linked into a program that uses game code.
+# sound functions (src/game_sdk.c; the flash and the paks in src/game_saves.c), the handles (src/slots.c), the filling
+# of the game's variables (src/game_vars_fill.c, src/overlay.c, src/game_data.c) and the resources' byte order
+# (src/res_convert.c). It also has the resource log (src/res_log.c, src/log_file.c) and the crash report
+# (src/crash_report.c) for the programs that use them. All of it is built even without game code, so CI compiles it with
+# both of its compilers; what needs the game's variables is only linked into a program that uses game code.
 add_library(fm_core STATIC
     src/rom.c
     src/sha1.c
@@ -167,6 +167,7 @@ add_library(fm_core STATIC
     src/overlay.c
     src/game_data.c
     src/game_sdk.c
+    src/game_saves.c
     src/res_convert.c
     src/dev/retrace_clock.c)
 # The game's threads (src/game_sdk.c) are threads of the system: pthreads, or Windows' own.
@@ -209,7 +210,8 @@ if(FM_GAME_CODE)
         ${FM_DECOMP_DIR}/src/ovl1/func_800DACD8_ovl1.c
         ${FM_DECOMP_DIR}/src/ovl1/func_800E1448_ovl1.c)
     fm_game_code(fm_game)
-    target_link_libraries(fm_game INTERFACE fm_core)
+    # The match's variables (cmake/match.cmake), which these files read too.
+    target_link_libraries(fm_game INTERFACE fm_game_vars fm_core)
 
     # Compiled with the game's settings but never linked: it stops the build if src/game.h and the decompilation's
     # port.h and port_decls.h ever declare what they share differently (src/game_check.c explains how). fm_game
@@ -230,6 +232,10 @@ endif()
 
 if(FM_GAME_CODE)
     include(cmake/match.cmake)
+endif()
+if(TARGET fm_match)
+    # The developer boot, final-mutiny-boot (src/dev/dev_boot.c): it takes the match's game files and more.
+    include(cmake/boot.cmake)
 endif()
 
 add_executable(final-mutiny src/main.c)
@@ -337,6 +343,8 @@ if(BUILD_TESTING)
             "game_vars_fill|unknown-code|wrong for values: a field has an unknown code"
             "game_vars_fill|overlap|wrong for table: it lies over the object before it"
             "game_vars_fill|outside-section|wrong for raw: it is not inside its section"
+            "game_vars_fill|two-sections|the address 0x80150014 lies in rows and in rows, which are not in memory"
+            "game_vars_fill|not-in-memory|table\\+0x8 holds the address 0x80150014, where .* has no object"
             "game_vars_fill|overlay2|the overlay at ROM address 0x81210 is not in this program"
             "game_vars_fill|overlay-row|row of the overlay table does not agree with the map")
         string(REGEX MATCH "^([^|]+)\\|([^|]+)\\|(.+)$" match "${control}")
@@ -395,6 +403,9 @@ if(BUILD_TESTING)
 
     # Matches without the menus, with and without a window.
     include(tests/dev_match/tests.cmake)
+
+    # The developer boot, from the main loop.
+    include(tests/dev_boot/tests.cmake)
 
     # The program itself, started with a ROM that does not exist: it must start and say so. CI runs it, with no ROM.
     add_test(NAME rom_missing COMMAND final-mutiny ${CMAKE_BINARY_DIR}/no-rom-here.z64)
@@ -491,6 +502,11 @@ if(FM_BUILD_HELLO)
         # The program plays its matches in a window too.
         target_link_libraries(final-mutiny PRIVATE fm_window)
         target_compile_definitions(final-mutiny PRIVATE FM_WINDOW)
+    endif()
+    if(TARGET final-mutiny-boot)
+        # And the developer boot runs in one.
+        target_link_libraries(final-mutiny-boot PRIVATE fm_window)
+        target_compile_definitions(final-mutiny-boot PRIVATE FM_WINDOW)
     endif()
 
     add_executable(hello hello/main.cpp)

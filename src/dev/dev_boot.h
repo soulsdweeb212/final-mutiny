@@ -1,0 +1,34 @@
+/* The developer boot: final-mutiny-boot --dev-boot FRAMES starts the game as the N64 does, from its main loop, and
+ * stops after FRAMES frames (src/dev/dev_boot.c). C only.
+ * Adapted in part from Turnbuckle Dive's src/dev/dev_boot.h (MIT, Copyright (c) 2026 soulsdweeb212). */
+#ifndef FM_DEV_BOOT_H
+#define FM_DEV_BOOT_H
+
+#include <stdint.h>
+
+#include "rom.h"
+
+/* What the command line can choose. All zeros except frames: a run without a window, controller 1 released. */
+typedef struct {
+    uint32_t frames;  /* stop after this many frames; 0: for as long as the game runs (in a window, until it is
+                       * closed) */
+    int window;       /* 1: in a window, at the N64's speed; 0: without one, at full speed */
+    int full_speed;   /* 1: at full speed in the window too, for tests */
+    int no_idle_random; /* 1: without the random number of each frame (game_sdk_set_idle_random), as Project64's
+                         * recordings of the boot are made */
+    const char *res_log;        /* write the resource log (src/res_log.h) to this file, or NULL */
+    const char *record_pads;    /* write every read of the controllers to this pad file, or NULL */
+    const char *replay_pads;    /* give the game the reads of this pad file instead, or NULL */
+    const char *pad_script;     /* a pad script that presses the buttons, or NULL (frames counted from the boot) */
+    const char *capture;        /* a folder for single frames (src/dev/frame_capture.h), or NULL */
+    const char *capture_frames; /* which frames, such as "30,300-302" */
+} DevBootOptions;
+
+/* Runs the game from its main loop (func_80026888) until it has drawn options->frames frames, or until it loads an
+ * overlay that this program does not have (overlay 3, the menus, when Start is pressed on the title or the title's wait
+ * runs out). Returns the program's exit code: 0 when it drew the frames asked for (or ran with frames 0 until it
+ * stopped); 1 when it stopped before them or something failed, with the reason on a line that starts with "dev-boot:";
+ * 77 when the window cannot open because there is no screen or no OpenGL, which CTest reports as a skipped test. */
+int dev_boot_run(const Rom *rom, const DevBootOptions *options);
+
+#endif

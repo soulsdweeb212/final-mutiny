@@ -17,9 +17,17 @@ address, its section of the N64's memory, its size on both machines and how its 
 None of them holds a value of the game. A file whose text would stay the same is not written again, so that nothing is
 compiled again for it.
 
+A map may describe one memory configuration (port/game_vars.tsv: the main program and overlay 4, the match) or several
+(port/game_vars_devboot.tsv, the developer boot: the main program with overlays 1 and 2, or with overlay 4). On the N64
+overlay 2 and overlay 4 are loaded at the same addresses, so their objects may share N64 addresses; the objects of one
+configuration (CONFIGURATIONS below) never do. The section overlays.bss holds D_801594D8, a variable of the second slot
+that the main program reads too: it lies inside overlay 2's own memory, so it is checked beside overlay 4 and overlay 1
+only. A name with an overlay's mark, such as D_80150640_ovl2, is a C name like any other: the file that uses it says
+which overlay it means.
+
 It stops with the line's number and the reason at the first line it does not understand. It also checks what the filler
-relies on: that no two objects share memory on the N64, that an object's parts add up to its sizes, and that each field
-lies inside its row without touching another.
+relies on: that no two objects of one configuration share memory on the N64, that an object's parts add up to its
+sizes, and that each field lies inside its row without touching another.
 
 Exit codes: 0 written; 1 the map is wrong; 2 wrong arguments or a file that cannot be read or written.
 
@@ -32,7 +40,25 @@ import sys
 from pathlib import Path
 
 # The sections in the order of GameVarSectionId (src/game_vars.h). "other" has no line of its own in the map.
-SECTIONS = ["main.data", "main.bss", "ovl4.data", "ovl4.bss", "other"]
+SECTIONS = ["main.data", "main.bss", "ovl1.data", "ovl1.bss", "ovl2.data", "ovl2.bss", "ovl4.data", "ovl4.bss",
+            "overlays.bss", "other"]
+# Their names in C, for the generated map.
+SECTION_IDS = ["GAME_VARS_MAIN_DATA", "GAME_VARS_MAIN_BSS", "GAME_VARS_OVL1_DATA", "GAME_VARS_OVL1_BSS",
+               "GAME_VARS_OVL2_DATA", "GAME_VARS_OVL2_BSS", "GAME_VARS_OVL4_DATA", "GAME_VARS_OVL4_BSS",
+               "GAME_VARS_OVERLAYS_BSS", "GAME_VARS_OTHER"]
+# The sections every map has: those of the match.
+REQUIRED_SECTIONS = ["main.data", "main.bss", "ovl4.data", "ovl4.bss"]
+# The memory configurations: sections that are in the N64's memory at the same time. Within one, no two objects may
+# share an address. Overlay 1 and overlay 2 are loaded side by side (slots 1 and 2); overlay 4 fills both slots. The
+# variable of overlays.bss lies in the second slot: beside overlay 4 it is overlay 4's memory, and beside overlay 1
+# alone (after a match, before overlay 2 is loaded again) nothing else is there; beside overlay 2 it lies inside
+# overlay 2's own objects, which are what the N64 has there (src/overlay.c).
+MAIN = ["main.data", "main.bss", "other"]
+CONFIGURATIONS = {
+    "the main program with overlays 1 and 2": MAIN + ["ovl1.data", "ovl1.bss", "ovl2.data", "ovl2.bss"],
+    "the main program with overlay 1 alone": MAIN + ["ovl1.data", "ovl1.bss", "overlays.bss"],
+    "the main program with overlay 4": MAIN + ["ovl4.data", "ovl4.bss", "overlays.bss"],
+}
 # What to do with an object: the kind of game_vars.tsv -> GameVarKind.
 KINDS = {"zero": "GAME_VAR_ZERO", "data": "GAME_VAR_FILL", "raw": "GAME_VAR_FILL", "table": "GAME_VAR_FILL",
          "gfx": "GAME_VAR_FILL", "port": "GAME_VAR_PORT"}
@@ -177,20 +203,28 @@ def read_map(path: Path) -> tuple[dict[str, tuple[int, int, int | None]], list[V
             raise MapError(f"{path}:{line}: {error}") from None
     if not objects:
         raise MapError(f"{path}: no object in it")
-    objects.sort(key=lambda var: var.address)
-    for before, var in zip(objects, objects[1:]):
-        if before.address + before.n64_bytes > var.address:
-            raise MapError(f"{path}:{var.line}: {var.name} ({var.address:08X}) lies over {before.name} "
-                           f"({before.address:08X} to {before.address + before.n64_bytes:08X})")
+    for configuration, names in CONFIGURATIONS.items():
+        check_overlaps(path, [var for var in objects if var.section in names], configuration)
+    # The filler finds an object by its section and then by its address (src/game_vars.h), so they are sorted so.
+    objects.sort(key=lambda var: (SECTIONS.index(var.section), var.address))
     functions.sort(key=lambda var: (var.address, var.name))
     for before, var in zip(functions, functions[1:]):
         if before.address == var.address and before.layout != var.layout:
             raise MapError(f"{path}:{var.line}: {var.address:08X} is the function {before.layout} on line "
                            f"{before.line} and {var.layout} here")
-    for name in ("main.data", "main.bss", "ovl4.data", "ovl4.bss"):
+    for name in REQUIRED_SECTIONS:
         if name not in sections:
             raise MapError(f"{path}: no comment line gives the place of the section {name}")
     return sections, objects, functions
+
+
+def check_overlaps(path: Path, objects: list[Var], configuration: str) -> None:
+    """Stops if two of these objects, which are in the N64's memory at the same time, share an address."""
+    objects = sorted(objects, key=lambda var: var.address)
+    for before, var in zip(objects, objects[1:]):
+        if before.address + before.n64_bytes > var.address:
+            raise MapError(f"{path}:{var.line}: {var.name} ({var.address:08X}) lies over {before.name} "
+                           f"({before.address:08X} to {before.address + before.n64_bytes:08X}) in {configuration}")
 
 
 HEAD = ("/* Written by tools/game_vars.py from the decompilation's port/game_vars.tsv when CMake configures. "
@@ -208,7 +242,11 @@ def vars_c(sections: dict[str, tuple[int, int, int | None]], objects: list[Var])
            '#include "game_vars.h"\n\n']
     for var in objects:
         out.append(f"_Alignas({var.align}) unsigned char {var.name}[{var.pc_bytes:#x}];\n")
+    first_var: dict[str, int] = {}
+    var_count: dict[str, int] = {}
     for var in objects:
+        first_var.setdefault(var.section, len(rows))
+        var_count[var.section] = var_count.get(var.section, 0) + 1
         first_part = len(parts)
         for count, n64_row, pc_row, row in var.parts:
             if row not in first_field:
@@ -216,18 +254,24 @@ def vars_c(sections: dict[str, tuple[int, int, int | None]], objects: list[Var])
                 fields.extend(f"    {{ {n64:#x}, {pc:#x}, '{code}' }},\n" for n64, pc, code in row)
             parts.append(f"    {{ {count:#x}, {n64_row:#x}, {pc_row:#x}, {first_field[row]}, {len(row)} }},\n")
         rows.append(f'    {{ "{var.name}", {var.name}, {var.address:#010x}, {var.n64_bytes:#x}, sizeof({var.name}), '
-                    f"{first_part}, {len(var.parts)}, {SECTIONS.index(var.section)}, {KINDS[var.kind]} }},\n")
+                    f"{first_part}, {len(var.parts)}, {SECTION_IDS[SECTIONS.index(var.section)]}, "
+                    f"{KINDS[var.kind]} }},\n")
     out.append("\nstatic const GameVarField kFields[] = {\n")
     out += fields or ["    { 0, 0, '1' },\n"]
     out.append("};\n\nstatic const GameVarPart kParts[] = {\n")
     out += parts or ["    { 0, 0, 0, 0, 0 },\n"]
     out.append("};\n\nstatic const GameVar kVars[] = {\n")
     out += rows
-    out.append("};\n\nstatic const GameVarSection kSections[GAME_VARS_SECTIONS] = {\n")
+    out.append("};\n\n/* Each section: where it lies on the N64, where it starts in the ROM, and its objects in kVars. "
+               "A section that\n * this map does not have is empty: it starts and ends at 0. */\n"
+               "static const GameVarSection kSections[GAME_VARS_SECTIONS] = {\n")
     for name in SECTIONS:
-        start, end, rom = sections.get(name, (0, 0xFFFFFFFF, None))
+        # "other" has no line: it is the rest of the N64's memory.
+        start, end, rom = sections.get(name, (0, 0xFFFFFFFF if name == "other" else 0, None))
         place = "GAME_VARS_NO_ROM" if rom is None else f"{rom:#x}"
-        out.append(f"    {{ {start:#010x}, {end:#010x}, {place} }}, /* {name} */\n")
+        first = first_var.get(name, 0)
+        count = var_count.get(name, 0)
+        out.append(f"    {{ {start:#010x}, {end:#010x}, {place}, {first}, {count} }}, /* {name} */\n")
     out.append("};\n\nconst GameVarMap game_var_map = {\n"
                f"    kSections, kVars, {len(rows)}, kParts, {len(parts)}, kFields, {len(fields)},\n}};\n")
     return "".join(out)

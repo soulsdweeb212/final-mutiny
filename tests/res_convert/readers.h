@@ -25,6 +25,10 @@ uint8_t *test_load(uint32_t id, int32_t *size);
  * that failed. The ROM must be attached, func_80003AB0 called and n64_start done. */
 int test_readers(int all, int spoil);
 
+/* The same for the functions of overlays 1 and 2 that read the resources the developer boot adds (boot_readers.c).
+ * Run it after test_readers: it puts overlays 1 and 2 where the ROM's overlay 4 was (n64_load_front_end). */
+int test_boot_readers(void);
+
 /* main.c's line for a finished check. Returns 1 if it failed. */
 int check_report(const Check *check);
 

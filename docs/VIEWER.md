@@ -113,7 +113,8 @@ from the game's tables, read from your ROM when the program starts (`src/game_va
 A TEX picture is a 16-byte header (its size, its bits per texel and its number of colours), its palette, and its
 texels. The game finds its pictures in overlay 1's picture cache, which the port cannot run yet, so the viewer loads a
 picture with the game's loader into a block of the game's heap and reads it as overlay 1's `func_800E0680_ovl1` does.
-The loader leaves the header in the N64's byte order, so its 16-bit numbers are read big-endian.
+The loader turns the header's three 16-bit numbers into the PC's byte order
+(src/res_convert.c, RES_MENU_PICTURE), as overlay 1's code reads them as plain numbers, so the viewer reads them so.
 
 The viewer then writes the commands with which overlay 1's `func_800DC3C0_ovl1` draws a picture at its own size: a call
 of overlay 1's render settings for pictures (`D_F3780`, six commands that clear the depth buffer and culling, read

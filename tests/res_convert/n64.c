@@ -20,6 +20,15 @@ static int g_condition;
 static const Rom *g_rom;
 static uint32_t g_heap;
 static unsigned long long g_count;
+static int g_front_end; /* 1 once n64_load_front_end has put overlays 1 and 2 where overlay 4 was */
+
+/* The resources that the stand-in for overlay 1's cache hands out (n64_cache_resource). */
+#define CACHED_MAX 64
+static struct {
+    uint32_t id;
+    uint32_t address;
+} g_cached[CACHED_MAX];
+static int g_cached_count;
 
 uint8_t *n64_at(uint32_t address) {
     if (address < 0x80000000u || address >= 0x80000000u + RAM_SIZE) {
@@ -101,18 +110,48 @@ static void do_allocate(void) { /* func_800007D4(size) */
     memset(n64_at(g_r[2]), 0, g_heap - g_r[2]);
 }
 
+/* func_800DF3BC_ovl1(key, flags), overlay 1's cache: the address of the resource key that the test put there with
+ * n64_cache_resource, or 0 (NULL) for another key. */
+static void do_cache_fetch(void) {
+    int i;
+
+    g_r[2] = 0;
+    for (i = 0; i < g_cached_count; i++) {
+        if (g_cached[i].id == g_r[4]) {
+            g_r[2] = g_cached[i].address;
+        }
+    }
+}
+
 static const struct {
     uint32_t address;
     void (*run)(void);
+    int frontEndOnly; /* 1: only with overlays 1 and 2 loaded (overlay 4 has other code at the address) */
 } kStandIns[] = {
-    { 0x8000062Cu, do_rom_read },   /* func_8000062C */
-    { 0x800007D4u, do_allocate },   /* func_800007D4 */
-    { 0x8000093Cu, do_nothing },    /* func_8000093C */
-    { 0x8002EDA0u, do_start_read }, /* func_8002EDA0 */
-    { 0x80036CD0u, do_nothing },    /* func_80036CD0: the read is done already */
-    { 0x80034310u, do_nothing },    /* osInvalDCache */
-    { 0x8002EE40u, do_nothing },    /* osCartRomInit */
+    { 0x8000062Cu, do_rom_read, 0 },    /* func_8000062C */
+    { 0x800007D4u, do_allocate, 0 },    /* func_800007D4 */
+    { 0x8000093Cu, do_nothing, 0 },     /* func_8000093C */
+    { 0x8002EDA0u, do_start_read, 0 },  /* func_8002EDA0 */
+    { 0x80036CD0u, do_nothing, 0 },     /* func_80036CD0: the read is done already */
+    { 0x80034310u, do_nothing, 0 },     /* osInvalDCache */
+    { 0x8002EE40u, do_nothing, 0 },     /* osCartRomInit */
+    { 0x800DF3BCu, do_cache_fetch, 1 }, /* func_800DF3BC_ovl1 */
 };
+
+/* The stand-in for the function at address, or -1 when the ROM's instructions run there. */
+static int stand_in_at(uint32_t address) {
+    int i;
+    int count = (int)(sizeof(kStandIns) / sizeof(kStandIns[0]));
+
+    for (i = 0; i < count; i++) {
+        int active = !kStandIns[i].frontEndOnly || g_front_end;
+
+        if (kStandIns[i].address == address && active) {
+            return i;
+        }
+    }
+    return -1;
+}
 
 /* ---- Instructions ---- */
 
@@ -350,13 +389,30 @@ void n64_start(const Rom *rom) {
     n64_call(0x80003AB0u, 0, 0, 0, 0); /* func_80003AB0: the resource tables, which stay */
 }
 
+void n64_load_front_end(void) {
+    read_rom(0x57310, 0x800D9960u, 0x81210 - 0x57310); /* overlay 1's code and data */
+    memset(n64_at(0x80103860u), 0, 0x80106760u - 0x80103860u); /* its zeroed memory */
+    read_rom(0x81210, 0x80106760u, 0xAE390 - 0x81210); /* overlay 2's code and data */
+    memset(n64_at(0x801338E0u), 0, 0x8016CDD0u - 0x801338E0u); /* its zeroed memory */
+    g_front_end = 1;
+    g_cached_count = 0;
+}
+
+void n64_cache_resource(uint32_t id, uint32_t address) {
+    if (g_cached_count == CACHED_MAX) {
+        port_fatal("n64: more than %d resources in the stand-in for overlay 1's cache", CACHED_MAX);
+    }
+    n64_load(id, address);
+    g_cached[g_cached_count].id = id;
+    g_cached[g_cached_count].address = address;
+    g_cached_count++;
+}
+
 void n64_stack_argument(int index, uint32_t value) {
     n64_set_u32(STACK_TOP + 4 * (uint32_t)index, value);
 }
 
 uint32_t n64_call(uint32_t address, uint32_t a0, uint32_t a1, uint32_t a2, uint32_t a3) {
-    uint32_t i;
-
     g_r[4] = a0;
     g_r[5] = a1;
     g_r[6] = a2;
@@ -365,10 +421,10 @@ uint32_t n64_call(uint32_t address, uint32_t a0, uint32_t a1, uint32_t a2, uint3
     g_r[31] = RETURN_ADDRESS;
     g_pc = address;
     while (g_pc != RETURN_ADDRESS) {
-        for (i = 0; i < sizeof(kStandIns) / sizeof(kStandIns[0]) && kStandIns[i].address != g_pc; i++) {
-        }
-        if (i < sizeof(kStandIns) / sizeof(kStandIns[0])) {
-            kStandIns[i].run();
+        int standIn = stand_in_at(g_pc);
+
+        if (standIn >= 0) {
+            kStandIns[standIn].run();
             g_pc = g_r[31];
             continue;
         }

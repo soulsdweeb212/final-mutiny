@@ -126,6 +126,38 @@ void func_80034618(void *pads);                                                 
 int32_t func_800399D4(void *mq, void *pak, int32_t channel);                      /* osMotorInit */
 int32_t func_80039890(void *pak, int32_t on);                                     /* __osMotorAccess */
 
+/* libultra: the flash chip, the Controller Pak and the Transfer Pak (src/game_saves.c: the flash in memory, no paks) */
+void *func_8002FED0(void);                                                        /* osFlashInit */
+int32_t func_800300E0(void);                                                      /* osFlashAllErase */
+int32_t func_80030220(int32_t page);                                              /* osFlashSectorErase */
+int32_t func_80030370(void *mb, int32_t priority, void *dram, void *mq);          /* osFlashWriteBuffer */
+int32_t func_80030410(int32_t page);                                              /* osFlashWriteArray */
+int32_t func_80030560(void *mb, int32_t priority, int32_t page, void *dram, int32_t count,
+                      void *mq);                                                  /* osFlashReadArray */
+int32_t osPfsInitPak(void *queue, void *pfs, int32_t channel);
+int32_t osPfsAllocateFile(void *pfs, int32_t company, int32_t game, void *name, void *extension, int32_t bytes,
+                          int32_t *file);
+int32_t osPfsReadWriteFile(void *pfs, int32_t file, uint8_t flag, int32_t offset, int32_t bytes, uint8_t *buffer);
+int32_t func_8003A050(void *pfs, uint16_t company, int32_t game, void *name, void *extension); /* osPfsDeleteFile */
+int32_t func_8003A6B0(void *pfs, int32_t file, void *state);                      /* osPfsFileState */
+int32_t func_8003A850(void *pfs, int32_t company, int32_t game, uint8_t *name, uint8_t *extension,
+                      int32_t *file);                                             /* osPfsFindFile */
+int32_t func_8003ACF0(void *pfs, int32_t *bytes);                                 /* osPfsFreeBlocks */
+int32_t func_8003AE00(void *pfs, int32_t *maximum, int32_t *used);                /* osPfsNumFiles */
+int32_t func_8003B1D0(void *pfs);                                                 /* osPfsRepairId */
+int32_t __osContRamRead(void *queue, int32_t channel, uint16_t address, uint8_t *buffer);
+int32_t __osContRamWrite(void *queue, int32_t channel, uint16_t address, uint8_t *buffer, int32_t force);
+int32_t func_80038BD0(void *queue, void *pfs, int32_t channel);                   /* osGbpakInit */
+int32_t func_80038DD0(uint8_t *pfs, uint8_t *status);                             /* osGbpakGetStatus */
+int32_t func_80038EF0(int32_t *pfs, int32_t on);                                  /* osGbpakPower */
+int32_t func_80039010(uint8_t *pfs, uint16_t flag, uint16_t address, uint8_t *buffer,
+                      uint16_t size);                                             /* osGbpakReadWrite */
+int32_t func_800391F0(void *pfs, void *id, void *status);                         /* osGbpakReadId */
+int32_t func_80039430(void *pfs, void *status);                                   /* osGbpakCheckConnector */
+
+/* libultra: the clock */
+uint64_t func_80037890(void);                                                     /* osGetTime */
+
 /* libultra: video */
 void func_80038250(void *mode);                                                   /* osViSetMode */
 void func_800382A0(int32_t features);                                             /* osViSetSpecialFeatures */

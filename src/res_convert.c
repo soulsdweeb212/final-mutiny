@@ -2,8 +2,8 @@
  *
  * Resources come from the ROM in the N64's byte order, most significant byte first. A PC's 16- and 32-bit integers have
  * the least significant byte first. The game's loader func_80003C94 reports each resource to port_res_loaded once it is
- * in memory, and there the numbers of five resources are turned around, once. Every other resource that the match
- * program loads stays as the ROM has it, for one of two reasons:
+ * in memory, and there the numbers of the converted kinds are turned around, once. Every other resource that the match
+ * program or the developer boot loads stays as the ROM has it, for one of two reasons:
  *
  * The game reads it byte by byte, so it has no byte order:
  * - RES_COSTUMES (0x1): 260 rows of 0x26 bytes, one per costume (func_8000B60C).
@@ -16,7 +16,13 @@
  *   port_res_loaded and need no conversion. The head is two 16-bit numbers; func_800119A4 reads it from the ROM too,
  *   with READ_BE16.
  * - RES_FONT (0x396, 0x4477 to 0x4479, 0x4993): glyphs of one bit per pixel and small pictures of four
- *   (func_800E15E0, func_80008AEC, func_80008D50).
+ *   (func_800E15E0, func_80008AEC, func_80008D50). The developer boot adds 0x447A to 0x4482, nine more versions of
+ *   0x4477 that func_8000A470 loads in its place (the ids of D_80045980), and 0x1DA, overlay 1's font: 0x24 bytes that
+ *   no code of the boot reads, then 0x51 glyphs of 0x120 bytes, each a width byte and 4-bit texels (func_800F0B4C_ovl1,
+ *   func_800F0C50_ovl1).
+ * - RES_UNLOCKS (0x4A68 to 0x4A70, the ids of D_80103240): rows of three 16-bit numbers (item, sub, flag), up to a row
+ *   of three -1s, which func_800D9AB0_ovl1 and func_800D9DE8_ovl1 put together from single bytes, most significant
+ *   first.
  *
  * Something reads it big-endian:
  * - RES_MESH: an 8-byte header and 8 bytes per vertex, then 3 bytes per triangle. Only the s and t of the vertices
@@ -27,10 +33,14 @@
  *   16-bit number, with READ_BE16. A palette has 16, 32, 256 or (0x10F5) 512 entries of 16 bits. LibUltraShip reads
  *   palettes big-endian, and so do the game's functions that look at their entries or change them (READ_BE16,
  *   WRITE_BE16).
+ * - RES_TEXELS (0x7C to 0xBE, 0xF8 to 0x192): 4-bit texels without a header, 0x800 or 0x400 bytes, which overlay 2
+ *   hands to LibUltraShip as textures: the frames of its animated pictures (func_80116394_ovl2, from id 0x7C and 0xAB)
+ *   and the small pictures of its models (func_8011BE78_ovl2, by the ranges of D_80131348).
  * - RES_SONG (0x2C0 to 0x2DA): libmus's song files, which the port's sound code reads.
  *
- * RES_UNSORTED are the resources that only the menus load, texts and pictures above all. Whoever compiles that code
- * for the PC decides on them and moves them to another kind here.
+ * The converted kinds and their layouts are below the table of ranges. RES_UNSORTED are the resources that only the
+ * menus (overlay 3) and create-a-wrestler (overlay 5) load. Whoever compiles that code for the PC decides on them and
+ * moves them to a kind here.
  * Adapted from Turnbuckle Dive's src/res_convert.c (MIT, Copyright (c) 2026 soulsdweeb212). */
 #include "res_convert.h"
 
@@ -51,6 +61,19 @@ static const Range kRanges[] = {
     { 0x0004, 0x001B, RES_PICTURE },
     { 0x001C, 0x0026, RES_MESH },
     { 0x0027, 0x0038, RES_PICTURE },
+    { 0x0039, 0x0039, RES_TEXT_SHEET },
+    { 0x003C, 0x0067, RES_MENU_PICTURE },
+    { 0x0068, 0x0069, RES_NUMBERS },
+    { 0x006A, 0x0071, RES_TEXT_SHEET },
+    { 0x0073, 0x0078, RES_MENU_PICTURE },
+    { 0x007C, 0x00BE, RES_TEXELS },
+    { 0x00C0, 0x00F6, RES_MENU_PICTURE },
+    { 0x00F7, 0x00F7, RES_FRAME_BANK },
+    { 0x00F8, 0x0192, RES_TEXELS },
+    { 0x0193, 0x01D9, RES_MENU_PICTURE },
+    { 0x01DA, 0x01DA, RES_FONT },
+    { 0x01DB, 0x01DB, RES_MENU_PICTURE },
+    { 0x01DC, 0x01ED, RES_TEXT_SHEET },
     { 0x01EE, 0x01EF, RES_MOVES },
     { 0x01F0, 0x01F1, RES_NUMBERS },
     { 0x01F2, 0x01F7, RES_FLAGS },
@@ -89,8 +112,13 @@ static const Range kRanges[] = {
     { 0x2D39, 0x2D88, RES_MESH },
     { 0x2D89, 0x2DD8, RES_PICTURE },
     { 0x2DD9, 0x4473, RES_ANIMATION },
-    { 0x4477, 0x4479, RES_FONT },
+    { 0x4474, 0x4476, RES_TEXT_SHEET },
+    { 0x4477, 0x4482, RES_FONT },
+    { 0x4483, 0x44B3, RES_MENU_PICTURE },
+    { 0x457C, 0x468C, RES_MENU_PICTURE },
+    { 0x4845, 0x4992, RES_MENU_PICTURE },
     { 0x4993, 0x4993, RES_FONT },
+    { 0x4A68, 0x4A70, RES_UNLOCKS },
 };
 
 /* The converted resources' layouts. The sizes are the ROM's, so a resource of another size is not the one meant.
@@ -98,13 +126,85 @@ static const Range kRanges[] = {
  *   each with its terminating NUL (func_8000B780).
  * - RES_MOVES: 16-bit numbers at +0, +2 and +4 (func_8013CBAC) and at +0x1C (func_80112074, in the copy that
  *   func_800EC8EC makes of a row), a 32-bit word of flags at +0x20, single bytes between them.
- * - RES_NUMBERS: 0x41B4 16-bit numbers (func_80130878, func_8013CBAC). */
+ * - RES_NUMBERS: 16-bit numbers only. 0x1F0 and 0x1F1: 0x41B4 each (func_80130878, func_8013CBAC). 0x68: overlay 1's
+ *   lists of moves: the number of groups, then for each group where its list starts and how long it is, then the
+ *   lists (func_800E7558_ovl1, func_800E74B8_ovl1, func_800E84CC_ovl1). 0x69: a text number for each move (bank << 9
+ *   | entry, func_800E75E0_ovl1, func_800E83A0_ovl1). func_800E7238_ovl1 loads both.
+ * - RES_TEXT_SHEET: like RES_NAMES, a table of 16-bit offsets from the resource's start, then the texts, each with its
+ *   terminating NUL; an offset of 0 names no text. The code takes the text of entry n as sheet + sheet[n]. Which
+ *   sheets there are, and how many entries each table has, is in kTextSheets below.
+ * - RES_MENU_PICTURE: a "TEX" picture, port_decls.h's MenuPicture: a 16-byte header ("TEX" and a zero byte; the 16-bit
+ *   width at +4 and height at +6; the bits per texel at +8 and a byte at +9; the 16-bit number of palette entries at
+ *   +0xA; four zero bytes), then the palette (16-bit entries, big-endian, as LibUltraShip reads palettes), then the
+ *   texels. The code reads the three 16-bit numbers as plain integers (func_800E0660_ovl1, func_801108F8_ovl2,
+ *   func_80108038_ovl2 and the other picture loaders of overlays 1 and 2), so only they are turned.
+ * - RES_FRAME_BANK (0xF7, which func_8011B190_ovl2 loads): the number of frames, 32 bits, then a 32-bit offset from the
+ *   resource's start for each frame, then the frames' 4-bit texels. func_800DF938_ovl1 reads an offset as a plain
+ *   integer. It puts the count together from single bytes, least significant first, so the count's bytes stay as they
+ *   are and the game reads the same number as the N64 does: 0x04000000, not 4, as the ROM holds 00 00 00 04. So its
+ *   check of the frame number lets frames past 3 through on both machines; overlay 2 asks only for frames 0 to 3
+ *   (func_8011BF68_ovl2, by the ranges of D_80131348). */
 #define NAMES_SIZE 0xB2D
 #define NAMES_COUNT 0x200
 #define MOVE_ROW 0x24
 #define MOVES_SIZE_1EE 0x2400
 #define MOVES_SIZE_1EF 0x12C60
-#define NUMBERS_SIZE 0x8368
+#define NUMBERS_SIZE 0x8368          /* 0x1F0, 0x1F1 and 0x69 */
+#define MOVE_LISTS_ID 0x68
+#define MOVE_LISTS_SIZE 0x1060
+#define MENU_PICTURE_HEADER_SIZE 0x10 /* sizeof(MenuPicture) */
+#define MENU_PICTURE_WIDTH 0x4       /* the header's 16-bit numbers */
+#define MENU_PICTURE_HEIGHT 0x6
+#define MENU_PICTURE_PALETTE_COUNT 0xA
+#define FRAME_BANK_SIZE 0x2018
+#define FRAME_BANK_FRAMES 4          /* the frames, and so the offsets to turn (the count at +0, big-endian) */
+#define FRAME_BANK_OFFSETS 0x4       /* where the table of offsets starts */
+
+/* One text sheet: its id, its size in the ROM, and how many 16-bit offsets its table has. The table ends where the
+ * first text starts, at the first offset, except in 0x6F: its first 0x100 entries are offsets (0xB0 of them in use),
+ * and 0x100 bytes follow that no code of the boot reads (inferred: no other reader of the bank was found). */
+typedef struct {
+    uint16_t id;
+    uint16_t size;
+    uint16_t offsetCount;
+} TextSheetLayout;
+
+/* Who reads them: 0x39, 0x71, 0x1DC to 0x1E5 and 0x4474 to 0x4476 are the character sheets of D_800F3938, which
+ * func_800DD740_ovl1 reads through func_800DD6F4_ovl1; 0x6A to 0x6F are the six text banks of func_800E7188_ovl1, which
+ * func_800E83A0_ovl1 reads; 0x70 is read by func_800E7644_ovl1 (five parts); 0x1E6 to 0x1ED are overlay 2's sheets
+ * (D_80125CC4), which func_8010CCC8_ovl2 loads and func_8010CC10_ovl2 reads. */
+static const TextSheetLayout kTextSheets[] = {
+    { 0x0039, 0x189A, 0x1B6 },
+    { 0x006A, 0x1F23, 0x200 },
+    { 0x006B, 0x1FC7, 0x200 },
+    { 0x006C, 0x1C24, 0x200 },
+    { 0x006D, 0x19B5, 0x200 },
+    { 0x006E, 0x07DE, 0x200 },
+    { 0x006F, 0x1424, 0x100 },
+    { 0x0070, 0x0414, 0x200 },
+    { 0x0071, 0x0D20, 0x0B1 },
+    { 0x01DC, 0x0120, 0x015 },
+    { 0x01DD, 0x19C5, 0x14E },
+    { 0x01DE, 0x1427, 0x035 },
+    { 0x01DF, 0x1CC5, 0x039 },
+    { 0x01E0, 0x2297, 0x044 },
+    { 0x01E1, 0x1800, 0x032 },
+    { 0x01E2, 0x2165, 0x039 },
+    { 0x01E3, 0x0E47, 0x01A },
+    { 0x01E4, 0x0B89, 0x015 },
+    { 0x01E5, 0x023D, 0x009 },
+    { 0x01E6, 0xF587, 0x387 },
+    { 0x01E7, 0x3765, 0x0DF },
+    { 0x01E8, 0x5D3F, 0x138 },
+    { 0x01E9, 0x3207, 0x0BE },
+    { 0x01EA, 0x2D4D, 0x096 },
+    { 0x01EB, 0x1F75, 0x065 },
+    { 0x01EC, 0x1953, 0x057 },
+    { 0x01ED, 0x378E, 0x0DF },
+    { 0x4474, 0x01F8, 0x029 },
+    { 0x4475, 0x0A51, 0x00C },
+    { 0x4476, 0x0BC3, 0x0A5 },
+};
 
 ResKind res_kind(uint32_t id) {
     size_t i;
@@ -142,6 +242,57 @@ static void check_size(uint32_t id, int32_t size, int32_t expected) {
     }
 }
 
+/* The size of a RES_NUMBERS resource in the ROM. */
+static int32_t numbers_size(uint32_t id) {
+    if (id == MOVE_LISTS_ID) {
+        return MOVE_LISTS_SIZE;
+    }
+    return NUMBERS_SIZE;
+}
+
+/* The row of kTextSheets for id; the program stops for an id that has none. */
+static const TextSheetLayout *find_text_sheet(uint32_t id) {
+    size_t i;
+
+    for (i = 0; i < sizeof(kTextSheets) / sizeof(kTextSheets[0]); i++) {
+        if (kTextSheets[i].id == id) {
+            return &kTextSheets[i];
+        }
+    }
+    port_fatal("res_convert: resource 0x%X is a text sheet, but kTextSheets has no row for it", id);
+}
+
+/* Turns the table of offsets at the start of a text sheet; the texts are bytes and stay. */
+static void convert_text_sheet(uint32_t id, uint8_t *buf, int32_t size) {
+    const TextSheetLayout *sheet = find_text_sheet(id);
+
+    check_size(id, size, sheet->size);
+    swap_numbers(buf, sheet->offsetCount);
+}
+
+/* Turns the three 16-bit numbers of a "TEX" picture's header. The header's other bytes, the palette and the texels
+ * stay as they are. */
+static void convert_menu_picture(uint32_t id, uint8_t *buf, int32_t size) {
+    int isPicture = size >= MENU_PICTURE_HEADER_SIZE && buf[0] == 'T' && buf[1] == 'E' && buf[2] == 'X' && buf[3] == 0;
+
+    if (!isPicture) {
+        port_fatal("res_convert: resource 0x%X (0x%X bytes) is not a \"TEX\" picture", id, (unsigned)size);
+    }
+    swap(buf + MENU_PICTURE_WIDTH, 2);
+    swap(buf + MENU_PICTURE_HEIGHT, 2);
+    swap(buf + MENU_PICTURE_PALETTE_COUNT, 2);
+}
+
+/* Turns the frame bank's 32-bit offsets; its count and the frames stay as they are. */
+static void convert_frame_bank(uint32_t id, uint8_t *buf, int32_t size) {
+    int32_t frame;
+
+    check_size(id, size, FRAME_BANK_SIZE);
+    for (frame = 0; frame < FRAME_BANK_FRAMES; frame++) {
+        swap(buf + FRAME_BANK_OFFSETS + 4 * frame, 4);
+    }
+}
+
 void res_convert(uint32_t id, uint8_t *buf, int32_t size) {
     int32_t i;
 
@@ -159,8 +310,17 @@ void res_convert(uint32_t id, uint8_t *buf, int32_t size) {
         }
         break;
     case RES_NUMBERS:
-        check_size(id, size, NUMBERS_SIZE);
-        swap_numbers(buf, NUMBERS_SIZE / 2);
+        check_size(id, size, numbers_size(id));
+        swap_numbers(buf, size / 2);
+        break;
+    case RES_TEXT_SHEET:
+        convert_text_sheet(id, buf, size);
+        break;
+    case RES_MENU_PICTURE:
+        convert_menu_picture(id, buf, size);
+        break;
+    case RES_FRAME_BANK:
+        convert_frame_bank(id, buf, size);
         break;
     default:
         break;

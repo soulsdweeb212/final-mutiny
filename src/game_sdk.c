@@ -988,6 +988,20 @@ int32_t func_80039890(void *pak, int32_t on) {
     return 0;
 }
 
+/* ---- The clock ---- */
+
+/* The CPU's count register runs at half the CPU's 93.75 MHz: this many counts pass between two retraces at 60 a
+ * second. */
+#define COUNTS_PER_RETRACE (46875000u / 60u)
+
+/* osGetTime: the time since the console was switched on, in counts of the CPU's count register. Here it is worked out
+ * from the retraces the game has waited for, so that it is the same on every run. Overlay 1 reads it once when the
+ * front end starts (func_800DA494_ovl1, which turns it into microseconds). */
+uint64_t func_80037890(void) {
+    uint64_t time = (uint64_t)g_retraces * COUNTS_PER_RETRACE;
+    return time;
+}
+
 /* ---- Video ----
  * osViSetMode, osViSetSpecialFeatures, osViSetYScale, osViBlack: set the N64's video output up. The window's picture is
  * drawn by the draw hook, so nothing is left to do. */
