@@ -15,4 +15,13 @@ void port_overlay_load(const int32_t *row);
  * that. */
 void port_overlay_set_hook(void (*hook)(int number));
 
+/* Which overlay is loaded in a slot: 1 for slot 1 at 0x800D9960 (overlay 1 or 4), 2 for slot 2 at 0x80106760. This
+ * program loads only overlays 1 and 4 into slot 1, so slot 2 is always 0. The decompilation's port.h declares it for
+ * game code that calls an address where several overlays have a function. */
+int32_t port_loaded_overlay(int32_t slot);
+
+/* The port, from 0, whose controller man reads in the match: overlay 4's D_8016B9D0[man]. The main program's
+ * func_80017780 calls it to start a rumble, only while overlay 4 is loaded; it stops the program otherwise. */
+int32_t port_match_man_port(int32_t man);
+
 #endif

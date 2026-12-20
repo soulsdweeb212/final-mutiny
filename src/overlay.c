@@ -25,6 +25,14 @@
 
 static void (*g_hook)(int number);
 
+/* The overlay the main loop last loaded into slot 1 (1 or 4; 0 before the first load). This program never loads one
+ * into slot 2. */
+static int32_t g_slot1_overlay;
+
+/* D_8016B9D0: overlay 4's variable that holds, for each man, the port whose controller he reads (from 0). It is found
+ * through the map of the game's variables, as everything in this file finds them. */
+#define MATCH_MAN_PORTS_N64 0x8016B9D0u
+
 void port_overlay_set_hook(void (*hook)(int number)) {
     g_hook = hook;
 }
@@ -41,6 +49,7 @@ void port_overlay_load(const int32_t *row) {
     if (words[0] == OVERLAY1_ROM) {
         /* The main loop loads overlay 1, the menus' common part, at the start of every pass, also when the pass only
          * runs a match. Nothing of it is in this program, and the match's own overlay then takes its place. */
+        g_slot1_overlay = 1;
         if (g_hook != NULL) {
             g_hook(1);
         }
@@ -61,7 +70,26 @@ void port_overlay_load(const int32_t *row) {
                    words[5], words[6], words[7], words[8]);
     }
     game_vars_load_overlay4();
+    g_slot1_overlay = 4;
     if (g_hook != NULL) {
         g_hook(4);
     }
+}
+
+int32_t port_loaded_overlay(int32_t slot) {
+    if (slot == 1) {
+        return g_slot1_overlay;
+    }
+    return 0;
+}
+
+int32_t port_match_man_port(int32_t man) {
+    if (g_slot1_overlay != 4) {
+        port_fatal("port_match_man_port: called while overlay %d is loaded; only the match (overlay 4) has the ports "
+                   "of its men",
+                   (int)g_slot1_overlay);
+    }
+    const int32_t *ports = game_vars_address(MATCH_MAN_PORTS_N64);
+    int32_t port = ports[man];
+    return port;
 }
