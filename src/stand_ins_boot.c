@@ -236,15 +236,13 @@ s16 D_801581C0_ovl3;
 s8 D_801581E8_ovl3;
 s32 D_801582C8_ovl3[0x18];
 s16 D_8015832C_ovl3;
-u16 D_801595B2_ovl3;
-MenuList D_80159F68_ovl3;
-u16 D_8015A932_ovl3;
-u8 *D_8015ACE4_ovl3;
 s32 D_8015B9E0_ovl3;
+MenuScreen D_80158360_ovl3[MENU_SCREEN_COUNT]; /* the menus' screens; overlay 1 names places inside it */
 
 /* Overlay 2's objects that hold these addresses on the N64 (port/game_vars_devboot.tsv). */
 #define PICTURE_CACHE "overlay 2's picture cache D_80152750"
 #define FRAME_BANK "overlay 2's frame bank D_8015A750"
+#define PICTURE_CACHE_AND_FRAME_BANK "overlay 2's picture cache D_80152750 and frame bank D_8015A750"
 
 /* Stops the program with the name if any byte of the variable is not 0. owner: what the N64 has at that address while
  * overlay 2 is loaded. */
@@ -267,9 +265,6 @@ void stand_ins_check(void) {
     check_untouched("D_801581E8_ovl3", &D_801581E8_ovl3, sizeof(D_801581E8_ovl3), PICTURE_CACHE);
     check_untouched("D_801582C8_ovl3", D_801582C8_ovl3, sizeof(D_801582C8_ovl3), PICTURE_CACHE);
     check_untouched("D_8015832C_ovl3", &D_8015832C_ovl3, sizeof(D_8015832C_ovl3), PICTURE_CACHE);
-    check_untouched("D_801595B2_ovl3", &D_801595B2_ovl3, sizeof(D_801595B2_ovl3), PICTURE_CACHE);
-    check_untouched("D_80159F68_ovl3", &D_80159F68_ovl3, sizeof(D_80159F68_ovl3), PICTURE_CACHE);
-    check_untouched("D_8015A932_ovl3", &D_8015A932_ovl3, sizeof(D_8015A932_ovl3), FRAME_BANK);
-    check_untouched("D_8015ACE4_ovl3", &D_8015ACE4_ovl3, sizeof(D_8015ACE4_ovl3), FRAME_BANK);
     check_untouched("D_8015B9E0_ovl3", &D_8015B9E0_ovl3, sizeof(D_8015B9E0_ovl3), FRAME_BANK);
+    check_untouched("D_80158360_ovl3", D_80158360_ovl3, sizeof(D_80158360_ovl3), PICTURE_CACHE_AND_FRAME_BANK);
 }
