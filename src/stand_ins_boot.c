@@ -68,8 +68,8 @@ void func_80109238_ovl3(u8 *state) {
     stand_in_reached("func_80109238_ovl3", 3, "function (func_800EBC40_ovl1, func_800ED28C_ovl1: a run's matches)");
 }
 
-s32 func_8010AD64_ovl3(s32 value) {
-    (void)value;
+u8 *func_8010AD64_ovl3(s32 index) {
+    (void)index;
     stand_in_reached("func_8010AD64_ovl3", 3, "function (func_800EA474_ovl1: drawTwoCounts)");
 }
 
@@ -81,11 +81,11 @@ s32 func_8010B254_ovl3(s32 a, s32 b, s32 c, s32 d) {
     stand_in_reached("func_8010B254_ovl3", 3, "function (func_800E9CA0_ovl1: placeScreenWrestlers)");
 }
 
-s32 func_8010B428_ovl3(s32 a, u16 b, s32 c, s32 d) {
-    (void)a;
-    (void)b;
-    (void)c;
-    (void)d;
+void func_8010B428_ovl3(s32 slot, s32 index, s32 flags, s32 level) {
+    (void)slot;
+    (void)index;
+    (void)flags;
+    (void)level;
     stand_in_reached("func_8010B428_ovl3", 3, "function (func_800E9CA0_ovl1: placeScreenWrestlers)");
 }
 
@@ -134,9 +134,9 @@ void func_8012E670_ovl3(s32 value) {
     stand_in_reached("func_8012E670_ovl3", 3, "function (func_800EF478_ovl1: setupAttractDemo, which overlay 3 calls)");
 }
 
-s32 func_80130B38_ovl3(s32 value, void *record) {
-    (void)value;
-    (void)record;
+s32 func_80130B38_ovl3(s32 ignored, u8 *entries) {
+    (void)ignored;
+    (void)entries;
     stand_in_reached("func_80130B38_ovl3", 3, "function (func_800EA774_ovl1: the save menu)");
 }
 
@@ -212,8 +212,8 @@ void func_8014419C_ovl3(s32 value) {
     stand_in_reached("func_8014419C_ovl3", 3, "function (func_800EA774_ovl1: the save menu)");
 }
 
-s32 func_80144FE0_ovl3(s32 value) {
-    (void)value;
+s32 func_80144FE0_ovl3(s16 arg0) {
+    (void)arg0;
     stand_in_reached("func_80144FE0_ovl3", 3, "function (func_800EA774_ovl1: the save menu)");
 }
 
