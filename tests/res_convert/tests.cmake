@@ -42,6 +42,7 @@ foreach(fault
         "none|FAIL: numbers after the conversion"
         "twice|FAIL: numbers after the conversion"
         "layout|FAIL: layouts"
+        "backdrops|FAIL: menu backdrops"
         "halves|FAIL: moves"
         "names|FAIL: names"
         "palettes|FAIL: palettes"

@@ -3,7 +3,7 @@
  * Resources come from the ROM in the N64's byte order, most significant byte first. A PC's 16- and 32-bit integers have
  * the least significant byte first. The game's loader func_80003C94 reports each resource to port_res_loaded once it is
  * in memory, and there the numbers of the converted kinds are turned around, once. Every other resource that the match
- * program or the developer boot loads stays as the ROM has it, for one of two reasons:
+ * program, the developer boot or the menus (overlay 3) load stays as the ROM has it, for one of two reasons:
  *
  * The game reads it byte by byte, so it has no byte order:
  * - RES_COSTUMES (0x1): 260 rows of 0x26 bytes, one per costume (func_8000B60C).
@@ -37,10 +37,26 @@
  *   hands to LibUltraShip as textures: the frames of its animated pictures (func_80116394_ovl2, from id 0x7C and 0xAB)
  *   and the small pictures of its models (func_8011BE78_ovl2, by the ranges of D_80131348).
  * - RES_SONG (0x2C0 to 0x2DA): libmus's song files, which the port's sound code reads.
+ * - RES_BACKDROP_TILE (0x44B4 to 0x457B, 0x468D to 0x4844): the tiles of the menus' 16 backdrops, the full-screen
+ *   pictures behind some menus. A backdrop is 40 resources in a row; overlay 3's table D_80148DE0 holds the id of each
+ *   backdrop's first one (0 where an entry has none). The picture is 8 rows of 5 tiles, and a tile is 64 by 30 texels
+ *   of 4 bits, 0x3C0 bytes. The first resource holds the backdrop's palette, 16 colours of 16 bits (0x20 bytes), and
+ *   then the first tile; each of the other 39 holds one tile. func_80117CCC_ovl3 draws backdrop k: it asks
+ *   func_800DF42C_ovl1 for tile n, the resource D_80148DE0[k] + n, which func_800DF744_ovl1 then loads into row n of
+ *   overlay 1's table of tiles D_80105EA8 (the rows' bytes are in the block D_80106140), and it hands the palette and
+ *   the texels to LibUltraShip as they are. Its one caller, func_8011A81C_ovl3, asks for the backdrops 0xA, 0xB, 0xC
+ *   and 0xD + D_800BD4D0.unkD0 (0xD to 0x16 hold ids); the three at 1, 3 and 9 (0x44B4, 0x44DC, 0x4504) are in the
+ *   table, but no call asks for them (inferred from the calls).
  *
- * The converted kinds and their layouts are below the table of ranges. RES_UNSORTED are the resources that only the
- * menus (overlay 3) and create-a-wrestler (overlay 5) load. Whoever compiles that code for the PC decides on them and
- * moves them to a kind here.
+ * The converted kinds and their layouts are below the table of ranges.
+ *
+ * RES_UNSORTED: the resources that only create-a-wrestler (overlay 5) loads, 0x4994 to 0x4A67 and 0x4A71 to 0x4C02
+ * (inferred: overlay 5's constants and tables name about a third of them, and the others lie among those; no constant
+ * or table of overlay 3 names any); whoever compiles overlay 5 for the PC decides on them and moves them to a kind
+ * here. RES_UNSORTED also holds seven resources that no code of any overlay was found to load: 0x3B (4-bit texels),
+ * 0x72 (a palette and texels), 0x79 to 0x7B and 0xBF (4-bit texels, like their neighbours of RES_TEXELS) and 0x1F8 (a
+ * list of short names).
+ *
  * Adapted from Turnbuckle Dive's src/res_convert.c (MIT, Copyright (c) 2026 soulsdweeb212). */
 #include "res_convert.h"
 
@@ -61,7 +77,7 @@ static const Range kRanges[] = {
     { 0x0004, 0x001B, RES_PICTURE },
     { 0x001C, 0x0026, RES_MESH },
     { 0x0027, 0x0038, RES_PICTURE },
-    { 0x0039, 0x0039, RES_TEXT_SHEET },
+    { 0x0039, 0x003A, RES_TEXT_SHEET },
     { 0x003C, 0x0067, RES_MENU_PICTURE },
     { 0x0068, 0x0069, RES_NUMBERS },
     { 0x006A, 0x0071, RES_TEXT_SHEET },
@@ -115,7 +131,9 @@ static const Range kRanges[] = {
     { 0x4474, 0x4476, RES_TEXT_SHEET },
     { 0x4477, 0x4482, RES_FONT },
     { 0x4483, 0x44B3, RES_MENU_PICTURE },
+    { 0x44B4, 0x457B, RES_BACKDROP_TILE },
     { 0x457C, 0x468C, RES_MENU_PICTURE },
+    { 0x468D, 0x4844, RES_BACKDROP_TILE },
     { 0x4845, 0x4992, RES_MENU_PICTURE },
     { 0x4993, 0x4993, RES_FONT },
     { 0x4A68, 0x4A70, RES_UNLOCKS },
@@ -137,7 +155,14 @@ static const Range kRanges[] = {
  *   width at +4 and height at +6; the bits per texel at +8 and a byte at +9; the 16-bit number of palette entries at
  *   +0xA; four zero bytes), then the palette (16-bit entries, big-endian, as LibUltraShip reads palettes), then the
  *   texels. The code reads the three 16-bit numbers as plain integers (func_800E0660_ovl1, func_801108F8_ovl2,
- *   func_80108038_ovl2 and the other picture loaders of overlays 1 and 2), so only they are turned.
+ *   func_80108038_ovl2 and the other picture loaders of overlays 1 and 2), so only they are turned. Overlay 3 draws
+ *   its pictures through overlay 1's functions (func_800E06D8_ovl1, func_800E0680_ovl1, func_800E0890_ovl1,
+ *   func_800E0AF0_ovl1, func_800DC3C0_ovl1, func_800DE4D4_ovl1, and func_800E0804_ovl1 for the rows of D_801056F0).
+ *   Every key it gives them is a "TEX" picture: its constants; the 16-bit ids in its tables D_80147F60 to D_801481FF,
+ *   D_801497FC's rows, D_80149FBC, D_80149FC8 and D_8014A60C to D_8014A6A0; 0xC0 + n (func_800DE4D4_ovl1); and the
+ *   wrestlers' portraits, 0x45B3 + func_8000AB9C (func_8011DCC4_ovl3, func_80123588_ovl3). func_800DE954_ovl1 reads
+ *   the 16 entries of such a palette as 16-bit numbers (for func_80113DB4_ovl3 and func_8011D894_ovl3); the palette
+ *   stays big-endian, so the PC version of that function must read them with READ_BE16.
  * - RES_FRAME_BANK (0xF7, which func_8011B190_ovl2 loads): the number of frames, 32 bits, then a 32-bit offset from the
  *   resource's start for each frame, then the frames' 4-bit texels. func_800DF938_ovl1 reads an offset as a plain
  *   integer. It puts the count together from single bytes, least significant first, so the count's bytes stay as they
@@ -162,7 +187,8 @@ static const Range kRanges[] = {
 
 /* One text sheet: its id, its size in the ROM, and how many 16-bit offsets its table has. The table ends where the
  * first text starts, at the first offset, except in 0x6F: its first 0x100 entries are offsets (0xB0 of them in use),
- * and 0x100 bytes follow that no code of the boot reads (inferred: no other reader of the bank was found). */
+ * and 0x100 bytes follow that no code of the boot reads (inferred: no other reader of the bank was found). The last of
+ * 0x3A's 0xF3 offsets is 0. */
 typedef struct {
     uint16_t id;
     uint16_t size;
@@ -172,9 +198,14 @@ typedef struct {
 /* Who reads them: 0x39, 0x71, 0x1DC to 0x1E5 and 0x4474 to 0x4476 are the character sheets of D_800F3938, which
  * func_800DD740_ovl1 reads through func_800DD6F4_ovl1; 0x6A to 0x6F are the six text banks of func_800E7188_ovl1, which
  * func_800E83A0_ovl1 reads; 0x70 is read by func_800E7644_ovl1 (five parts); 0x1E6 to 0x1ED are overlay 2's sheets
- * (D_80125CC4), which func_8010CCC8_ovl2 loads and func_8010CC10_ovl2 reads. */
+ * (D_80125CC4), which func_8010CCC8_ovl2 loads and func_8010CC10_ovl2 reads. Overlay 3 reads the character sheets and
+ * the text banks through the same functions of overlay 1 (func_800DD6C4_ovl1, func_800DD7E8_ovl1, func_800E83A0_ovl1).
+ * 0x3A holds the Japanese texts of the Controller Pak's screens. Only func_801133F4_ovl3 loads it, and nothing calls
+ * that function or holds its address (inferred: none was found in the code or the data of any overlay); so no code
+ * reads its texts, and it has the layout of a sheet. */
 static const TextSheetLayout kTextSheets[] = {
     { 0x0039, 0x189A, 0x1B6 },
+    { 0x003A, 0x0FF8, 0x0F3 },
     { 0x006A, 0x1F23, 0x200 },
     { 0x006B, 0x1FC7, 0x200 },
     { 0x006C, 0x1C24, 0x200 },

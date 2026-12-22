@@ -9,6 +9,8 @@
  * 3. Readers: it runs the game's functions that read the resources, compiled for the PC, and the ROM's own instructions
  *    for the same functions in a small interpreter (n64.c), and compares what they leave: those of the match program
  *    (readers.c), then those of overlays 1 and 2 that the developer boot adds (boot_readers.c).
+ * And the menus' backdrops (RES_BACKDROP_TILE), whose first ids it reads from overlay 3's table in the ROM: each
+ * backdrop's 40 resources, with their sizes, and their palettes and texels as the ROM has them once loaded.
  *
  * It needs the ROM and the decompilation, so CI never runs it. Without a ROM it ends with exit code 77, which CTest
  * reports as skipped.
@@ -16,12 +18,13 @@
  * Usage: res_convert [--all] [--fault NAME]
  * - --all decodes every pose of every animation, not at most three of each (a minute instead of seconds).
  * - --fault plants one mistake, which the test must report (tests.cmake runs each): none (nothing is converted), twice
- *   (everything is converted twice) and layout (one byte of a mesh changed) for parts 1 and 2; halves (the moves'
+ *   (everything is converted twice) and layout (one byte of a mesh changed) for parts 1 and 2; backdrops (the
+ *   backdrops' palettes are turned as if they were numbers of a converted kind) for the backdrops; halves (the moves'
  *   32-bit words are turned as two 16-bit numbers), names (one offset is another name's), palettes (the palettes
- *   are converted too) and pose (one bit of each piece of an animation changed) for part 3, which then runs without the
- *   others; and for the developer boot's kinds, also part 3: sheets (the text sheets' offsets left as the ROM has
- *   them), pictures (the same for the "TEX" pictures' headers), frames (the same for the frame bank's offsets) and
- *   lists (the same for resources 0x68 and 0x69).
+ *   are converted too) and pose (one bit of each piece of an animation changed) for part 3, which then runs without
+ *   parts 1 and 2 (the backdrops are checked with every fault); and for the developer boot's kinds, also part 3:
+ *   sheets (the text sheets' offsets left as the ROM has them), pictures (the same for the "TEX" pictures' headers),
+ *   frames (the same for the frame bank's offsets) and lists (the same for resources 0x68 and 0x69).
  * Exit code: 0 passed, 1 failed, 2 wrong arguments, 77 skipped (no ROM). */
 #include <stdarg.h>
 #include <stdio.h>
@@ -38,12 +41,21 @@
 #define RES_BASE 0x001BD150u  /* port.h's ROM_RES_BASE and ROM_RES_TABLE */
 #define RES_TABLE 0x016C31D8u
 
+/* The menus' backdrops (src/res_convert.c, RES_BACKDROP_TILE). */
+#define BACKDROP_TABLE_ROM 0x000F0A10u /* overlay 3's D_80148DE0: its data starts at ROM 0xEFB10, address 0x80147EE0 */
+#define BACKDROP_TABLE_ENTRIES 24      /* D_80148DE0's 16-bit entries, up to the display list that follows them */
+#define BACKDROP_COUNT 16              /* its entries that are not 0 */
+#define BACKDROP_TILES 40              /* the resources of one backdrop: 8 rows of 5 tiles */
+#define BACKDROP_PALETTE_SIZE 0x20     /* 16 colours of 16 bits, before the first tile */
+#define BACKDROP_TILE_SIZE 0x3C0       /* one tile: 64 by 30 texels of 4 bits */
+
 /* The faults of part 3 come last, from FAULT_HALVES on. */
 typedef enum {
     FAULT_NO,
     FAULT_NONE,
     FAULT_TWICE,
     FAULT_LAYOUT,
+    FAULT_BACKDROPS,
     FAULT_HALVES,
     FAULT_NAMES,
     FAULT_PALETTES,
@@ -56,8 +68,9 @@ typedef enum {
 } Fault;
 
 /* The names of the faults for --fault, in the order of Fault. */
-static const char *const kFaultNames[FAULT_COUNT] = { "",      "none",   "twice",    "layout", "halves", "names",
-                                                      "palettes", "pose", "sheets", "pictures", "frames", "lists" };
+static const char *const kFaultNames[FAULT_COUNT] = { "",         "none", "twice",  "layout",   "backdrops",
+                                                      "halves",   "names", "palettes", "pose", "sheets",
+                                                      "pictures", "frames", "lists" };
 
 static Fault g_fault;
 static Rom g_rom;
@@ -123,6 +136,11 @@ void port_res_loaded(uint32_t id, void *buf, int32_t size) {
                (size == 0x20 || size == 0x40 || size == 0x200)) {
         for (i = 0; i < size; i += 2) {
             swap2(p + i);
+        }
+    } else if (g_fault == FAULT_BACKDROPS && res_kind(id) == RES_BACKDROP_TILE &&
+               size == BACKDROP_PALETTE_SIZE + BACKDROP_TILE_SIZE) {
+        for (i = 0; i < BACKDROP_PALETTE_SIZE; i += 2) {
+            swap2(p + i); /* the palette's colours turned, as if they were plain numbers */
         }
     } else if (undoes_conversion(g_fault, id)) {
         res_convert(id, p, size); /* a second conversion turns the numbers back to the ROM's order */
@@ -405,6 +423,7 @@ static int good_layout(uint32_t id, ResKind kind, const uint8_t *b, uint32_t siz
     case RES_MESH: return good_mesh(b, size);
     case RES_PICTURE: return good_picture(b, size);
     case RES_TEXELS: return size == 0x800 || size == 0x400;
+    case RES_BACKDROP_TILE: return size == BACKDROP_TILE_SIZE || size == BACKDROP_PALETTE_SIZE + BACKDROP_TILE_SIZE;
     case RES_SONG: return be(b, 4) == 0x215;
     case RES_NAMES: return good_names(b, size);
     case RES_MOVES: return good_moves(b, size);
@@ -450,8 +469,8 @@ static uint32_t pc_number(const uint8_t *p, int width) {
 /* The kinds' names, in the order of ResKind. */
 static const char *const kNames[] = { "unsorted",   "costumes", "flags",  "bits",          "animation info",
                                       "animations", "fonts",    "unlocks", "meshes",       "pictures",
-                                      "texels",     "songs",    "names",  "moves",         "numbers",
-                                      "text sheets", "menu pictures", "frame banks" };
+                                      "texels",     "backdrop tiles", "songs", "names",    "moves",
+                                      "numbers",    "text sheets", "menu pictures", "frame banks" };
 #define KINDS (sizeof(kNames) / sizeof(kNames[0]))
 _Static_assert(KINDS == RES_FRAME_BANK + 1, "kNames has a name for each ResKind");
 
@@ -504,6 +523,68 @@ static int test_numbers(void) {
     return check_report(&layouts) + check_report(&numbers);
 }
 
+/* ---- The menus' backdrops ---- */
+
+/* Overlay 3's table D_80148DE0 holds the first resource id of each backdrop. For each one, this check takes its 40
+ * resources: each must have the kind RES_BACKDROP_TILE and the size of its place (the first: the palette and a tile;
+ * the others: a tile). Once loaded by the game's loader and passed through port_res_loaded, the palette's colours, read
+ * big-endian as LibUltraShip reads them, and the texels must still be the ROM's. And no other resource may have the
+ * kind. */
+static int test_menu_backdrops(void) {
+    static Check check = { "menu backdrops", 0, 0, 0 };
+    const uint8_t *table = g_rom.data + BACKDROP_TABLE_ROM;
+    uint32_t backdrops = 0;
+    uint32_t resourcesOfKind = 0;
+    uint32_t entry;
+    uint32_t tile;
+    uint32_t id;
+    uint32_t at;
+
+    for (entry = 0; entry < BACKDROP_TABLE_ENTRIES; entry++) {
+        uint32_t firstId = be(table + 2 * entry, 2);
+
+        if (firstId == 0) {
+            continue;
+        }
+        backdrops++;
+        for (tile = 0; tile < BACKDROP_TILES; tile++) {
+            uint32_t paletteSize = tile == 0 ? BACKDROP_PALETTE_SIZE : 0;
+            uint32_t romSize;
+            int32_t pcSize;
+            uint8_t *rom;
+            uint8_t *pc;
+            int isBackdrop;
+
+            id = firstId + tile;
+            isBackdrop = res_kind(id) == RES_BACKDROP_TILE;
+            check_value(&check, "kind", id, 0, (uint32_t)isBackdrop, 1);
+            rom = read_resource(id, &romSize);
+            check_value(&check, "size in the ROM", id, 0, romSize, paletteSize + BACKDROP_TILE_SIZE);
+            pc = test_load(id, &pcSize);
+            check_value(&check, "size once loaded", id, 0, (uint32_t)pcSize, romSize);
+            if ((uint32_t)pcSize == romSize) {
+                for (at = 0; at < paletteSize; at += 2) {
+                    check_value(&check, "palette", id, at, be(pc + at, 2), be(rom + at, 2));
+                }
+                for (at = paletteSize; at < romSize; at++) {
+                    check_value(&check, "texels", id, at, pc[at], rom[at]);
+                }
+            }
+            check.runs++;
+            func_8000093C(pc);
+            free(rom);
+        }
+    }
+    check_value(&check, "backdrops in D_80148DE0", 0, 0, backdrops, BACKDROP_COUNT);
+    for (id = 1; id <= GAME_RES_COUNT; id++) {
+        if (res_kind(id) == RES_BACKDROP_TILE) {
+            resourcesOfKind++;
+        }
+    }
+    check_value(&check, "resources of the kind", 0, 0, resourcesOfKind, backdrops * BACKDROP_TILES);
+    return check_report(&check);
+}
+
 int main(int argc, char **argv) {
     RomStatus status;
     int all = 0, failed, i;
@@ -521,8 +602,8 @@ int main(int argc, char **argv) {
             }
         }
         if (f == 0) {
-            fprintf(stderr, "usage: res_convert [--all] [--fault none|twice|layout|halves|names|palettes|pose|sheets|"
-                            "pictures|frames|lists]\n");
+            fprintf(stderr, "usage: res_convert [--all] [--fault none|twice|layout|backdrops|halves|names|palettes|"
+                            "pose|sheets|pictures|frames|lists]\n");
             return 2;
         }
         g_fault = (Fault)f;
@@ -536,6 +617,7 @@ int main(int argc, char **argv) {
     func_80003AB0();
     n64_start(&g_rom);
     failed = g_fault < FAULT_HALVES ? test_numbers() : 0;
+    failed += test_menu_backdrops();
     if (failed == 0) { /* with wrong numbers the game's functions would read outside their tables */
         failed = test_readers(all, g_fault == FAULT_POSE);
         failed += test_boot_readers();

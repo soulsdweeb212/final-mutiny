@@ -175,9 +175,9 @@ that it does not have. A program with `fm_match` hands those functions over firs
 
 Most resources are read byte by byte, or stay big-endian because LibUltraShip's renderer reads them so. Some hold
 numbers that the game reads as plain C integers: five of the match's, and the developer boot's pictures, text sheets,
-tables and frame bank. `src/res_convert.c` lists every resource of the match and of the developer boot by kind and turns
-those when `port_res_loaded` reports them. A resource that only overlays 3 and 5 load (the menus and
-create-a-wrestler) is not sorted yet.
+tables and frame bank. `src/res_convert.c` lists every resource of the match, of the developer boot and of the menus
+(overlay 3) by kind and turns those when `port_res_loaded` reports them; the menus' backdrop tiles stay big-endian. A
+resource that only overlay 5 loads (create-a-wrestler) is not sorted yet.
 
 ## A match in a window
 
@@ -615,7 +615,7 @@ None of them opens a window, and each planted mistake, a test of its own, must b
 | `game_vars`, `game_vars_reload` | `tests/game_vars` | All variables after the fill, compared by a separate reader in Python; then overlay 4 loaded again after every variable was overwritten. |
 | `game_sdk` | `tests/game_sdk/main.c` | The system and sound functions by themselves, the Rumble Pak's too. No ROM. |
 | `game_sdk_frame` | `tests/game_sdk/frame.c` | The same under the game's own render thread, animation reader, songs, controllers and Rumble Pak motors. |
-| `res_convert` | `tests/res_convert` | Every resource of the match and of the developer boot, and the game's functions that read them (overlays 1 and 2's too) beside the ROM's own instructions, which a small interpreter runs. |
+| `res_convert` | `tests/res_convert` | Every resource of the match, of the developer boot and of the menus (overlay 3), and the game's functions that read them (overlays 1 and 2's too) beside the ROM's own instructions, which a small interpreter runs; the menus' backdrop tiles stay big-endian. |
 
 `game_vars` compares the variables with the map, so it cannot tell whether the map is right.
 

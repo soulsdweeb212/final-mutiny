@@ -6,7 +6,7 @@
 
 /* What a resource holds, as far as the byte order goes. res_convert.c has the ids of each kind, and its layout. */
 typedef enum {
-    RES_UNSORTED = 0,  /* no file of the match or the developer boot loads it, and nobody has decided on its order */
+    RES_UNSORTED = 0,  /* only create-a-wrestler (overlay 5) loads it, or no code was found that loads it */
     /* Left as the ROM has them: the game reads them one byte or bit field at a time. */
     RES_COSTUMES,      /* rows of 0x26 bytes */
     RES_FLAGS,         /* two bits per move */
@@ -20,6 +20,7 @@ typedef enum {
     RES_MESH,
     RES_PICTURE,       /* a texture with its 8-byte header, or a palette */
     RES_TEXELS,        /* the texels of a picture, without a header */
+    RES_BACKDROP_TILE, /* one of the 40 tiles of a menu's backdrop; a backdrop's first tile has the palette first */
     RES_SONG,
     /* Converted: the game's code reads their numbers as plain C integers. */
     RES_NAMES,         /* a table of 16-bit offsets, then the strings */
