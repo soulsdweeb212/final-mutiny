@@ -294,6 +294,7 @@ fixes; "general" means the fix is not about a drawing command.
 | 0011 | The settings and logs were written to the folder the program was started from. | general |
 | 0012 | A texture with a mask smaller than its tile did not repeat as the RDP repeats it. | not known yet |
 | 0013 | The DirectX window's members had no starting values, which crashed or hung it on Windows. | general |
+| 0014 | On Windows vcpkg was cloned at its newest commit, so a new SDL3 release could break the build (as SDL3's 3.5.2 preview did on 2026-12-23); it is now one fixed commit. | general (the Windows build); Final Mutiny's own |
 
 When a pull moves the submodule to another commit, undo the patches first, then update it and configure again:
 

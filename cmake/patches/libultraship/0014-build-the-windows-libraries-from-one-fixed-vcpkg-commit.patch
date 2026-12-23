@@ -1,0 +1,43 @@
+Build the Windows libraries from one fixed vcpkg commit
+
+On Windows LibUltraShip gets SDL3, GLEW, zlib and its other libraries through vcpkg, which automate-vcpkg.cmake cloned
+at its newest commit for every new build folder. On 2026-12-23 vcpkg's SDL3 port moved to a preview release, 3.5.2,
+whose headers no longer define SDL_HINT_JOYSTICK_THREAD, and LibUltraShip's os.cpp stopped compiling (CI run
+51246665835). The file's own comment suggests pinning vcpkg for reproducible builds: this checks out one commit,
+the one before that change (SDL3 3.4.22), in a new folder and in an existing one alike. Move FM_VCPKG_COMMIT on
+purpose, and check the build, when newer libraries are wanted.
+
+diff --git a/cmake/automate-vcpkg.cmake b/cmake/automate-vcpkg.cmake
+index 4764c642..2601f095 100644
+--- a/cmake/automate-vcpkg.cmake
++++ b/cmake/automate-vcpkg.cmake
+@@ -115,19 +115,20 @@ macro(vcpkg_bootstrap)
+     message(STATUS "  VCPKG_BOOTSTRAP: ${VCPKG_BOOTSTRAP}")
+ endmacro()
+ 
++set(FM_VCPKG_COMMIT 31e9017572e2c8837dd2edecc1ff6c673f484e81) # microsoft/vcpkg, 2026-12-23, SDL3 3.4.22
++
+ macro(_install_or_update_vcpkg)
+     if(NOT EXISTS ${VCPKG_ROOT})
+-        message(STATUS "Cloning vcpkg in ${VCPKG_ROOT}")
+-        execute_process(COMMAND git clone https://github.com/Microsoft/vcpkg.git ${VCPKG_ROOT} --depth 1)
+-
+-        # If a reproducible build is desired (and potentially old libraries are # ok), uncomment the
+-        # following line and pin the vcpkg repository to a specific githash.
+-        # execute_process(COMMAND git checkout 745a0aea597771a580d0b0f4886ea1e3a94dbca6 WORKING_DIRECTORY ${VCPKG_ROOT})
++        message(STATUS "Cloning vcpkg ${FM_VCPKG_COMMIT} in ${VCPKG_ROOT}")
++        execute_process(COMMAND git init ${VCPKG_ROOT})
+     else()
+-        # The following command has no effect if the vcpkg repository is in a detached head state.
+-        message(STATUS "Auto-updating vcpkg in ${VCPKG_ROOT}")
+-        execute_process(COMMAND git pull WORKING_DIRECTORY ${VCPKG_ROOT})
++        message(STATUS "Moving vcpkg in ${VCPKG_ROOT} to ${FM_VCPKG_COMMIT}")
+     endif()
++    # vcpkg at one fixed commit, so that every build gets the same versions of the libraries (the commit before its
++    # SDL3 port moved to a preview release, 3.5.2, whose headers lack SDL_HINT_JOYSTICK_THREAD, which os.cpp uses).
++    execute_process(COMMAND git fetch --depth 1 https://github.com/Microsoft/vcpkg.git ${FM_VCPKG_COMMIT}
++                    WORKING_DIRECTORY ${VCPKG_ROOT})
++    execute_process(COMMAND git checkout --detach FETCH_HEAD WORKING_DIRECTORY ${VCPKG_ROOT})
+ 
+     if(NOT EXISTS ${VCPKG_ROOT}/README.md)
+         message(FATAL_ERROR "***** FATAL ERROR: Could not clone vcpkg *****")
