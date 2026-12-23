@@ -5,6 +5,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 
+#include "error_log.h"
 #include "game.h"
 #include "res_convert.h"
 #include "res_log.h"
@@ -19,13 +20,14 @@ static volatile uint32_t g_frame;
  * gave up. */
 _Noreturn void port_fatal(const char *fmt, ...) {
     va_list args;
+    char message[1024];
 
-    fflush(stdout);
-    fputs("Final Mutiny stopped: ", stderr);
     va_start(args, fmt);
-    vfprintf(stderr, fmt, args);
+    vsnprintf(message, sizeof(message), fmt, args);
     va_end(args);
-    fputc('\n', stderr);
+    fflush(stdout);
+    fprintf(stderr, "Final Mutiny stopped: %s\n", message);
+    error_log_write("port_fatal: %s", message);
     abort();
 }
 
@@ -42,6 +44,9 @@ void port_res_loaded(uint32_t id, void *buf, int32_t size) {
     }
     g_res_loaded++;
     g_res_last = id;
+    if (res_kind(id) == RES_UNSORTED) {
+        error_log_write("resource 0x%04X: res_convert has no kind for it, so it stays in the ROM's byte order", id);
+    }
     res_convert(id, buf, size);
     res_log_add(g_frame, id);
 }

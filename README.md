@@ -123,7 +123,7 @@ the tests:
 | `pads_...` | Only with game code. Players and their pads: a match played by the pad bot to its decision, recorded and replayed to the same log; a pad file of plain inputs with one byte changed changes the log from that frame on; a second match from the same seed goes as the first; pad scripts pause the match and start it again; `--players` gives the game its players ([docs/GAME_CODE.md](docs/GAME_CODE.md#pad-files-and-pad-scripts)). | yes; listed as skipped without it, except those that check the command |
 | `dev_match_pipe`, `dev_match_keeps_files`, `dev_match_no_name` | Only with game code, except the last one. The matches can come through a pipe, and an option that writes a log leaves every file alone that is not an older log of its own, also after a mistake in the command. | yes, except the last one; listed as skipped without it |
 | `dev_match_window_...` | Only with game code. The match in its window, drawn out of sight: the same match as without one, at the N64's speed, on all processor cores; closing, holding and capturing it ([docs/GAME_CODE.md](docs/GAME_CODE.md#tests)). Listed as skipped where no window can open, without a screen or without OpenGL. | yes; listed as skipped without it |
-| `dev_boot`, `dev_boot_menus`, `dev_boot_other_program`, `dev_boot_match_option` | Only with game code, except `dev_boot_other_program`. The developer boot runs 3,000 frames from the game's boot without a window, and on to the title's end, where it must stop at the menus (overlay 3) with its message; each program refuses the other's mode ([docs/GAME_CODE.md](docs/GAME_CODE.md#the-developer-boot)). | yes; listed as skipped without it |
+| `dev_boot`, `dev_boot_menus`, `dev_boot_route`, `dev_boot_route_detects_missing_press`, `dev_boot_route_detects_other_wrestlers`, `dev_boot_other_program`, `dev_boot_match_option` | Only with game code, except `dev_boot_other_program`. The developer boot runs 3,000 frames from the game's boot without a window; on without a button pressed through the menus' title (overlay 3) into the attract demo; and along route 1 (`tests/dev_boot/route1.pads`) through the menus and the versus screen into a match, each overlay at the original's frame, as many resources loaded on the way as the original loads, and nothing wrong in the error log. The controls drop one press or pick other wrestlers, and the check must fail. Each program refuses the other's mode ([docs/GAME_CODE.md](docs/GAME_CODE.md#the-developer-boot)). | yes; listed as skipped without it |
 | `retrace_clock`, `retrace_clock_...`, `frame_chain`, `frame_chain_...`, `frame_capture` | The clock that gives the match its speed, on displays of several refresh rates; one picture's drawing commands from the several lists of a frame; and the capture of a frame's lists, which must refuse broken ones. Planted mistakes must be reported. | no |
 | `viewer_reference` | Only with game code. `tools/viewer_ref.py`, a second, separate reader written in Python, works out from your ROM what the asset viewer's subjects must look like, pixel by pixel, into the build folder. | yes; listed as skipped without it |
 | `viewer_check` | Only with game code. The asset viewer draws a corner of the ring from two sides, an effect sprite and a picture with the game's own code, reads each back and compares it with that reference ([docs/VIEWER.md](docs/VIEWER.md)). | yes; listed as skipped without it |
@@ -167,15 +167,24 @@ wrong, or a match fails a check, and 2 for an N64 ROM that is not the supported 
 without a screen or OpenGL for its window, ends with 77, which CTest reports as a skipped test.
 
 The developer boot, a second program built beside it, starts the game from its boot, as the N64 does: the logos, the
-intro and the title, in a window until it is closed, or without one for a number of frames:
+intro, the title and the menus into a match, in a window until it is closed, or without one for a number of frames:
 
 ```
 ./build/debug/final-mutiny-boot --dev-boot 0
 ./build/debug/final-mutiny-boot --dev-boot 3000 --headless
 ```
 
-Without a button pressed the title waits about a minute and then goes to the menus, which the boot does not have yet: it
-stops there and says so. [docs/GAME_CODE.md](docs/GAME_CODE.md#the-developer-boot) lists its options.
+Without a button pressed the title waits about a minute, then shows the menus' title with PRESS START and later the
+attract demo, a match. Press Start (the space bar) and A (H) to go into the menus; a pad script can press the buttons
+for you, as `tests/dev_boot/route1.pads` does from the title through Exhibition into a match:
+
+```
+./build/debug/final-mutiny-boot --dev-boot 5200 --headless --pad-script tests/dev_boot/route1.pads
+```
+
+`--error-log FILE` names the error log, a plain text file of what went wrong or was skipped, each line with its frame
+(each overlay load, a stop with its reason, a crash's report); without it the boot writes `dev_boot_errors.log` in the
+current folder. [docs/GAME_CODE.md](docs/GAME_CODE.md#the-developer-boot) lists its options.
 
 ### The test window: hello
 

@@ -1155,6 +1155,15 @@ int32_t func_80027A50(int32_t handle, int16_t reverb) {
     return func_8002782C(handle);
 }
 
+/* func_80029CC4: AKI's setter in libmus's player (docs/sdk_functions.md: no SDK name). It keeps the word D_80052E70,
+ * which __MusIntSetVolumeAndPan (func_80028888) reads to put every sound in the middle; the game's func_80003714 sets
+ * it from the menus' sound option (1 for mono, inferred). No sound is made here, so it is only kept. */
+static int32_t g_pan_to_middle;
+
+void func_80029CC4(int32_t pan_to_middle) {
+    g_pan_to_middle = pan_to_middle;
+}
+
 /* ---- The RSP's boot code ----
  * On the N64 func_80040380 is 0xD0 bytes of RSP code and func_80040450 what follows it. func_80002DE4 writes the
  * address and the distance into each graphics task, and nothing on the PC reads them. They are two variables here, so

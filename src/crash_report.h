@@ -21,6 +21,11 @@ void crash_report_install(void);
  * before crash_report_install, in a build with the sanitizers, and on Windows. */
 void crash_report_thread(void);
 
+/* src/overlay.c calls it after each load of an overlay: the overlays now in slots 1 and 2, which the report prints
+ * once an overlay has been loaded (port_loaded_overlay's numbers). It keeps two numbers, so that the report needs
+ * nothing of the loader. */
+void crash_report_note_slots(int slot1, int slot2);
+
 /* For a watchdog, which runs on a thread of its own: says that the game has drawn no frame for that many seconds and
  * where it was, on Linux with the functions that every other thread is running, and ends the program with exit code 1.
  * The threads that only wait for their turn are in turn_await (src/game_sdk.c); the one that is not has hung. In a

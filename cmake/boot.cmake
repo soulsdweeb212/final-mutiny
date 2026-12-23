@@ -1,19 +1,24 @@
 # The developer boot, final-mutiny-boot (src/dev/dev_boot.c): the game from its main loop, with the main program and
-# overlays 1, 2 and 4. CMakeLists.txt includes this file after cmake/match.cmake, when the match is built: the boot's
-# game files are the match's and more, and the match's are compiled once for both programs.
+# overlays 1 to 4: the logos, the intro and the title (overlay 2), the menus (overlay 3) and the match (overlay 4).
+# CMakeLists.txt includes this file after cmake/match.cmake, when the match is built: the boot's game files are the
+# match's and more, and the match's are compiled once for both programs.
+#
+# The program follows the decompilation's set "menus" (step 16 phase C). The set "devboot" (overlays 1, 2 and 4, up
+# to the title) stays in the decompilation for its own checks, but this program is no longer built from it: its table
+# port/game_vars_devboot.tsv has no overlay 3, and overlay 3's functions are real here, not stand-ins.
 #
 # The two programs keep apart what differs between them:
-# - the variables: the decompilation's port/game_vars_devboot.tsv has overlays 1 and 2 beside the main program and
+# - the variables: the decompilation's port/game_vars_menus.tsv has overlays 1, 2 and 3 beside the main program and
 #   overlay 4, whose memory they share on the N64 (tools/game_vars.py explains how the map says so). tools/game_vars.py
 #   writes them into the build folder's boot_vars/, as cmake/match.cmake writes the match's into game_vars/;
-# - the game files: the decompilation's tools/port_filelist.py --set devboot lists them;
-# - the stand-ins for overlays 3 and 5, which overlay 1 calls (src/stand_ins_boot.c).
+# - the game files: the decompilation's tools/port_filelist.py --set menus lists them;
+# - the stand-ins for overlay 5 (create-a-wrestler), which overlay 1 calls (src/stand_ins_boot.c).
 
 # The variables, written now while CMake configures, and again whenever the map or the tool changes.
-set(fm_boot_vars_map ${FM_DECOMP_DIR}/port/game_vars_devboot.tsv)
+set(fm_boot_vars_map ${FM_DECOMP_DIR}/port/game_vars_menus.tsv)
 set(fm_boot_vars_dir ${CMAKE_BINARY_DIR}/boot_vars)
 if(NOT EXISTS ${fm_boot_vars_map})
-    message(STATUS "Boot: not built (${FM_DECOMP_DIR} has no port/game_vars_devboot.tsv)")
+    message(STATUS "Boot: not built (${FM_DECOMP_DIR} has no port/game_vars_menus.tsv)")
     return()
 endif()
 file(MAKE_DIRECTORY ${fm_boot_vars_dir})
@@ -30,7 +35,7 @@ endif()
 set(fm_boot_list ${fm_boot_vars_dir}/boot_files.txt)
 set(fm_boot_depends ${fm_boot_vars_dir}/boot_depends.txt)
 execute_process(
-    COMMAND ${Python3_EXECUTABLE} -B ${FM_DECOMP_DIR}/tools/port_filelist.py --decomp ${FM_DECOMP_DIR} --set devboot
+    COMMAND ${Python3_EXECUTABLE} -B ${FM_DECOMP_DIR}/tools/port_filelist.py --decomp ${FM_DECOMP_DIR} --set menus
             --output ${fm_boot_list} --depends ${fm_boot_depends}
     WORKING_DIRECTORY ${FM_DECOMP_DIR}
     RESULT_VARIABLE fm_boot_result
@@ -61,7 +66,7 @@ target_compile_options(fm_boot_game PRIVATE
     -Wno-incompatible-pointer-types -Wno-pointer-sign
     $<$<C_COMPILER_ID:Clang>:-Wno-deprecated-non-prototype>)
 
-# The stand-ins, with the game's settings: their variables have port_decls.h's types (src/stand_ins_boot.c says why).
+# The stand-ins, with the game's settings: they have the types of overlay 1's declarations (src/stand_ins_boot.c).
 add_library(fm_boot_stand_ins OBJECT src/stand_ins_boot.c)
 fm_game_code(fm_boot_stand_ins)
 target_include_directories(fm_boot_stand_ins PRIVATE src)

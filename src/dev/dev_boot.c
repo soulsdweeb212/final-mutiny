@@ -1,5 +1,5 @@
 /* The developer boot: final-mutiny-boot --dev-boot FRAMES. It starts the game as the N64 does, from its main loop
- * (func_80026888), with the game's own code for the main program and overlays 1, 2 and 4 compiled from the
+ * (func_80026888), with the game's own code for the main program and overlays 1 to 4 compiled from the
  * decompilation, and stops after FRAMES frames: in a window at the N64's speed (src/dev/match_window.cpp), or with
  * --headless without one and at full speed.
  *
@@ -9,20 +9,24 @@
  * overlay 1's entry, which runs overlay 2's screens. On the N64 (Project64's recording of the boot, nm_boot.js, with no
  * button pressed) overlay 2 runs until hand-off 7021, about 3,500 frames; then the title's wait runs out and the main
  * loop loads overlay 3, the menus, which set up the title's demonstration match (overlay 4). Pressing Start on the
- * title loads overlay 3 too. This program does not have overlay 3 yet (step 16, phase C): at its load the run ends with
- * a message that says so.
+ * title loads overlay 3 too. The menus lead, with the right presses, through the versus screen (overlays 1 and 2 again)
+ * into a match (overlay 4). This program does not have overlay 5, create-a-wrestler (step 16, phase D): at its load
+ * the run ends with a message that says so.
  *
  * ---- What this file does ----
  * 1. The main program's variables start from the ROM (game_vars_load_main); each overlay's start at its load
  *    (src/overlay.c), and each load is printed with the frame and the game's random seed D_80053780, to compare with
  *    the recording's "load ovl2" lines.
- * 2. At every frame (the last graphics task of a frame) it counts the frame, checks that overlay 3's stand-in variables
- *    are untouched (src/stand_ins.h), prints a line every 60 frames, and at the FRAMES-th ends the run. With a window
+ * 2. At every frame (the last graphics task of a frame) it counts the frame, prints a line every 60 frames, and at the
+ *    FRAMES-th ends the run. With a window
  *    the window draws each task; --capture writes chosen frames (src/dev/frame_capture.h) and, with a window, their
  *    pictures.
  * 3. The controllers: controller 1 is plugged in. Its reads come from a pad file (--replay-pads), else a pad script
  *    (--pad-script, its frames counted from the boot), else the window's controllers when there is a window; without
  *    any, nothing is pressed. --record-pads saves every read (src/dev/dev_pads.h).
+ * 4. The error log (src/error_log.h; --error-log FILE, else dev_boot_errors.log in the --capture folder or the current
+ *    folder): the overlay loads, port_fatal's messages, resources without a kind, a crash's report and why the run
+ *    ended, each line with its frame.
  *
  * Adapted in part from Turnbuckle Dive's src/dev/dev_boot.c (MIT, Copyright (c) 2026 soulsdweeb212). */
 #define _GNU_SOURCE /* sched_setaffinity */
@@ -40,13 +44,13 @@
 #ifdef FM_WINDOW
 #include "dev/match_window.h"
 #endif
+#include "error_log.h"
 #include "game.h"
 #include "game_sdk.h"
 #include "game_vars.h"
 #include "log_file.h"
 #include "overlay.h"
 #include "res_log.h"
-#include "stand_ins.h"
 
 /* ---- The game ---- */
 
@@ -76,21 +80,24 @@ static struct {
 static void fail(const char *what) {
     printf("dev-boot: FAIL: frame %u: %s\n", g.frames, what);
     fflush(stdout);
+    error_log_write("dev-boot failed: %s", what);
     g.failed = 1;
 }
 
-/* The main loop has loaded an overlay (src/overlay.h). For overlay 3 or 5, which this program does not have, it is
- * called before the program would stop, and ends the run here instead. */
+/* The main loop has loaded an overlay (src/overlay.h). For overlay 5, which this program does not have, it is called
+ * before the program would stop, and ends the run here instead. */
 static void on_overlay(int number) {
     const uint32_t seed = D_80053780;
 
     printf("dev-boot: frame %u: overlay %d loaded (seed %08X, loop bits 0x%X)\n", g.frames, number, seed,
            (unsigned)D_800A10B0);
-    if (number == 3 || number == 5) {
-        printf("dev-boot: stopped at frame %u: the game loads overlay %d (%s), which the developer boot does not have "
-               "yet (step 16, phase %s)\n",
-               g.frames, number, number == 3 ? "the menus" : "create-a-wrestler", number == 3 ? "C" : "D");
+    if (number == 5) {
+        printf("dev-boot: stopped at frame %u: the game loads overlay 5 (create-a-wrestler), which the developer boot "
+               "does not have yet (step 16, phase D)\n",
+               g.frames);
         fflush(stdout);
+        error_log_write("dev-boot stops: the game loads overlay 5 (create-a-wrestler), which this program does not "
+                        "have yet");
         g.stopped = 1;
         game_sdk_stop(); /* on the game's thread: does not return */
     }
@@ -108,7 +115,6 @@ static void on_load(void *user, uint32_t frame, uint32_t id) {
 static void on_frame(void) {
     g.frames++;
     port_set_frame(g.frames + 1); /* the one that the game makes next */
-    stand_ins_check();
     if (g.frames % PROGRESS_EVERY == 0) {
         printf("dev-boot: frame %u\n", g.frames);
         fflush(stdout);
@@ -234,6 +240,26 @@ static void stay_on_one_core(void) {
 #endif
 }
 
+/* Opens the error log: options->error_log, else DEV_BOOT_ERROR_LOG in the capture folder or the current folder.
+ * Returns 0 to go on, else the exit code. */
+static int open_error_log(const DevBootOptions *options) {
+    char path[1024];
+
+    if (options->error_log != NULL) {
+        snprintf(path, sizeof(path), "%s", options->error_log);
+    } else if (options->capture != NULL) {
+        snprintf(path, sizeof(path), "%s/%s", options->capture, DEV_BOOT_ERROR_LOG);
+    } else {
+        snprintf(path, sizeof(path), "%s", DEV_BOOT_ERROR_LOG);
+    }
+    if (!error_log_open(path)) {
+        printf("dev-boot: FAIL: %s: %s\n", path, log_file_error());
+        return 1;
+    }
+    printf("dev-boot: error log %s\n", path);
+    return 0;
+}
+
 /* Opens the window, the pad files and the logs, in that order: where there is no screen, the run is skipped and leaves
  * no empty file behind. Returns 0 to go on, else the exit code. */
 static int open_all(const DevBootOptions *options) {
@@ -266,7 +292,7 @@ static int open_all(const DevBootOptions *options) {
         printf("dev-boot: FAIL: %s: %s\n", options->res_log, log_file_error());
         return 1;
     }
-    return 0;
+    return open_error_log(options);
 }
 
 static void close_all(void) {
@@ -279,6 +305,12 @@ static void close_all(void) {
 #ifdef FM_WINDOW
     match_window_close();
 #endif
+}
+
+/* Ends the error log with how the run ended, after every check that may still fail the run. */
+static void close_error_log(void) {
+    error_log_write("the run ends (%s)", g.failed ? "failed" : "passed");
+    error_log_close();
 }
 
 int dev_boot_run(const Rom *rom, const DevBootOptions *options) {
@@ -295,6 +327,7 @@ int dev_boot_run(const Rom *rom, const DevBootOptions *options) {
     opened = open_all(options);
     if (opened != 0) {
         close_all();
+        close_error_log();
         return opened;
     }
     /* Controller 1, unless the window's controllers say otherwise (window_pads). */
@@ -327,8 +360,11 @@ int dev_boot_run(const Rom *rom, const DevBootOptions *options) {
     frame_capture_close();
     if (!g.failed && g.stopped && options->frames != 0) {
         printf("dev-boot: FAIL: the run ended after %u of the %u frames asked for\n", g.frames, options->frames);
+        error_log_write("dev-boot failed: the run ended after %u of the %u frames asked for", g.frames,
+                        options->frames);
         g.failed = 1;
     }
+    close_error_log();
     const double seconds = (double)(end.tv_sec - start.tv_sec) + (double)(end.tv_nsec - start.tv_nsec) / 1e9;
     printf("dev-boot: %s: %u frames, %u resources loaded, in %.1f seconds\n", g.failed ? "FAILED" : "done", g.frames,
            g.loads, seconds);

@@ -1,0 +1,21 @@
+# Route 1 from the title into a match (the decompilation's step 16 notes, pj64cap/ROUTES.md): Exhibition, Single Match,
+# 1P vs CPU, RAW is WAR, the default rules, The Rock for 1P and for the CPU, the versus screen, the match. Controller 1.
+# The frames are the developer boot's, counted from the boot. The original game in Project64 loads overlay 3 (the
+# menus) at its frame 3497 and the developer boot at frame 4167, and from there both take the same number of frames
+# to each screen, so each press is the original's frame + 670. Start on the title, A on the Rumble Pak notice, A on
+# Exhibition, then A every 80 frames: Single Match, 1P vs CPU, RAW is WAR, the rules, The Rock, The Rock again, and on
+# into the match.
+4290 START 5
+4370 A 5
+4470 A 5
+4530 A 5
+4610 A 5
+4690 A 5
+4770 A 5
+4850 A 5
+4930 A 5
+5010 A 5
+5090 A 5
+5170 A 5
+5250 A 5
+5330 A 5

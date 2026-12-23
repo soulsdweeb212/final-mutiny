@@ -39,6 +39,7 @@ static const char USAGE[] =
     "                    [--players N] [--pad-script FILE] [--pad-bot SEED] [--record-pads FILE] [--replay-pads FILE]\n"
     "                    [--capture FOLDER --capture-frames N,N-N,...] [ROM]\n"
     "       final-mutiny-boot --dev-boot FRAMES [--headless] [--full-speed] [--no-idle-randoms] [--res-log FILE]\n"
+    "                    [--error-log FILE]\n"
     "                    [--pad-script FILE] [--record-pads FILE] [--replay-pads FILE]\n"
     "                    [--capture FOLDER --capture-frames N,N-N,...] [ROM]\n";
 
@@ -254,6 +255,7 @@ static int boot_options(const DevMatchOptions *match, int players, uint32_t fram
 
 int main(int argc, char **argv) {
     const char *rom_arg = NULL;
+    const char *error_log = NULL; /* --error-log FILE */
     DevMatchOptions match;
     DevBootOptions boot;
     int dev_match = 0;
@@ -296,6 +298,8 @@ int main(int argc, char **argv) {
             fprintf(stderr, "--res: final-mutiny loads single resources; this program is the developer boot\n");
             return 1;
 #endif
+        } else if (strcmp(argv[i], "--error-log") == 0 && i + 1 < argc) {
+            error_log = argv[++i];
         } else if (strcmp(argv[i], "--dev-match") == 0) {
             dev_match = 1;
         } else if (strcmp(argv[i], "--dev-boot") == 0) {
@@ -310,7 +314,8 @@ int main(int argc, char **argv) {
             rom_arg = argv[i];
         }
     }
-    if ((match_options && !dev_match && !dev_boot) || ((dev_match || dev_boot) && res_id != 0) ||
+    if ((error_log != NULL && !dev_boot) || (match_options && !dev_match && !dev_boot) ||
+        ((dev_match || dev_boot) && res_id != 0) ||
         (dev_match && dev_boot)) {
         fputs(USAGE, stderr);
         return 1;
@@ -335,6 +340,7 @@ int main(int argc, char **argv) {
         if (!boot_options(&match, players, boot_frames, headless, &boot)) {
             return 1;
         }
+        boot.error_log = error_log;
     }
     if (dev_match) {
 #ifdef FM_BOOT

@@ -76,6 +76,8 @@ typedef enum {
     GAME_VARS_OVL1_BSS,
     GAME_VARS_OVL2_DATA, /* overlay 2, the logos, the intro and the title, in slot 2 (the developer boot) */
     GAME_VARS_OVL2_BSS,
+    GAME_VARS_OVL3_DATA, /* overlay 3, the menus, in slot 2 (the developer boot) */
+    GAME_VARS_OVL3_BSS,
     GAME_VARS_OVL4_DATA, /* overlay 4, the match, which fills both slots */
     GAME_VARS_OVL4_BSS,
     /* D_801594D8 alone: a variable in the second slot's memory that the main program reads too. It starts as zero at
@@ -135,12 +137,12 @@ void game_vars_use_functions(const GameVarFunction *functions, uint32_t count);
  * first), and zeros for the others. Once, before any game code runs. */
 void game_vars_load_main(void);
 
-/* 1 if the map has this section's variables. The match program's has no overlay 1 or 2. */
+/* 1 if the map has this section's variables. The match program's has no overlay 1, 2 or 3. */
 int game_vars_has_section(GameVarSectionId section);
 
-/* Gives the variables of overlay `number` (1, 2 or 4) the values they start with: its data those of the ROM, its
+/* Gives the variables of overlay `number` (1, 2, 3 or 4) the values they start with: its data those of the ROM, its
  * zeroed memory zeros. The game's loader calls it at each load (port_overlay_load in src/overlay.c). The objects stay
- * where they are, so pointers and handles to them stay valid. Loading overlay 2 or 4 also clears overlays.bss. */
+ * where they are, so pointers and handles to them stay valid. Loading overlay 2, 3 or 4 also clears overlays.bss. */
 void game_vars_load_overlay(int number);
 
 /* Says which sections are in the N64's memory now, a GAME_VARS_BIT each: those that game_vars_address and the filling

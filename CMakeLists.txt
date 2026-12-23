@@ -159,6 +159,7 @@ add_library(fm_core STATIC
     src/sha1.c
     src/port.c
     src/log_file.c
+    src/error_log.c
     src/res_log.c
     src/crash_report.c
     src/game_heap.c

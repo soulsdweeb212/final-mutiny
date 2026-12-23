@@ -22,11 +22,14 @@ typedef struct {
     const char *pad_script;     /* a pad script that presses the buttons, or NULL (frames counted from the boot) */
     const char *capture;        /* a folder for single frames (src/dev/frame_capture.h), or NULL */
     const char *capture_frames; /* which frames, such as "30,300-302" */
+    const char *error_log;      /* the error log (src/error_log.h): this file; NULL for the default, DEV_BOOT_ERROR_LOG
+                                 * in the capture folder, else in the current folder */
 } DevBootOptions;
 
+#define DEV_BOOT_ERROR_LOG "dev_boot_errors.log"
+
 /* Runs the game from its main loop (func_80026888) until it has drawn options->frames frames, or until it loads an
- * overlay that this program does not have (overlay 3, the menus, when Start is pressed on the title or the title's wait
- * runs out). Returns the program's exit code: 0 when it drew the frames asked for (or ran with frames 0 until it
+ * overlay that this program does not have (overlay 5, create-a-wrestler). Returns the program's exit code: 0 when it drew the frames asked for (or ran with frames 0 until it
  * stopped); 1 when it stopped before them or something failed, with the reason on a line that starts with "dev-boot:";
  * 77 when the window cannot open because there is no screen or no OpenGL, which CTest reports as a skipped test. */
 int dev_boot_run(const Rom *rom, const DevBootOptions *options);

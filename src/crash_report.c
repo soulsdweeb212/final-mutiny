@@ -38,6 +38,7 @@
 #include <stdlib.h>
 #include <string.h>
 
+#include "error_log.h"
 #include "game.h"
 #include "game_sdk.h"
 
@@ -110,15 +111,15 @@ static void add_hex(Text *t, uintptr_t value) {
     add_number(t, value, 16, 1);
 }
 
-/* Prints the text to stderr and empties it. */
-static void print(Text *t) {
+/* Writes the text to one file descriptor. */
+static void write_all(int fd, const Text *t) {
     size_t done = 0;
 
     while (done < t->used) {
 #ifdef _WIN32
-        int n = _write(2, t->bytes + done, (unsigned)(t->used - done));
+        int n = _write(fd, t->bytes + done, (unsigned)(t->used - done));
 #else
-        ssize_t n = write(2, t->bytes + done, t->used - done);
+        ssize_t n = write(fd, t->bytes + done, t->used - done);
 
         if (n < 0 && errno == EINTR) {
             continue;
@@ -129,10 +130,28 @@ static void print(Text *t) {
         }
         done += (size_t)n;
     }
+}
+
+/* Prints the text to stderr, and to the error log when one is open (src/error_log.h), and empties it. */
+static void print(Text *t) {
+    const int log_fd = error_log_fd();
+
+    write_all(2, t);
+    if (log_fd >= 0) {
+        write_all(log_fd, t);
+    }
     t->used = 0;
 }
 
 /* ---- Where the game is ---- */
+
+static volatile int g_slot1_overlay;
+static volatile int g_slot2_overlay;
+
+void crash_report_note_slots(int slot1, int slot2) {
+    g_slot1_overlay = slot1;
+    g_slot2_overlay = slot2;
+}
 
 static void add_where(Text *t) {
     uint32_t loaded = port_res_loaded_count();
@@ -151,6 +170,12 @@ static void add_where(Text *t) {
     if (loaded != 0) {
         add(t, ", the last one 0x");
         add_number(t, port_res_last(), 16, 4);
+    }
+    if (g_slot1_overlay != 0 || g_slot2_overlay != 0) {
+        add(t, "; overlays in the slots: ");
+        add_number(t, (uintptr_t)g_slot1_overlay, 10, 1);
+        add(t, " and ");
+        add_number(t, (uintptr_t)g_slot2_overlay, 10, 1);
     }
     add(t, "\n");
 }
@@ -391,6 +416,7 @@ void __sanitizer_set_death_callback(void (*callback)(void));
 static void print_where(void) {
     static Text text;
 
+    add(&text, "\nA sanitizer stopped the program; its report is on stderr\n");
     add_where(&text);
     print(&text);
 }
