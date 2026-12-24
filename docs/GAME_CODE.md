@@ -156,14 +156,15 @@ nor the program holds a value of the game.
    the program (the developer boot's loads: item 5). A program can ask to be told of each load
    (`port_overlay_set_hook`).
 5. **The developer boot's map.** `final-mutiny-boot` (below, "The developer boot") has its own map,
-   `port/game_vars_menus.tsv`, written into the build folder's `boot_vars/`. It also has overlay 1 (the front end, in
-   slot 1 at 0x800D9960) and overlays 2 (the logos, the intro and the title) and 3 (the menus), either of them in slot 2
-   at 0x80106760, which share N64 memory with overlay 4: the match fills both slots. On the PC each of their objects is
-   still a variable of its own. `tools/game_vars.py` checks that no two objects overlap within one memory configuration
-   (overlays 1 and 2, overlays 1 and 3, overlay 1 alone, overlay 4), and `src/overlay.c` remembers which overlay each slot holds (`port_loaded_overlay`), so that an
-   N64 address is looked up among the overlays in memory now (`game_vars_set_in_memory`). One variable, D_801594D8,
-   has a section of its own, `overlays.bss`: the main program reads it, and on the N64 it lies in the second slot's
-   memory, which the loads of overlays 2, 3 and 4 clear. Names with an overlay's mark (`D_80150640_ovl2`) are
+   `port/game_vars_boot.tsv`, written into the build folder's `boot_vars/`. It also has overlay 1 (the front end, in
+   slot 1 at 0x800D9960) and overlays 2 (the logos, the intro and the title), 3 (the menus) and 5 (the Smackdown Mall
+   and create-a-wrestler), one of them at a time in slot 2 at 0x80106760, which share N64 memory with overlay 4: the
+   match fills both slots. On the PC each of their objects is still a variable of its own. `tools/game_vars.py` checks
+   that no two objects overlap within one memory configuration (overlays 1 and 2, overlays 1 and 3, overlays 1 and 5,
+   overlay 1 alone, overlay 4), and `src/overlay.c` remembers which overlay each slot holds (`port_loaded_overlay`), so
+   that an N64 address is looked up among the overlays in memory now (`game_vars_set_in_memory`). One variable,
+   D_801594D8, has a section of its own, `overlays.bss`: the main program reads it, and on the N64 it lies in the second
+   slot's memory, which the loads of overlays 2, 3, 4 and 5 clear. Names with an overlay's mark (`D_80150640_ovl2`) are
    variables like the others; one in the section `other` (the port's own, such as overlay 3's `D_8016B920_ovl3`)
    counts only where its overlay is loaded.
 
@@ -568,10 +569,11 @@ one that never ends.
 
 `final-mutiny-boot --dev-boot FRAMES` starts the game as the N64 does, from its main loop (`func_80026888`), and stops
 after FRAMES frames. It is a program of its own, built beside `final-mutiny` (`cmake/boot.cmake`), because it links
-other game files and variables: the decompilation's set `menus` (the main program, overlay 1, the front end, overlay
-2, the logos, the intro and the title, overlay 3, the menus, and overlay 4, the match) and its map
-`port/game_vars_menus.tsv`. The decompilation's smaller set `devboot` (up to the title, without overlay 3) is no
-longer built here. The match program and its tests stay as they were. Done Turnbuckle Dive's way (its `--dev-boot`).
+other game files and variables: the decompilation's set `boot`, the whole game (the main program, overlay 1, the front
+end, overlay 2, the logos, the intro and the title, overlay 3, the menus, overlay 4, the match, and overlay 5, the
+Smackdown Mall and create-a-wrestler) and its map `port/game_vars_boot.tsv`. The decompilation's smaller sets
+`devboot` (up to the title) and `menus` (without overlay 5) are no longer built here; their tables stay in the
+decompilation for its own checks. The match program and its tests stay as they were. Done Turnbuckle Dive's way (its `--dev-boot`).
 
 ```
 ./build/debug/final-mutiny-boot --dev-boot 0                  # in a window, until it is closed
@@ -592,10 +594,8 @@ What it does (`src/dev/dev_boot.c`):
   Start on the title goes on into the menus: with the presses of `tests/dev_boot/route1.pads` (Exhibition, Single
   Match, 1P vs CPU, The Rock against The Rock), through the versus screen (overlays 1 and 2 again) into the match and
   its "FIGHT!". From overlay 3's load on, each screen comes the same number of frames later as in the original.
-- Overlay 1 calls 4 functions of overlay 5, create-a-wrestler, on paths that run only beside it. `src/stand_ins_boot.c`
-  gives each a stand-in that stops the program with its name. When the game loads overlay 5 the run ends with
-  `dev-boot: stopped at frame N: the game loads overlay 5 (create-a-wrestler) ...`, and exit code 1 when fewer frames
-  were drawn than asked for.
+- On the main menu's Commissioner page (R, R), Smackdown Mall loads overlay 5 into slot 2 beside overlay 1, at the
+  original's frame: the Mall's menu (Superstar Options, Shop, Data) and, below it, create-a-wrestler.
 - The error log, `--error-log FILE` (else `dev_boot_errors.log` in the `--capture` folder, else in the current folder;
   an older error log there is emptied, any other file of that name refused), says what went wrong or was skipped, each
   line with the frame the game was making: each overlay load, each `port_fatal` message (a stand-in's too), each
@@ -613,12 +613,16 @@ What it does (`src/dev/dev_boot.c`):
   as Project64's recordings of the boot are made (`nm_boot.js`), so that the seeds can be compared.
 
 The test `dev_boot` runs 3,000 frames without a window; `dev_boot_menus` runs on without a button pressed into the
-attract demo, and `dev_boot_route` along route 1 into the match: `tests/dev_boot/route.py` checks that the overlays load
-in the original's order, each at its frame, that the game loads as many resources between overlay 3 and the match as
-the original does (the same ones, in the same order, on both routes), and that the error log holds no crash, stand-in
-or `port_fatal` line. Its controls: `dev_boot_route_detects_missing_press` drops one press, and the check must find that
-the route no longer reaches the match; `dev_boot_route_detects_other_wrestlers` picks other wrestlers, which keeps the
-overlays' frames, and the check must find the other resources. `dev_boot_other_program` and `dev_boot_match_option`
+attract demo, `dev_boot_route` along route 1 into the match, `dev_boot_route2` along route 2 into the Smackdown Mall
+and `dev_boot_route3` along route 3 to Clone a Superstar: `tests/dev_boot/route.py` checks that the overlays load in
+the original's order, each at its frame, that the game loads as many resources from overlay 3's load to the match (on
+routes 2 and 3, to a frame of the last screen) as the original does (the same ones, in the same order, on routes 1 and
+2), and that the error log holds no crash, stand-in or `port_fatal` line. Its controls:
+`dev_boot_route_detects_missing_press` drops one press, and the check must find that the route no longer reaches the
+match; `dev_boot_route_detects_other_wrestlers` picks other wrestlers, which keeps the overlays' frames, and the check
+must find the other resources; `dev_boot_route2_detects_missing_press` drops the first R, so overlay 5 does not load;
+`dev_boot_route3_detects_other_screen` drops the press down, so Edit a Superstar opens instead and the check must find
+the other resources. `dev_boot_other_program` and `dev_boot_match_option`
 check that each program runs its own mode.
 
 ## Tests of the match's parts

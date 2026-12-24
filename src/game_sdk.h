@@ -181,6 +181,7 @@ int32_t func_80027778(int32_t handle, int16_t speed);                           
 int32_t func_8002782C(int32_t handle);                                            /* MusHandleAsk */
 int32_t func_80027884(int32_t handle, int16_t volume);                            /* MusHandleSetVolume */
 int32_t func_80027A50(int32_t handle, int16_t reverb);                            /* MusHandleSetReverb */
+int32_t func_800278E4(int32_t handle, int32_t pan);                               /* MusHandleSetPan */
 void func_80029CC4(int32_t pan_to_middle);                                        /* AKI's: sets D_80052E70 */
 
 /* rspboot, the RSP's boot code: the game puts its address, and func_80040450's distance from it, in each task. */

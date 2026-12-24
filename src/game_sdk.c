@@ -1155,6 +1155,13 @@ int32_t func_80027A50(int32_t handle, int16_t reverb) {
     return func_8002782C(handle);
 }
 
+/* MusHandleSetPan: where one song or effect sounds, from left to right (0x80 the middle); overlay 5's
+ * func_80108548_ovl5 calls it. */
+int32_t func_800278E4(int32_t handle, int32_t pan) {
+    (void)pan;
+    return func_8002782C(handle);
+}
+
 /* func_80029CC4: AKI's setter in libmus's player (docs/sdk_functions.md: no SDK name). It keeps the word D_80052E70,
  * which __MusIntSetVolumeAndPan (func_80028888) reads to put every sound in the middle; the game's func_80003714 sets
  * it from the menus' sound option (1 for mono, inferred). No sound is made here, so it is only kept. */

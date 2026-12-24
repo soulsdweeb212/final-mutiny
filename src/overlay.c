@@ -19,8 +19,7 @@
  *   in memory (game_vars_set_in_memory).
  *
  * The match program has overlay 4 alone: its map of the variables has no overlay 1 or 2, so a load of overlay 1 only
- * notes the slot, and any other overlay stops the program. The developer boot has overlays 1, 2, 3 and 4; a load of
- * overlay 5 stops it with the phase of the port that will add it.
+ * notes the slot, and any other overlay stops the program. The developer boot has all five.
  *
  * Adapted in part from Turnbuckle Dive's src/game_vars.c (MIT, Copyright (c) 2026 soulsdweeb212). */
 #include "overlay.h"
@@ -103,9 +102,9 @@ static void check_row(int number, const OverlayRow *row, GameVarSectionId data_i
 }
 
 /* The sections of the game's variables that are in the N64's memory with these overlays in the slots. The variable of
- * overlays.bss lies in slot 2: beside overlay 2 or 3 that memory is the overlay's own (overlay 2's picture cache
- * D_80152750, overlay 3's menu screens D_80158360_ovl3 on the N64), so the variable counts only when neither is
- * there. */
+ * overlays.bss lies in slot 2: beside overlay 2, 3 or 5 that memory is the overlay's own (overlay 2's picture cache
+ * D_80152750, overlay 3's menu screens D_80158360_ovl3, overlay 5's D_80150810_ovl5 on the N64), so the variable
+ * counts only when none of them is there. */
 static uint32_t sections_in_memory(int32_t slot1, int32_t slot2) {
     uint32_t sections = GAME_VARS_BIT(GAME_VARS_MAIN_DATA) | GAME_VARS_BIT(GAME_VARS_MAIN_BSS) |
                         GAME_VARS_BIT(GAME_VARS_OTHER);
@@ -120,6 +119,8 @@ static uint32_t sections_in_memory(int32_t slot1, int32_t slot2) {
         sections |= GAME_VARS_BIT(GAME_VARS_OVL2_DATA) | GAME_VARS_BIT(GAME_VARS_OVL2_BSS);
     } else if (slot2 == 3) {
         sections |= GAME_VARS_BIT(GAME_VARS_OVL3_DATA) | GAME_VARS_BIT(GAME_VARS_OVL3_BSS);
+    } else if (slot2 == 5) {
+        sections |= GAME_VARS_BIT(GAME_VARS_OVL5_DATA) | GAME_VARS_BIT(GAME_VARS_OVL5_BSS);
     } else {
         sections |= GAME_VARS_BIT(GAME_VARS_OVERLAYS_BSS);
     }
@@ -140,6 +141,10 @@ static void load_overlay(int number, const OverlayRow *row) {
     case 3:
         check_row(3, row, GAME_VARS_OVL3_DATA, GAME_VARS_OVL3_BSS);
         g_slot2_overlay = 3;
+        break;
+    case 5:
+        check_row(5, row, GAME_VARS_OVL5_DATA, GAME_VARS_OVL5_BSS);
+        g_slot2_overlay = 5;
         break;
     default: /* 4, the only other one with variables (port_overlay_load) */
         check_row(4, row, GAME_VARS_OVL4_DATA, GAME_VARS_OVL4_BSS);
@@ -170,6 +175,7 @@ void port_overlay_load(const int32_t *words) {
     const int has_overlay1 = game_vars_has_section(GAME_VARS_OVL1_DATA);
     const int has_overlay2 = game_vars_has_section(GAME_VARS_OVL2_DATA);
     const int has_overlay3 = game_vars_has_section(GAME_VARS_OVL3_DATA);
+    const int has_overlay5 = game_vars_has_section(GAME_VARS_OVL5_DATA);
 
     error_log_write("overlay %d loaded (ROM 0x%X)", number, row.rom_start);
     if (number == 1 && !has_overlay1) {
@@ -178,21 +184,16 @@ void port_overlay_load(const int32_t *words) {
          * place. */
         g_slot1_overlay = 1;
         crash_report_note_slots(g_slot1_overlay, g_slot2_overlay);
-    } else if (number == 1 || (number == 2 && has_overlay2) || (number == 3 && has_overlay3) || number == 4) {
+    } else if (number == 1 || (number == 2 && has_overlay2) || (number == 3 && has_overlay3) || number == 4 ||
+               (number == 5 && has_overlay5)) {
         load_overlay(number, &row);
-    } else if (number == 5 && has_overlay2) {
-        /* The developer boot: the game goes to create-a-wrestler. The hook may end the run first
-         * (src/dev/dev_boot.c). */
-        if (g_hook != NULL) {
-            g_hook(number);
-        }
-        port_fatal("func_8000073C: the game loads overlay 5 (create-a-wrestler), which the developer boot does not have "
-                   "yet (step 16, phase D)");
     } else {
         /* The main loop loads the other overlays only to run them, through func_800007AC. So it stops here, before the
          * game would run code on variables it does not have. */
         const char *overlays_here = "overlay 4";
-        if (has_overlay3) {
+        if (has_overlay5) {
+            overlays_here = "all five overlays";
+        } else if (has_overlay3) {
             overlays_here = "overlays 1, 2, 3 and 4";
         } else if (has_overlay2) {
             overlays_here = "overlays 1, 2 and 4";

@@ -43,7 +43,7 @@ WRONG = [
     (4, "D_80040000\t80040000\tmain.data\t10\t10\t10\tdata\t4:4:4:0.0.4", "8 columns, expected 9"),
     (4, "D_80040000\t8004000G\tmain.data\t10\t10\t10\tdata\t4:4:4:0.0.4\t-", "the address is not a hexadecimal number"),
     (4, "D-80040000\t80040000\tmain.data\t10\t10\t10\tdata\t4:4:4:0.0.4\t-", "not a C name"),
-    (4, "D_80040000\t80040000\tovl5.data\t10\t10\t10\tdata\t4:4:4:0.0.4\t-", "unknown section"),
+    (4, "D_80040000\t80040000\tovl6.data\t10\t10\t10\tdata\t4:4:4:0.0.4\t-", "unknown section"),
     (4, "D_80040000\t80040000\tmain.data\t10\t10\t10\tdatum\t4:4:4:0.0.4\t-", "unknown kind"),
     (4, "D_80040000\t80040000\tmain.data\t10\t10\t10\tdata\t?\t-", "not a part of a layout"),
     (4, "D_80040000\t80040000\tmain.data\t10\t10\t10\tdata\t-\t-", "needs a layout"),

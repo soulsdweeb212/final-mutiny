@@ -18,12 +18,12 @@ None of them holds a value of the game. A file whose text would stay the same is
 compiled again for it.
 
 A map may describe one memory configuration (port/game_vars.tsv: the main program and overlay 4, the match) or several
-(port/game_vars_menus.tsv, the developer boot: the main program with overlays 1 and 2, with overlays 1 and 3, or with
-overlay 4). On the N64 overlays 2, 3 and 4 are loaded at the same addresses, so their objects may share N64 addresses;
-the objects of one configuration (CONFIGURATIONS below) never do. The section overlays.bss holds D_801594D8, a variable
-of the second slot that the main program reads too: it lies inside overlay 2's and overlay 3's own memory, so it is
-checked beside overlay 4 and overlay 1 only. A name with an overlay's mark, such as D_80150640_ovl2, is a C name like any other: the file that uses it says
-which overlay it means.
+(port/game_vars_boot.tsv, the developer boot: the main program with overlays 1 and 2, with overlays 1 and 3, with
+overlays 1 and 5, or with overlay 4). On the N64 overlays 2, 3, 4 and 5 are loaded at the same addresses, so their
+objects may share N64 addresses; the objects of one configuration (CONFIGURATIONS below) never do. The section
+overlays.bss holds D_801594D8, a variable of the second slot that the main program reads too: it lies inside the own
+memory of overlays 2, 3 and 5, so it is checked beside overlay 4 and overlay 1 only. A name with an overlay's mark,
+such as D_80150640_ovl2, is a C name like any other: the file that uses it says which overlay it means.
 
 It stops with the line's number and the reason at the first line it does not understand. It also checks what the filler
 relies on: that no two objects of one configuration share memory on the N64, that an object's parts add up to its
@@ -41,23 +41,25 @@ from pathlib import Path
 
 # The sections in the order of GameVarSectionId (src/game_vars.h). "other" has no line of its own in the map.
 SECTIONS = ["main.data", "main.bss", "ovl1.data", "ovl1.bss", "ovl2.data", "ovl2.bss", "ovl3.data", "ovl3.bss",
-            "ovl4.data", "ovl4.bss", "overlays.bss", "other"]
+            "ovl5.data", "ovl5.bss", "ovl4.data", "ovl4.bss", "overlays.bss", "other"]
 # Their names in C, for the generated map.
 SECTION_IDS = ["GAME_VARS_MAIN_DATA", "GAME_VARS_MAIN_BSS", "GAME_VARS_OVL1_DATA", "GAME_VARS_OVL1_BSS",
                "GAME_VARS_OVL2_DATA", "GAME_VARS_OVL2_BSS", "GAME_VARS_OVL3_DATA", "GAME_VARS_OVL3_BSS",
-               "GAME_VARS_OVL4_DATA", "GAME_VARS_OVL4_BSS", "GAME_VARS_OVERLAYS_BSS", "GAME_VARS_OTHER"]
+               "GAME_VARS_OVL5_DATA", "GAME_VARS_OVL5_BSS", "GAME_VARS_OVL4_DATA", "GAME_VARS_OVL4_BSS",
+               "GAME_VARS_OVERLAYS_BSS", "GAME_VARS_OTHER"]
 # The sections every map has: those of the match.
 REQUIRED_SECTIONS = ["main.data", "main.bss", "ovl4.data", "ovl4.bss"]
 # The memory configurations: sections that are in the N64's memory at the same time. Within one, no two objects may
-# share an address. Overlay 1 and overlay 2 or 3 are loaded side by side (slots 1 and 2); overlay 4 fills both slots.
-# The variable of overlays.bss lies in the second slot: beside overlay 4 it is overlay 4's memory, and beside overlay 1
-# alone (after a match, before overlay 2 is loaded again) nothing else is there; beside overlay 2 or 3 it lies inside
-# that overlay's own objects (overlay 2's picture cache, overlay 3's menu screens D_80158360_ovl3), which are what the
-# N64 has there (src/overlay.c).
+# share an address. Overlay 1 and overlay 2, 3 or 5 are loaded side by side (slots 1 and 2); overlay 4 fills both
+# slots. The variable of overlays.bss lies in the second slot: beside overlay 4 it is overlay 4's memory, and beside
+# overlay 1 alone (after a match, before overlay 2 is loaded again) nothing else is there; beside overlay 2, 3 or 5 it
+# lies inside that overlay's own objects (overlay 2's picture cache, overlay 3's menu screens D_80158360_ovl3, overlay
+# 5's D_80150810_ovl5), which are what the N64 has there (src/overlay.c).
 MAIN = ["main.data", "main.bss", "other"]
 CONFIGURATIONS = {
     "the main program with overlays 1 and 2": MAIN + ["ovl1.data", "ovl1.bss", "ovl2.data", "ovl2.bss"],
     "the main program with overlays 1 and 3": MAIN + ["ovl1.data", "ovl1.bss", "ovl3.data", "ovl3.bss"],
+    "the main program with overlays 1 and 5": MAIN + ["ovl1.data", "ovl1.bss", "ovl5.data", "ovl5.bss"],
     "the main program with overlay 1 alone": MAIN + ["ovl1.data", "ovl1.bss", "overlays.bss"],
     "the main program with overlay 4": MAIN + ["ovl4.data", "ovl4.bss", "overlays.bss"],
 }

@@ -484,6 +484,11 @@ void game_vars_load_overlay(int number) {
         game_vars_fill_section(&game_var_map, GAME_VARS_OVL3_DATA, port_rom_read);
         game_vars_fill_section(&game_var_map, GAME_VARS_OVERLAYS_BSS, port_rom_read);
         break;
+    case 5:
+        game_vars_fill_section(&game_var_map, GAME_VARS_OVL5_BSS, port_rom_read);
+        game_vars_fill_section(&game_var_map, GAME_VARS_OVL5_DATA, port_rom_read);
+        game_vars_fill_section(&game_var_map, GAME_VARS_OVERLAYS_BSS, port_rom_read);
+        break;
     case 4:
         game_vars_fill_section(&game_var_map, GAME_VARS_OVL4_BSS, port_rom_read);
         game_vars_fill_section(&game_var_map, GAME_VARS_OVL4_DATA, port_rom_read);

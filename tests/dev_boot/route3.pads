@@ -1,0 +1,11 @@
+# Route 3 from the title to Clone a Superstar, overlay 5's wrestler screen (the decompilation's step 16 notes,
+# pj64cap/ROUTES.md): route 2 into the Mall and Superstar Options, then down once to Clone a Superstar and A.
+# Controller 1. As in route1.pads, each press is the original's frame + 670.
+4290 START 5
+4370 A 5
+4470 R 5
+4550 R 5
+4630 A 5
+4730 A 5
+4810 DDOWN 5
+4870 A 5

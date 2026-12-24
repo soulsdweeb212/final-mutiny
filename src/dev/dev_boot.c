@@ -1,5 +1,5 @@
 /* The developer boot: final-mutiny-boot --dev-boot FRAMES. It starts the game as the N64 does, from its main loop
- * (func_80026888), with the game's own code for the main program and overlays 1 to 4 compiled from the
+ * (func_80026888), with the game's own code for the main program and all five overlays compiled from the
  * decompilation, and stops after FRAMES frames: in a window at the N64's speed (src/dev/match_window.cpp), or with
  * --headless without one and at full speed.
  *
@@ -10,8 +10,8 @@
  * button pressed) overlay 2 runs until hand-off 7021, about 3,500 frames; then the title's wait runs out and the main
  * loop loads overlay 3, the menus, which set up the title's demonstration match (overlay 4). Pressing Start on the
  * title loads overlay 3 too. The menus lead, with the right presses, through the versus screen (overlays 1 and 2 again)
- * into a match (overlay 4). This program does not have overlay 5, create-a-wrestler (step 16, phase D): at its load
- * the run ends with a message that says so.
+ * into a match (overlay 4). On the Commissioner's page of the main menu, Smackdown Mall loads overlay 5, the Mall and
+ * create-a-wrestler, beside overlay 1.
  *
  * ---- What this file does ----
  * 1. The main program's variables start from the ROM (game_vars_load_main); each overlay's start at its load
@@ -72,8 +72,7 @@ static struct {
     uint32_t frames;   /* the frames the game has drawn since the boot */
     uint32_t loads;    /* the resources it has loaded */
     unsigned plugged;  /* the controllers that are plugged in, as the game was last told */
-    int stopped;       /* the run ended before its frames: the game loaded an overlay this program does not have, or
-                        * the window was closed */
+    int stopped;       /* the run ended before its frames: the window was closed */
     int failed;
 } g;
 
@@ -84,23 +83,12 @@ static void fail(const char *what) {
     g.failed = 1;
 }
 
-/* The main loop has loaded an overlay (src/overlay.h). For overlay 5, which this program does not have, it is called
- * before the program would stop, and ends the run here instead. */
+/* The main loop has loaded an overlay (src/overlay.h). */
 static void on_overlay(int number) {
     const uint32_t seed = D_80053780;
 
     printf("dev-boot: frame %u: overlay %d loaded (seed %08X, loop bits 0x%X)\n", g.frames, number, seed,
            (unsigned)D_800A10B0);
-    if (number == 5) {
-        printf("dev-boot: stopped at frame %u: the game loads overlay 5 (create-a-wrestler), which the developer boot "
-               "does not have yet (step 16, phase D)\n",
-               g.frames);
-        fflush(stdout);
-        error_log_write("dev-boot stops: the game loads overlay 5 (create-a-wrestler), which this program does not "
-                        "have yet");
-        g.stopped = 1;
-        game_sdk_stop(); /* on the game's thread: does not return */
-    }
     fflush(stdout);
 }
 

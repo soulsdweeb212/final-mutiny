@@ -31,5 +31,19 @@ add_test(NAME dev_boot_route_detects_missing_press COMMAND ${route} route1-no-a 
 # find the other resources.
 add_test(NAME dev_boot_route_detects_other_wrestlers COMMAND ${route} route1-other ${route_dir}
                                      $<TARGET_FILE:final-mutiny-boot> --dev-boot 5200 --headless)
+# Route 2 into the Smackdown Mall: R, R to Commissioner and A on Smackdown Mall load overlay 5 and show the Mall's menu.
+# Its control leaves out the first R, so overlay 5 does not load and the check must find it.
+add_test(NAME dev_boot_route2 COMMAND ${route} route2 ${route_dir} $<TARGET_FILE:final-mutiny-boot> --dev-boot 5280
+                                      --headless)
+add_test(NAME dev_boot_route2_detects_missing_press COMMAND ${route} route2-no-r ${route_dir}
+                                      $<TARGET_FILE:final-mutiny-boot> --dev-boot 5280 --headless)
+# Route 3 on through the Mall's Superstar Options to Clone a Superstar, overlay 5's wrestler screen. Its control leaves
+# out the press down, so the A opens Edit a Superstar and the check must find the other resources.
+add_test(NAME dev_boot_route3 COMMAND ${route} route3 ${route_dir} $<TARGET_FILE:final-mutiny-boot> --dev-boot 5520
+                                      --headless)
+add_test(NAME dev_boot_route3_detects_other_screen COMMAND ${route} route3-other ${route_dir}
+                                      $<TARGET_FILE:final-mutiny-boot> --dev-boot 5520 --headless)
 set_tests_properties(dev_boot dev_boot_menus dev_boot_route dev_boot_route_detects_missing_press
-                     dev_boot_route_detects_other_wrestlers PROPERTIES SKIP_RETURN_CODE 77 TIMEOUT 600)
+                     dev_boot_route_detects_other_wrestlers dev_boot_route2 dev_boot_route2_detects_missing_press
+                     dev_boot_route3 dev_boot_route3_detects_other_screen
+                     PROPERTIES SKIP_RETURN_CODE 77 TIMEOUT 600)

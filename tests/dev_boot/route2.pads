@@ -1,0 +1,9 @@
+# Route 2 from the title into the Smackdown Mall (the decompilation's step 16 notes, pj64cap/ROUTES.md): Start on the
+# title, A on the Rumble Pak notice, R to Single Play, R to Commissioner, A on Smackdown Mall: overlay 5 loads and shows
+# the Mall's menu (Superstar Options, Shop, Data). Controller 1. As in route1.pads, each press is the original's frame
+# + 670.
+4290 START 5
+4370 A 5
+4470 R 5
+4550 R 5
+4630 A 5
