@@ -106,7 +106,7 @@ the tests:
 | `sha1` | The checksum code gives the known answers for four standard inputs. | no |
 | `rom_order` | A made-up image is recognised in all three byte orders with the same checksum, and is refused because it is not the game. A wrong first word, a too-small file and one changed byte are caught. | no |
 | `rom_check` | Your ROM is accepted. Copies of it in `.n64` and `.v64` order, made in memory, are accepted with the same checksum. A copy with one changed byte is refused. No copy is ever written to disk. | yes; listed as skipped without it |
-| `game_sdk`, `game_sdk_...` | The port's versions of the Nintendo and sound functions: messages, threads, retraces, controllers, the Rumble Pak and songs with their fades. Each `game_sdk_...` test plants one mistake, which must be reported. | no |
+| `game_sdk`, `game_sdk_...` | The port's versions of the Nintendo and sound functions: messages, threads, retraces, controllers, the Rumble Pak, and the music player's songs and effects with their fades. Each `game_sdk_...` test plants one mistake, which must be reported. | no |
 | `slots`, `slots_...` | The table of handles, the 4-byte numbers that stand for addresses in some of the game's records. Four wrong uses must stop the program. | no |
 | `game_vars_fill`, `game_vars_fill_...`, `game_vars_tool` | How the game's variables are defined and filled, on a small made-up example. Each planted mistake must be reported. | no |
 | `rom_missing` | The program, started with a ROM path that does not exist, says "file not found". | no |

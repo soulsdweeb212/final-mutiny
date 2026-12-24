@@ -29,6 +29,8 @@ typedef struct {
     const char *seed_log;       /* write the game's seed at every frame to this file, or NULL */
     const char *hand_over;      /* write what the menus hand over at each match's start to this file
                                  * (src/dev/hand_over.h), or NULL */
+    const char *sound_log;      /* write the game's calls to libmus and their answers to this file, each with its frame
+                                 * (the lines of the notes' nm_sound.js: tools/sound_compare.py --game), or NULL */
     int has_menus_seed;         /* 1: the seed is set to menus_seed when overlay 3 (the menus) first loads */
     uint32_t menus_seed;        /* for comparisons with a recording from there on: the frames before the menus take
                                  * other times in Project64 (the logos and the intro run ahead there), and with them

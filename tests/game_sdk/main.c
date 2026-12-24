@@ -340,6 +340,96 @@ static void test_rumble(void) {
 #define EFFECTS 1 /* libmus's MUSFLAG_EFFECTS */
 #define SONGS 2   /* libmus's MUSFLAG_SONGS */
 
+static void put32(uint8_t *at, uint32_t value) {
+    at[0] = (uint8_t)(value >> 24);
+    at[1] = (uint8_t)(value >> 16);
+    at[2] = (uint8_t)(value >> 8);
+    at[3] = (uint8_t)value;
+}
+
+/* Small banks and a song in libmus's formats (big-endian, offsets from each one's start), as the game loads its own:
+ * - a sample bank of one wave;
+ * - a song of one line and a master track, each one note that lasts for ever (length 0x7FFF): 2 channels;
+ * - an effect bank whose effect 5 is a note of 2 ticks and then the end of its stream;
+ * - a jingle bank whose effect 36 is a note that lasts for ever. */
+static uint8_t g_samples[0x80];
+static uint8_t g_song[0x80];
+static uint8_t g_effects[0x100];
+static uint8_t g_jingles[0x200];
+
+#define NOTE 0x3C
+#define VELOCITY 0x7F
+#define REST 0x60
+#define FOR_EVER_HIGH 0xFF /* the length 0x7FFF in two bytes */
+#define FOR_EVER_LOW 0xFF
+#define STOP 0x80          /* Fstop */
+#define SONG_CHANNELS 2    /* its line and its master track */
+
+static void make_banks(void) {
+    static const uint8_t line[] = { NOTE, VELOCITY, FOR_EVER_HIGH, FOR_EVER_LOW };
+    static const uint8_t master[] = { REST, VELOCITY, FOR_EVER_HIGH, FOR_EVER_LOW };
+    static const uint8_t short_effect[] = { NOTE, 2, STOP };
+    static const uint8_t endless_effect[] = { NOTE, FOR_EVER_HIGH, FOR_EVER_LOW };
+
+    put32(g_samples + 0x20, 1);    /* waves */
+    put32(g_samples + 0x24, 0x40); /* their detune bytes */
+    put32(g_samples + 0x28, 0x44); /* their fine tunes */
+    put32(g_samples + 0x2C, 0x48); /* their ALWaveTables' offsets */
+    g_samples[0x40] = 0x30;        /* no detune */
+    put32(g_samples + 0x48, 0x50);
+
+    put32(g_song + 0x04, 1);    /* lines */
+    put32(g_song + 0x0C, 0x40); /* the lines' streams */
+    put32(g_song + 0x10, 0x44); /* their volume streams: none */
+    put32(g_song + 0x14, 0x48); /* their bend streams: none */
+    put32(g_song + 0x20, 0x4C); /* the wave table: wave 0 is the bank's 0 */
+    put32(g_song + 0x24, 0x60); /* the master track */
+    put32(g_song + 0x40, 0x50);
+    memcpy(g_song + 0x50, line, sizeof(line));
+    memcpy(g_song + 0x60, master, sizeof(master));
+
+    put32(g_effects + 0x00, 6);            /* effects */
+    put32(g_effects + 0x14, 0x80);         /* the wave table */
+    put32(g_effects + 0x18 + 8 * 5, 0x90); /* effect 5's stream, priority 0 */
+    memcpy(g_effects + 0x90, short_effect, sizeof(short_effect));
+
+    put32(g_jingles + 0x00, 37);
+    put32(g_jingles + 0x14, 0x180);
+    put32(g_jingles + 0x18 + 8 * 36, 0x190);
+    memcpy(g_jingles + 0x190, endless_effect, sizeof(endless_effect));
+}
+
+/* libmus's musConfig as src/main/func_80003420.c fills it on the PC. */
+typedef struct {
+    int32_t control_flag;
+    int32_t channels;
+    void *sched;
+    int32_t thread_priority;
+    void *heap;
+    int32_t heap_length;
+    void *ptr;
+    void *wbk;
+    void *default_fxbank;
+    int32_t fifo_length;
+    int32_t syn_words[8];
+} TestMusConfig;
+
+/* The set-up as the game's func_80003420 does it. */
+static void sound_setup(void) {
+    TestMusConfig config;
+
+    make_banks();
+    memset(&config, 0, sizeof(config));
+    config.channels = 0x18;
+    config.ptr = g_samples;
+    config.wbk = (void *)(uintptr_t)0x1000;
+    config.default_fxbank = g_effects;
+    func_80026F60(&config);
+    func_80027D50(g_effects, g_samples);
+    func_80027CA0(g_jingles);
+    func_80027D50(g_jingles, g_samples);
+}
+
 /* Waits on the retraces' queue until the next retrace has come (the queue may still hold an older message). */
 static void next_retrace(void) {
     uint32_t before = game_sdk_retraces();
@@ -356,7 +446,7 @@ static int plays_for(int32_t handle, int count) {
 
     for (i = 0; i < count; i++) {
         next_retrace();
-        if (func_8002782C(handle) != 1) {
+        if (func_8002782C(handle) == 0) {
             return 0;
         }
     }
@@ -364,44 +454,59 @@ static int plays_for(int32_t handle, int count) {
 }
 
 static void sound_main(void) {
-    static uint8_t song[16];
-    int32_t a = func_80027214(song);
-    int32_t b = func_80027214(song);
+    int32_t a;
+    int32_t b;
     int32_t c;
     int32_t d;
     int32_t jingle;
-    int32_t effect = func_80027514(5, 0x80, 0x80, 1, -1);
-    int32_t other = func_80027494(5);
+    int32_t effect;
+    int32_t other;
+    uint32_t before;
     int i;
 
+    sound_setup();
+    a = func_80027214(g_song);
+    b = func_80027214(g_song);
+    effect = func_80027514(5, 0x80, 0x80, 1, -1);
+    other = func_80027494(5);
     func_80036B60(&g_clients_queue, g_clients_msgs, 2);
     func_80000D38(NULL, &g_client_record, &g_clients_queue);
     expect(a != 0 && b != 0 && effect != 0 && other != 0, "a song and an effect get a handle that is not 0");
     expect(a != b && effect != other && effect != a && effect != b, "every handle is new");
-    expect(func_8002782C(a) == 1 && func_8002782C(b) == 1 && func_800276F8(SONGS) == 2, "both songs play");
-    expect(func_80027884(a, 0x40) == 1 && func_80027A50(a, 10) == 1, "a song that plays takes a volume and an echo");
-    expect(func_8002782C(effect) == 0 && func_800276F8(EFFECTS) == 0, "an effect is over at once");
+    expect(func_8002782C(a) == SONG_CHANNELS && func_8002782C(b) == SONG_CHANNELS &&
+               func_800276F8(SONGS) == 2 * SONG_CHANNELS,
+           "both songs play, each on a channel for its line and one for its master track");
+    expect(func_80027884(a, 0x40) == SONG_CHANNELS && func_80027A50(a, 10) == SONG_CHANNELS,
+           "a song that plays takes a volume and an echo on each of its channels");
+    expect(func_8002782C(effect) == 1 && func_800276F8(EFFECTS) == 2, "the effects play");
     expect(func_8002782C(0) == 0 && func_80027778(0, 1) == 0, "handle 0 is nothing");
 
-    next_retrace(); /* the player's tick that lets the new songs go on */
+    next_retrace(); /* the player's tick that lets the new songs go on and starts the effects' notes */
     if (!control("endless")) {
-        expect(func_80027778(a, control("short") ? 2 : 3) == 1, "a stop starts the fade of a song that plays");
+        expect(func_80027778(a, control("short") ? 2 : 3) == SONG_CHANNELS,
+               "a stop starts the fade of a song that plays");
     }
-    expect(func_8002782C(a) == 1, "a song that fades still plays");
+    expect(func_8002782C(a) == SONG_CHANNELS, "a song that fades still plays");
+    expect(func_8002782C(effect) == 1, "an effect of 2 ticks plays after the first");
     expect(plays_for(a, 3), "a song stopped with speed 3 plays for 3 more retraces");
+    expect(func_8002782C(effect) == 0 && func_800276F8(EFFECTS) == 0, "and is over when its stream stops");
     next_retrace();
-    expect(func_8002782C(a) == 0 && func_800276F8(SONGS) == 1, "the song ended");
+    expect(func_8002782C(a) == 0 && func_800276F8(SONGS) == SONG_CHANNELS, "the song ended");
 
     func_80027778(b, 4);
     next_retrace();
     expect(func_80027778(b, 30) == 0, "a second stop does not start the fade again");
     func_8002762C(EFFECTS, 0);
-    expect(func_8002782C(b) == 1 && func_800276F8(EFFECTS) == 0, "stopping the effects leaves the songs");
-    expect(plays_for(b, 3), "the first stop's fade goes on");
+    effect = func_80027494(5);
+    func_8002762C(EFFECTS, 0);
+    expect(func_8002782C(b) == SONG_CHANNELS && func_8002782C(effect) == 1, "stopping the effects leaves the songs");
+    next_retrace();
+    expect(func_8002782C(effect) == 0, "an effect stopped with speed 0 ends at the player's next tick");
+    expect(plays_for(b, 2), "the first stop's fade goes on");
     next_retrace();
     expect(func_8002782C(b) == 0, "and ends after its speed and one more retraces");
 
-    d = func_80027214(song);
+    d = func_80027214(g_song);
     if (control("started")) {
         next_retrace();
     }
@@ -409,24 +514,27 @@ static void sound_main(void) {
     next_retrace();
     expect(func_8002782C(d) == 0, "a song stopped before the player's next tick ends at that tick, whatever the speed");
 
-    c = func_80027214(song);
+    c = func_80027214(g_song);
+    next_retrace();
     func_8002762C(SONGS | EFFECTS, 2);
+    before = game_sdk_retraces();
     for (i = 0; i < 100 && func_800276F8(SONGS | EFFECTS) != 0; i++) { /* func_800036DC's loop, without a wait */
     }
-    expect(func_8002782C(c) == 0 && game_sdk_retraces() > 0,
-           "asking in a loop lets the retraces come that end the fade");
+    expect(func_8002782C(c) == 0 && game_sdk_retraces() - before == 3,
+           "asking in a loop lets the 3 retraces come that end a fade of speed 2");
 
-    func_80027D38(song); /* the single bank, as func_800037EC sets it for a jingle */
+    func_80027D38(g_jingles); /* the single bank, as func_800037EC sets it for a jingle */
     jingle = func_80027494(36);
     other = func_80027494(5);
-    expect(func_8002782C(jingle) == 1 && func_8002782C(other) == 0,
-           "an effect of the single bank plays until it is stopped, the next effect not");
+    expect(func_8002782C(jingle) == 1 && func_8002782C(other) == 1,
+           "an effect of the single bank plays, and the next one is the default bank's");
+    next_retrace();
     func_8002762C(control("classes") ? EFFECTS : SONGS, 0);
     next_retrace();
     expect(func_8002782C(jingle) == 1 && func_800276F8(EFFECTS) == 1, "stopping the songs leaves the effects");
     func_8002762C(EFFECTS, 0);
     next_retrace();
-    expect(func_8002782C(jingle) == 0, "stopping the effects ends the jingle at the next tick");
+    expect(func_8002782C(jingle) == 0, "stopping the effects with speed 0 ends the jingle at the next tick");
 }
 
 static void test_sound(void) {

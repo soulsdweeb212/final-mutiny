@@ -27,6 +27,7 @@
 #include <SDL3/SDL.h>
 #include <spdlog/spdlog.h>
 
+#include "audio/sound_output.h"
 #include "fast/Fast3dWindow.h"
 #include "frame.h"
 #include "opengl_check.h"
@@ -46,6 +47,10 @@
 #include "ship/resource/ResourceManager.h"
 #include "ship/thread/ThreadPool.h"
 #include "ship/window/FileDrop.h"
+
+extern "C" {
+#include "audio/synth.h"
+}
 
 namespace fm {
 
@@ -358,8 +363,10 @@ LibUltraShip StartLibUltraShip(const char* program, bool withCrashHandler, int w
                                                    window, cvars);
     ctx->GetChildren().Add(deck);
 
-    // Sound is opened at LibUltraShip's default rate until the port plays the game's own sound.
-    auto audio = std::make_shared<Ship::Audio>(Ship::AudioSettings{}, config);
+    // The sound device is opened at the game's own rate (the synthesizer's, src/audio/synth.h); the device converts it.
+    Ship::AudioSettings audioSettings;
+    audioSettings.SampleRate = SYNTH_RATE;
+    auto audio = std::make_shared<Ship::Audio>(audioSettings, config);
     ctx->GetChildren().Add(audio);
     ctx->GetChildren().Add(std::make_shared<Ship::Events>());
     auto fileDrop = std::make_shared<Ship::FileDrop>(window);
@@ -395,6 +402,10 @@ LibUltraShip StartLibUltraShip(const char* program, bool withCrashHandler, int w
     }
     fileDrop->Init();
     audio->Init();
+    // The game's sound goes to the device from now on (src/audio/sound_output.h); without one it is made and dropped.
+    if (!OpenSoundOutput(ctx)) {
+        SPDLOG_WARN("No sound device: the game plays silent");
+    }
     bridge->UpdateCaches(ctx);
 
     // Game pads (XInput and other pads on Windows, any pad SDL knows on Linux). LibUltraShip starts SDL's game pad part
@@ -449,6 +460,7 @@ void StopLibUltraShip(LibUltraShip* lus) {
     if (WindowIsRunning()) {
         lus->window->Close();
     }
+    CloseSoundOutput();
     // Drop the bridge's global pointers before the parts they point to go away.
     lus->bridge->ClearCaches();
     *lus = {};

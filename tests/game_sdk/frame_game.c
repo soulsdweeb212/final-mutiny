@@ -180,6 +180,41 @@ extern s16 D_80043626;
 
 static s16 g_parts[4];
 
+static u32 song_word(const u8 *song, u32 at) {
+    return (u32)song[at] << 24 | (u32)song[at + 1] << 16 | (u32)song[at + 2] << 8 | song[at + 3];
+}
+
+/* How many channels libmus plays a song on, as MusAsk counts them: one for each line that has a stream (the song's
+ * header: the number of lines at +4, the offset of their streams' table at +0xC), and one for its master track (+0x24)
+ * if it has one. */
+static s32 song_channels(const u8 *song) {
+    u32 lines = song_word(song, 4);
+    u32 streams = song_word(song, 0xC);
+    s32 count = song_word(song, 0x24) != 0;
+    u32 line;
+
+    for (line = 0; line < lines; line++) {
+        count += song_word(song, streams + 4 * line) != 0;
+    }
+    return count;
+}
+
+#define SONG_PARTS_FIRST 0x2C1
+
+/* song_channels of the song resource id. */
+static s32 resource_song_channels(s32 id) {
+    static u8 song[0x4000];
+    ResDesc desc;
+
+    func_80003BD0(&desc, id);
+    frame_expect(desc.size > 0 && desc.size <= (s32)sizeof(song), "a song of the four parts fits the test's buffer");
+    if (desc.size <= 0 || desc.size > (s32)sizeof(song)) {
+        return -1;
+    }
+    func_80003C94(id, song);
+    return song_channels(song);
+}
+
 /* The retraces' queue of the songs' frames. */
 static u8 g_song_queue[0x18];
 static s32 g_song_msgs[2];
@@ -210,7 +245,7 @@ static s32 play(s32 song) {
             return frames;
         }
         if (fault("song-plays-on") && D_80043620 != 0) {
-            static u8 other[16];
+            static u8 other[0x2C]; /* a song's header with no line and no master track */
 
             D_80043620 = func_80027214(other);
         }
@@ -221,23 +256,19 @@ static s32 play(s32 song) {
 }
 
 void song_main(void) {
-    ResDesc desc;
     s32 id;
     s32 first;
+    s32 part_channels[4];
 
-    /* Two songs of one part each and one of four, all of them a small resource: nothing reads what is in it. */
-    for (id = 0x2C0; id <= (s32)RES_COUNT; id++) {
-        func_80003BD0(&desc, id);
-        if (desc.size > 0 && desc.size <= 0x1000) {
-            break;
-        }
-    }
-    for (first = 0; first < 4; first++) {
-        g_parts[first] = id;
+    /* Two songs of one part each, the song resource 0x2C1, and one of four: the game's own song of four parts, 0x2C1
+     * to 0x2C4 (route 2's), whose 24 channels fit in libmus's 28. */
+    for (id = 0; id < 4; id++) {
+        g_parts[id] = (s16)(SONG_PARTS_FIRST + id);
+        part_channels[id] = resource_song_channels(g_parts[id]);
     }
     D_800480D8[0] = -1;
-    D_800480D8[1] = id;
-    D_800480D8[2] = id;
+    D_800480D8[1] = SONG_PARTS_FIRST;
+    D_800480D8[2] = SONG_PARTS_FIRST;
     D_800480D8[3] = 0x4000 | 0x100 | 1;
     D_80048230[1] = g_parts;
     D_80048180[1] = D_80048180[2] = D_80048180[3] = 0x80;
@@ -258,15 +289,17 @@ void song_main(void) {
      * frame's call and has ended at the 17th; 15 frames later (D_80048508) the next song starts, at the 32nd. */
     first = play(1);
     frame_expect(first == 1, "the first song starts at once");
-    frame_expect(func_8000390C() == 1 && func_800276F8(2) == 1, "the first song plays");
+    frame_expect(func_8000390C() == 1 && func_800276F8(2) == part_channels[0], "the first song plays");
     first = play(2);
     frame_expect(first == 32, "the second song starts 15 frames after the first has faded out");
-    frame_expect(func_800276F8(2) == 1, "one song plays");
+    frame_expect(func_800276F8(2) == part_channels[0], "one song plays");
     /* The song of four parts loads at the 32nd frame as well, and is the current one after 16 frames of cross-fade
      * (D_8004850A). */
     first = play(3);
     frame_expect(first == 49, "the song of four parts starts 15 frames after the second has faded out");
-    frame_expect(func_800276F8(2) == 4 && func_8002782C(D_8004850C[3]) == 1, "its four parts play");
+    frame_expect(func_800276F8(2) == part_channels[0] + part_channels[1] + part_channels[2] + part_channels[3] &&
+                     func_8002782C(D_8004850C[3]) == part_channels[3],
+                 "its four parts play");
     /* The parts are asked about at the 17th frame, which sets D_80048508 again. */
     first = play(1);
     frame_expect(first == 33, "the first song starts again once the four parts have faded out");

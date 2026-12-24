@@ -91,6 +91,29 @@ void game_sdk_stop(void);
 /* How many retraces the game has waited for since game_sdk_run started. */
 uint32_t game_sdk_retraces(void);
 
+/* ---- Sound ----
+ * The game's libmus calls go to the port's music player (src/audio/music.h), which ticks once a retrace. */
+
+/* Someone watching the game's calls to libmus, as the sound log does: `call` after each call, with libmus's name for it,
+ * its count arguments (a pointer argument is left out) and its answer (0 for a function that gives none); `tick` before
+ * each tick of the player, with the retrace's number. Either may be NULL. Called on a game thread. */
+typedef struct {
+    void (*call)(void *user, const char *name, int count, const int32_t *arguments, int32_t answer);
+    void (*tick)(void *user, uint32_t retrace);
+    void *user;
+} GameSdkSoundWatch;
+
+/* Starts (or with NULL stops) watching; the record must stay as long as it is watched. */
+void game_sdk_set_sound_watch(const GameSdkSoundWatch *watch);
+
+/* Where the player's six synthesizer calls go (src/audio/music.h, MusicVoices; copied); NULL for nowhere. */
+struct MusicVoices;
+void game_sdk_set_sound_voices(const struct MusicVoices *voices);
+
+/* The player itself, for the tests and the sound log. */
+struct Music;
+struct Music *game_sdk_music(void);
+
 /* ---- The save file (src/game_saves.c) ----
  * The cartridge's 128 KiB flash chip kept in one file: the chip's bytes in the N64's order, as the game writes them.
  * A program that wants one calls game_saves_use_file before the game runs, and game_saves_flush at each frame's end

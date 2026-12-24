@@ -15,6 +15,8 @@
 #include <stdlib.h>
 #include <string.h>
 
+#include "audio/sound.h"
+#include "audio/sound_dump.h"
 #include "crash_report.h"
 #include "dev/dev_boot.h"
 #include "dev/dev_match.h"
@@ -33,16 +35,17 @@
 
 static const char USAGE[] =
     "Usage: final-mutiny [--res ID] [ROM]\n"
+    "       final-mutiny --sound-dump FOLDER [ROM]\n"
     "       final-mutiny --dev-match [--headless] [--seed N] [--matches N] [--match-file FILE] [--random-pads SEED]\n"
     "                    [--frame-cap N] [--stop-after N] [--no-idle-randoms] [--full-speed]\n"
     "                    [--match-log FILE] [--men-log FILE] [--res-log FILE]\n"
     "                    [--players N] [--pad-script FILE] [--pad-bot SEED] [--record-pads FILE] [--replay-pads FILE]\n"
-    "                    [--capture FOLDER --capture-frames N,N-N,...] [ROM]\n"
+    "                    [--capture FOLDER --capture-frames N,N-N,...] [--sound-wav FILE] [ROM]\n"
     "       final-mutiny-boot --dev-boot FRAMES [--headless] [--full-speed] [--no-idle-randoms] [--res-log FILE]\n"
     "                    [--error-log FILE] [--save-file FILE] [--seed-log FILE] [--hand-over FILE]\n"
-    "                    [--seed-at-menus SEED]\n"
+    "                    [--seed-at-menus SEED] [--sound-log FILE]\n"
     "                    [--pad-script FILE] [--record-pads FILE] [--replay-pads FILE] [--random-pads SEED]\n"
-    "                    [--capture FOLDER --capture-frames N,N-N,...] [ROM]\n";
+    "                    [--capture FOLDER --capture-frames N,N-N,...] [--sound-wav FILE] [ROM]\n";
 
 /* Reads a resource id written in hex with 0x (0x4C02) or in decimal (19458). Returns 0 if the text is not one. */
 static uint32_t parse_res_id(const char *text) {
@@ -237,7 +240,7 @@ static int boot_options(const DevMatchOptions *match, int players, uint32_t fram
 
     if (match_only) {
         fprintf(stderr, "--dev-boot takes --headless, --full-speed, --no-idle-randoms, --res-log, --error-log, "
-                        "--save-file, --seed-log, --hand-over, --seed-at-menus, --pad-script, --record-pads, "
+                        "--save-file, --seed-log, --hand-over, --seed-at-menus, --sound-log, --pad-script, --record-pads, "
                         "--replay-pads, --random-pads, --fault crash, fatal or save-write, --capture and "
                         "--capture-frames; the others are the developer match's\n");
         return 0;
@@ -272,6 +275,9 @@ int main(int argc, char **argv) {
     const char *save_file = NULL; /* --save-file FILE */
     const char *seed_log = NULL;  /* --seed-log FILE */
     const char *hand_over = NULL; /* --hand-over FILE */
+    const char *sound_dump_dir = NULL; /* --sound-dump FOLDER */
+    const char *sound_wav = NULL;      /* --sound-wav FILE */
+    const char *sound_log = NULL; /* --sound-log FILE */
     int has_menus_seed = 0;       /* --seed-at-menus SEED */
     uint32_t menus_seed = 0;
     DevMatchOptions match;
@@ -324,6 +330,12 @@ int main(int argc, char **argv) {
             seed_log = argv[++i];
         } else if (strcmp(argv[i], "--hand-over") == 0 && i + 1 < argc) {
             hand_over = argv[++i];
+        } else if (strcmp(argv[i], "--sound-dump") == 0 && i + 1 < argc) {
+            sound_dump_dir = argv[++i];
+        } else if (strcmp(argv[i], "--sound-wav") == 0 && i + 1 < argc) {
+            sound_wav = argv[++i];
+        } else if (strcmp(argv[i], "--sound-log") == 0 && i + 1 < argc) {
+            sound_log = argv[++i];
         } else if (strcmp(argv[i], "--seed-at-menus") == 0) {
             if (!option_number(argc, argv, &i, 0, &menus_seed)) {
                 return 1;
@@ -343,10 +355,13 @@ int main(int argc, char **argv) {
             rom_arg = argv[i];
         }
     }
-    if (((error_log != NULL || save_file != NULL || seed_log != NULL || hand_over != NULL || has_menus_seed) &&
+    if (((error_log != NULL || save_file != NULL || seed_log != NULL || hand_over != NULL || sound_log != NULL ||
+          has_menus_seed) &&
          !dev_boot) ||
         (match_options && !dev_match && !dev_boot) ||
         ((dev_match || dev_boot) && res_id != 0) ||
+        (sound_dump_dir != NULL && (dev_match || dev_boot || res_id != 0)) ||
+        (sound_wav != NULL && !dev_match && !dev_boot) ||
         (dev_match && dev_boot)) {
         fputs(USAGE, stderr);
         return 1;
@@ -375,6 +390,7 @@ int main(int argc, char **argv) {
         boot.save_file = save_file;
         boot.seed_log = seed_log;
         boot.hand_over = hand_over;
+        boot.sound_log = sound_log;
         boot.has_menus_seed = has_menus_seed;
         boot.menus_seed = menus_seed;
     }
@@ -434,7 +450,14 @@ int main(int argc, char **argv) {
         return 2;
     }
     printf("Status: supported ROM\n");
-    if (dev_match) {
+    /* The game's sound into a WAV file as it is made (src/audio/sound.h), when the run plays any. */
+    if (sound_wav != NULL && sound_capture_start(sound_wav) != 0) {
+        rom_free(&rom);
+        return 1;
+    }
+    if (sound_dump_dir != NULL) {
+        result = sound_dump(rom.data, rom.size, sound_dump_dir);
+    } else if (dev_match) {
 #ifdef FM_MATCH
         result = dev_match_run(&rom, &match);
 #endif
@@ -447,6 +470,8 @@ int main(int argc, char **argv) {
         run_game_loader(&rom, res_id);
 #endif
     }
+    sound_capture_stop();
+    sound_end();
     rom_free(&rom);
     return result;
 }

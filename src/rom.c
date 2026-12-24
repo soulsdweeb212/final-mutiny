@@ -195,6 +195,11 @@ void port_rom_read(void *dst, uint32_t src, uint32_t size) {
     memcpy(dst, g_game_rom + src, size);
 }
 
+const uint8_t *rom_attached(size_t *size) {
+    *size = g_game_rom_size;
+    return g_game_rom;
+}
+
 const char *rom_status_text(RomStatus status) {
     switch (status) {
     case ROM_OK: return "ok";

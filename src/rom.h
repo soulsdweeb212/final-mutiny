@@ -54,6 +54,9 @@ void rom_free(Rom *rom);
  * the supported ROM (FM_ROM_SHA1), already checked by rom_load or rom_load_memory; any other stops the program. */
 void rom_attach(const Rom *rom);
 
+/* The ROM that the game's code reads (rom_attach), and its size, or NULL when there is none. */
+const uint8_t *rom_attached(size_t *size);
+
 const char *rom_status_text(RomStatus status);
 const char *rom_order_text(RomByteOrder order);
 

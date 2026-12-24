@@ -94,6 +94,9 @@ static struct {
     int menus_seeded;  /* --seed-at-menus has set the seed */
     FILE *seed_log;
     int seed_log_failed;
+    FILE *sound_log;
+    int sound_log_failed;
+    uint32_t sound_ticks; /* the music player's ticks so far, for the sound log */
 } g;
 
 static void fail(const char *what) {
@@ -128,6 +131,53 @@ static void write_seed(void) {
         g.seed_log_failed = 1;
     }
 }
+
+/* The game's calls to libmus (--sound-log), as the notes' nm_sound.js writes the original's: "a TICK FRAME NAME ARGS"
+ * and, for a call that answers, "r TICK FRAME NAME VALUE", TICK the music player's ticks so far (one a retrace on the
+ * PC, so not Project64's). A bank or a song is not written, only the call's name. */
+static int answers(const char *name) {
+    static const char *const silent[] = { "MusInitialize", "MusSetMasterVolume", "MusStop", "MusPtrBankInitialize",
+                                          "MusFxBankInitialize", "MusFxBankSetSingle", "MusFxBankSetPtrBank",
+                                          "func_80029CC4" };
+    size_t i;
+
+    for (i = 0; i < sizeof(silent) / sizeof(silent[0]); i++) {
+        if (strcmp(name, silent[i]) == 0) {
+            return 0;
+        }
+    }
+    return 1;
+}
+
+static void on_sound_call(void *user, const char *name, int count, const int32_t *arguments, int32_t answer) {
+    const uint32_t frame = port_frame();
+    int i;
+    int failed;
+
+    (void)user;
+    if (g.sound_log == NULL) {
+        return;
+    }
+    failed = fprintf(g.sound_log, "a %u %u %s", g.sound_ticks, frame, name) < 0;
+    for (i = 0; i < count; i++) {
+        failed |= fprintf(g.sound_log, " %d", (int)arguments[i]) < 0;
+    }
+    failed |= fputc('\n', g.sound_log) == EOF;
+    if (answers(name)) {
+        failed |= fprintf(g.sound_log, "r %u %u %s %d\n", g.sound_ticks, frame, name, (int)answer) < 0;
+    }
+    if (failed) {
+        g.sound_log_failed = 1;
+    }
+}
+
+static void on_sound_tick(void *user, uint32_t retrace) {
+    (void)user;
+    (void)retrace;
+    g.sound_ticks++;
+}
+
+static const GameSdkSoundWatch g_sound_watch = { on_sound_call, on_sound_tick, NULL };
 
 static void on_load(void *user, uint32_t frame, uint32_t id) {
     (void)user;
@@ -376,6 +426,14 @@ static int open_all(const DevBootOptions *options) {
             return 1;
         }
     }
+    if (options->sound_log != NULL) {
+        g.sound_log = log_file_open(options->sound_log, "a %*u %*u Mus%n");
+        if (g.sound_log == NULL) {
+            printf("dev-boot: FAIL: %s: %s\n", options->sound_log, log_file_error());
+            return 1;
+        }
+        game_sdk_set_sound_watch(&g_sound_watch);
+    }
     if (options->hand_over != NULL && !hand_over_open(options->hand_over)) {
         printf("dev-boot: FAIL: %s: %s\n", options->hand_over, log_file_error());
         return 1;
@@ -400,6 +458,14 @@ static void close_all(void) {
     g.seed_log = NULL;
     if (g.seed_log_failed) {
         fail("the seed log could not be written");
+    }
+    game_sdk_set_sound_watch(NULL);
+    if (g.sound_log != NULL && fclose(g.sound_log) != 0) {
+        g.sound_log_failed = 1;
+    }
+    g.sound_log = NULL;
+    if (g.sound_log_failed) {
+        fail("the sound log could not be written");
     }
     if (!hand_over_close()) {
         fail("the hand-over log could not be written");

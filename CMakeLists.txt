@@ -168,9 +168,15 @@ add_library(fm_core STATIC
     src/overlay.c
     src/game_data.c
     src/game_sdk.c
+    src/audio/music.c
     src/game_saves.c
     src/res_convert.c
-    src/dev/retrace_clock.c)
+    src/dev/retrace_clock.c
+    src/audio/sound.c
+    src/audio/sound_bank.c
+    src/audio/sound_dump.c
+    src/audio/synth.c
+    src/audio/vadpcm.c)
 # The game's threads (src/game_sdk.c) are threads of the system: pthreads, or Windows' own.
 find_package(Threads REQUIRED)
 # The crash report (src/crash_report.c) looks up the names of functions, which needs libdl on some Linux systems.
@@ -274,6 +280,21 @@ if(BUILD_TESTING)
     add_test(NAME rom_check COMMAND test_rom)
     set_tests_properties(rom_check PROPERTIES SKIP_RETURN_CODE 77)
 
+    # The sample banks and the ADPCM decoder, and the synthesizer (tests/sound/bank.c and tests/sound/synth.c say what
+    # they check); skipped without the ROM. Each control plants a fault, which the test must report.
+    foreach(test sound_bank sound_synth)
+        string(REPLACE "sound_" "" test_file ${test})
+        add_executable(${test} tests/sound/${test_file}.c)
+        target_link_libraries(${test} PRIVATE fm_core $<$<PLATFORM_ID:Linux>:m>)
+        fm_strict(${test})
+        add_test(NAME ${test} COMMAND ${test})
+        set_tests_properties(${test} PROPERTIES SKIP_RETURN_CODE 77)
+    endforeach()
+    # The synthesizer against a Project64 recording of the original (tests/sound/replay.c says how): a tool, not a test.
+    add_executable(synth_replay tests/sound/replay.c)
+    target_link_libraries(synth_replay PRIVATE fm_core $<$<PLATFORM_ID:Linux>:m>)
+    fm_strict(synth_replay)
+
     # The port's Nintendo and sound functions without game code (tests/game_sdk/main.c says what it checks): no ROM
     # needed. Each of its controls plants a fault, which the test must report or the port must stop at.
     add_executable(game_sdk tests/game_sdk/main.c)
@@ -297,6 +318,38 @@ if(BUILD_TESTING)
     fm_control(game_sdk no-pak "FAIL: a controller with a Rumble Pak")
     fm_control(game_sdk kept "FAIL: a controller taken out stops its motor")
     fm_control(game_sdk unheld "FAIL: a hold stops the motors")
+    fm_control(sound_bank flip "FAIL: the checksum of the decoded samples")
+    fm_control(sound_bank tune "FAIL: the tunes")
+    fm_control(sound_synth no-loop "FAIL: loop")
+    fm_control(sound_synth pitch "FAIL: pitch 2.0")
+    fm_control(sound_synth late "FAIL: tick: ")
+    fm_control(sound_synth pan "FAIL: pan 0")
+    fm_control(sound_synth steps "FAIL: fall")
+
+    # The game's libmus calls from a recording of the original (Project64), played on the port's music player
+    # (tests/music/replay.c): a development tool for tools/sound_compare.py, not a test (the recordings stay outside the
+    # repository).
+    add_executable(music_replay tests/music/replay.c)
+    target_link_libraries(music_replay PRIVATE fm_core)
+    fm_strict(music_replay)
+    set(music_replay_sound "")
+    if(EXISTS ${CMAKE_SOURCE_DIR}/src/audio/sound.c)
+        # With the synthesizer (src/audio/sound.c): --sound WAV makes the recording's sound on it too, and the test
+        # compares it with the recording's.
+        target_compile_definitions(music_replay PRIVATE FM_MUSIC_REPLAY_SOUND)
+        set(music_replay_sound --sound)
+    endif()
+    # With FM_SOUND_RECORDING set to such a recording's folder, the player must give the original's answers and
+    # synthesizer calls (tests/music/replay_test.py); without it the test is skipped. Its control writes one pitch off.
+    if(Python3_FOUND)
+        add_test(NAME music_replay COMMAND ${Python3_EXECUTABLE} ${CMAKE_SOURCE_DIR}/tests/music/replay_test.py
+                 $<TARGET_FILE:music_replay> ${music_replay_sound})
+        set_tests_properties(music_replay PROPERTIES SKIP_RETURN_CODE 77)
+        add_test(NAME music_replay_detects_pitch COMMAND ${Python3_EXECUTABLE}
+                 ${CMAKE_SOURCE_DIR}/tests/music/replay_test.py $<TARGET_FILE:music_replay> --fault pitch)
+        set_tests_properties(music_replay_detects_pitch PROPERTIES SKIP_RETURN_CODE 77
+                             PASS_REGULAR_EXPRESSION "FAIL: the player differs from the original")
+    endif()
 
     # The clock that paces the match in its window (tests/retrace_clock/main.c says what it checks), with a time of the
     # test's own. Each control plants a fault, which the test must report.
@@ -494,7 +547,7 @@ if(FM_BUILD_HELLO)
     # builds display lists must use the same one. Its headers include <windows.h> on Windows, whose min and max macros
     # would break std::min and std::max. f3d_o2r: the programs open f3d.o2r, LibUltraShip's shaders, when they start.
     add_library(fm_window STATIC src/context.cpp src/frame.cpp src/opengl_check.cpp src/debug.cpp src/frame_chain.cpp
-                                 src/pad_ports.cpp src/dev/match_window.cpp)
+                                 src/pad_ports.cpp src/dev/match_window.cpp src/audio/sound_output.cpp)
     target_link_libraries(fm_window PUBLIC libultraship PRIVATE fm_core)
     target_include_directories(fm_window PUBLIC src)
     target_compile_definitions(fm_window PUBLIC F3DEX_GBI_2 $<$<PLATFORM_ID:Windows>:NOMINMAX>)

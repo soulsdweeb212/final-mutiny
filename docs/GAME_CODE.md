@@ -128,8 +128,8 @@ The port provides the game with:
   is no handle stops the program instead of leading somewhere;
 - `port_overlay_load` (`src/overlay.c`): what is left of loading an overlay (below);
 - the functions of Nintendo's system library and of the sound library that the match calls (`src/game_sdk.c`):
-  messages, threads, the controllers, the retraces, the graphics tasks and the songs, which fade out over libmus's
-  ticks, one a retrace. A program that runs the game
+  messages, threads, the controllers, the retraces, the graphics tasks, and libmus's functions, which drive the port's
+  music player (`src/audio/music.c`, [below](#the-sound)), one tick a retrace. A program that runs the game
   gives `src/game_sdk.h` its hooks: one draws a display list, one waits for the next retrace, one fills in the
   controllers. Only one of the game's threads runs at a time, as on the N64, so two runs with the same input do the
   same. The random numbers that the N64's idle thread draws while the game waits are one for each frame here
@@ -732,6 +732,35 @@ reads it). Their controls must fail the check: without `--save-file` no file is 
 (`round-trip-fresh`); a short file in the N64's order is refused and the game finds no save
 (`project64-unturned`); without the fault the options reach the file (`atomic-no-fault`).
 
+## The sound
+
+The game plays its songs and effects with Nintendo's music library libmus (a release close to 3.14), which the port
+replaces with its own player, `src/audio/music.c`, written from the decompiled libmus functions
+(`src/main/func_80026D40.c` to `func_8002A614.c`; each function of the player names the one it follows). It reads the
+game's banks and songs where the game loaded them, big-endian, runs the songs' and effects' commands, and drives the
+synthesizer through the six calls of n_audio that libmus makes (`MusicVoices` in `src/audio/music.h`). It ticks once a
+retrace, before the game's threads go on, as the N64's audio thread runs it; the game waits on it (a song stopped with
+speed s ends after s + 1 ticks; the next song starts 15 frames after the old one has ended).
+
+How it was compared with the original (Project64, the decompilation's step 18 notes; the recordings hold sound made
+from the ROM and stay outside this repository):
+- `nm_sound.js` records in Project64 the game's libmus calls and their answers, libmus's synthesizer calls and the
+  audio buffers, each with the number of player ticks so far (`calls.txt`, `audio.raw`, the songs as started).
+- `music_replay DIR OUT` (`tests/music/replay.c`) plays the recording's game calls on the port's player, each between
+  the same two ticks, and writes the answers and synthesizer calls in the recording's format; `tools/sound_compare.py
+  DIR --port OUT` compares them line by line. Along route 1 into the match (13,127 ticks) all 22,136 synthesizer calls
+  and all 491 answers are the original's; to frame 8000, 3,400 frames into the match, all 30,892 and 632. With the
+  synthesizer, `music_replay --sound WAV DIR OUT` also makes the sound, in the recording's own audio frames, so that it
+  lines up with the recording's sample for sample: every 5 seconds of it is alike the original's (0.98 at the least,
+  0.999 on average) and as loud (within 0.1 dB). `ctest -R music_replay` does this when `FM_SOUND_RECORDING` names such
+  a recording (skipped otherwise); its control `music_replay_detects_pitch` writes one pitch off and must fail.
+- `final-mutiny-boot --dev-boot ... --sound-log FILE` logs the game's calls and answers on the PC with their frames, and
+  `tools/sound_compare.py DIR --game FILE` compares them with the recording's frame by frame from overlay 3's load (the
+  original's frame + 670, as `tests/dev_boot/route.py` counts them). Along route 1 the calls and answers are the
+  original's but at the two overlay loads (the versus screen, the match), where Project64's player ticks on while the
+  game loads and the PC loads in no time, so a fade has ended there in Project64 and not yet on the PC (the game then
+  asks and stops once more, and the next song comes a frame later: route.py's `MUSIC_LATER`).
+
 ## Tests of the match's parts
 
 None of them opens a window, and each planted mistake, a test of its own, must be reported:
@@ -741,7 +770,8 @@ None of them opens a window, and each planted mistake, a test of its own, must b
 | `slots` | `tests/slots` | The handles' rules, also from several threads. No ROM. |
 | `game_vars_fill`, `game_vars_tool` | `tests/game_vars` | The filling and `tools/game_vars.py`, on a small map of the test's own. No ROM. |
 | `game_vars`, `game_vars_reload` | `tests/game_vars` | All variables after the fill, compared by a separate reader in Python; then overlay 4 loaded again after every variable was overwritten. |
-| `game_sdk` | `tests/game_sdk/main.c` | The system and sound functions by themselves, the Rumble Pak's too. No ROM. |
+| `game_sdk` | `tests/game_sdk/main.c` | The system and sound functions by themselves, the Rumble Pak's too, the music player on small banks and a song of the test's own. No ROM. |
+| `music_replay` | `tests/music/replay_test.py` | The music player against a recording of the original ([The sound](#the-sound)); skipped without one. |
 | `game_sdk_frame` | `tests/game_sdk/frame.c` | The same under the game's own render thread, animation reader, songs, controllers and Rumble Pak motors. |
 | `save_order` | `tests/save_order` | The flash save in the N64's byte order under the boot's game files: the pages that the game's save code writes to the port's flash chip (numbers big-endian, the N64's checksums), the save read back, and the run's block of the save image, against values worked out from the assembly. |
 | `res_convert` | `tests/res_convert` | Every resource of the match, of the developer boot, of the menus (overlay 3) and of create-a-wrestler (overlay 5), and the game's functions that read them (overlays 1, 2 and 5's too) beside the ROM's own instructions, which a small interpreter runs; the menus' backdrop tiles stay big-endian. |
