@@ -7,6 +7,10 @@
  *   deadlock   waits for a message that nobody sends: the program stops and names the thread and the queue
  *   no-queue   sends to a queue that was never created: the program stops
  *   endless    a song that nobody stops: "FAIL: the song ended"
+ *   short      a song stopped with speed 2 where the test counts on 3: "FAIL: a song stopped with speed 3 plays"
+ *   classes    MusStop with the effects' flag where the test stops the songs: "FAIL: stopping the songs leaves the
+ *              effects"
+ *   started    a retrace between a song's start and its stop: "FAIL: a song stopped before the player's next tick"
  *   dropped    a thread waits on the retraces' queue for a message that never comes: the program stops
  *   idle       two random numbers where one is due: "FAIL: a random number for every second retrace"
  *   stick      the hook gives the stick's two numbers in the wrong order: "FAIL: the hook's buttons and stick"
@@ -333,45 +337,107 @@ static void test_rumble(void) {
 
 /* ---- Sound ---- */
 
-/* Asks until nothing plays, but not for ever. */
-static int song_ends(int32_t handle) {
-    int i;
+#define EFFECTS 1 /* libmus's MUSFLAG_EFFECTS */
+#define SONGS 2   /* libmus's MUSFLAG_SONGS */
 
-    for (i = 0; i < 1000; i++) {
-        if (func_8002782C(handle) == 0) {
-            return 1;
-        }
+/* Waits on the retraces' queue until the next retrace has come (the queue may still hold an older message). */
+static void next_retrace(void) {
+    uint32_t before = game_sdk_retraces();
+    int32_t msg;
+
+    while (game_sdk_retraces() == before) {
+        func_80036CD0(&g_clients_queue, &msg, 1);
     }
-    return 0;
 }
 
-static void test_sound(void) {
+/* Whether handle still plays after each of the next count retraces. */
+static int plays_for(int32_t handle, int count) {
+    int i;
+
+    for (i = 0; i < count; i++) {
+        next_retrace();
+        if (func_8002782C(handle) != 1) {
+            return 0;
+        }
+    }
+    return 1;
+}
+
+static void sound_main(void) {
     static uint8_t song[16];
     int32_t a = func_80027214(song);
     int32_t b = func_80027214(song);
+    int32_t c;
+    int32_t d;
+    int32_t jingle;
     int32_t effect = func_80027514(5, 0x80, 0x80, 1, -1);
     int32_t other = func_80027494(5);
+    int i;
 
+    func_80036B60(&g_clients_queue, g_clients_msgs, 2);
+    func_80000D38(NULL, &g_client_record, &g_clients_queue);
     expect(a != 0 && b != 0 && effect != 0 && other != 0, "a song and an effect get a handle that is not 0");
     expect(a != b && effect != other && effect != a && effect != b, "every handle is new");
-    expect(func_8002782C(a) == 1 && func_8002782C(b) == 1 && func_800276F8(3) == 2, "both songs play");
+    expect(func_8002782C(a) == 1 && func_8002782C(b) == 1 && func_800276F8(SONGS) == 2, "both songs play");
     expect(func_80027884(a, 0x40) == 1 && func_80027A50(a, 10) == 1, "a song that plays takes a volume and an echo");
-    expect(func_8002782C(effect) == 0 && func_800276F8(2) == 0, "an effect is over at once");
+    expect(func_8002782C(effect) == 0 && func_800276F8(EFFECTS) == 0, "an effect is over at once");
     expect(func_8002782C(0) == 0 && func_80027778(0, 1) == 0, "handle 0 is nothing");
+
+    next_retrace(); /* the player's tick that lets the new songs go on */
     if (!control("endless")) {
-        func_80027778(a, 30);
+        expect(func_80027778(a, control("short") ? 2 : 3) == 1, "a stop starts the fade of a song that plays");
     }
-    expect(song_ends(a), "the song ended");
-    expect(func_8002782C(b) == 1, "the other song plays on");
-    func_8002762C(2, 0);
-    expect(func_800276F8(1) >= 1, "stopping the effects leaves the songs");
-    func_8002762C(3, 2);
-    expect(func_800276F8(3) == 0 && song_ends(b), "stopping everything ends the other song");
+    expect(func_8002782C(a) == 1, "a song that fades still plays");
+    expect(plays_for(a, 3), "a song stopped with speed 3 plays for 3 more retraces");
+    next_retrace();
+    expect(func_8002782C(a) == 0 && func_800276F8(SONGS) == 1, "the song ended");
+
+    func_80027778(b, 4);
+    next_retrace();
+    expect(func_80027778(b, 30) == 0, "a second stop does not start the fade again");
+    func_8002762C(EFFECTS, 0);
+    expect(func_8002782C(b) == 1 && func_800276F8(EFFECTS) == 0, "stopping the effects leaves the songs");
+    expect(plays_for(b, 3), "the first stop's fade goes on");
+    next_retrace();
+    expect(func_8002782C(b) == 0, "and ends after its speed and one more retraces");
+
+    d = func_80027214(song);
+    if (control("started")) {
+        next_retrace();
+    }
+    func_80027778(d, 30);
+    next_retrace();
+    expect(func_8002782C(d) == 0, "a song stopped before the player's next tick ends at that tick, whatever the speed");
+
+    c = func_80027214(song);
+    func_8002762C(SONGS | EFFECTS, 2);
+    for (i = 0; i < 100 && func_800276F8(SONGS | EFFECTS) != 0; i++) { /* func_800036DC's loop, without a wait */
+    }
+    expect(func_8002782C(c) == 0 && game_sdk_retraces() > 0,
+           "asking in a loop lets the retraces come that end the fade");
+
+    func_80027D38(song); /* the single bank, as func_800037EC sets it for a jingle */
+    jingle = func_80027494(36);
+    other = func_80027494(5);
+    expect(func_8002782C(jingle) == 1 && func_8002782C(other) == 0,
+           "an effect of the single bank plays until it is stopped, the next effect not");
+    func_8002762C(control("classes") ? EFFECTS : SONGS, 0);
+    next_retrace();
+    expect(func_8002782C(jingle) == 1 && func_800276F8(EFFECTS) == 1, "stopping the songs leaves the effects");
+    func_8002762C(EFFECTS, 0);
+    next_retrace();
+    expect(func_8002782C(jingle) == 0, "stopping the effects ends the jingle at the next tick");
+}
+
+static void test_sound(void) {
+    game_sdk_set_hooks(NULL);
+    game_sdk_run(sound_main, NULL);
 }
 
 int main(int argc, char **argv) {
-    static const char *const controls[] = { "swap",  "deadlock", "no-queue", "endless", "dropped",
-                                            "idle", "stick",    "no-pak",   "kept",    "unheld" };
+    static const char *const controls[] = { "swap",  "deadlock", "no-queue", "endless", "short",
+                                            "classes", "started", "dropped", "idle", "stick", "no-pak",
+                                            "kept",    "unheld" };
     size_t i;
 
     exit_on_abort();
@@ -384,8 +450,8 @@ int main(int argc, char **argv) {
     }
     if (argc > 2 || (argc == 2 && g_control[0] == '\0')) {
         fprintf(stderr,
-                "usage: game_sdk [swap | deadlock | no-queue | endless | dropped | idle | stick | no-pak | kept | "
-                "unheld]\n");
+                "usage: game_sdk [swap | deadlock | no-queue | endless | short | classes | started | dropped | idle | "
+                "stick | no-pak | kept | unheld]\n");
         return 2;
     }
     if (control("no-queue")) {

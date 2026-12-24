@@ -1,7 +1,7 @@
 # The test of the resources' byte order (main.c says what it checks), included by CMakeLists.txt. It is a program of its
 # own: it takes the port's ROM reader, heap and src/res_convert.c, and the game files that read resources (the match
-# program's, then those of overlays 1 and 2 that the developer boot adds), and defines the few variables that those
-# use, so it needs neither the rest of the game nor LibUltraShip.
+# program's, then those of overlays 1 and 2 that the developer boot adds, and overlay 5's readers of create-a-wrestler's
+# tables), and defines the few variables that those use, so it needs neither the rest of the game nor LibUltraShip.
 set(FM_RES_TEST_FILES
     main/bcopy main/bits_read main/bzero main/func_80003AB0 main/func_80003BD0 main/func_80003C94 main/func_80003D64
     main/func_800007D4 main/func_8000062C main/func_8000093C main/func_800063BC main/func_80007E40 main/func_80007F94
@@ -14,7 +14,11 @@ set(FM_RES_TEST_FILES
     ovl4/func_80130878
     ovl1/func_800DD6F4_ovl1 ovl1/func_800DD740_ovl1 ovl1/func_800DF938_ovl1 ovl1/func_800E0660_ovl1
     ovl1/func_800E7188_ovl1 ovl1/func_800E74B8_ovl1 ovl1/func_800E7558_ovl1 ovl1/func_800E75E0_ovl1
-    ovl1/func_800E7644_ovl1 ovl1/func_800E83A0_ovl1 ovl2/func_8010CC10_ovl2)
+    ovl1/func_800E7644_ovl1 ovl1/func_800E83A0_ovl1 ovl2/func_8010CC10_ovl2
+    main/func_8003D7C0 ovl5/func_801084CC_ovl5 ovl5/func_8011B2CC_ovl5 ovl5/func_8011B518_ovl5
+    ovl5/func_8011B63C_ovl5 ovl5/func_8011B760_ovl5 ovl5/func_8011B87C_ovl5 ovl5/func_8011B998_ovl5
+    ovl5/func_8011BB20_ovl5 ovl5/func_8011BE74_ovl5 ovl5/func_801272A4_ovl5 ovl5/func_801286E0_ovl5
+    ovl5/func_80128750_ovl5 ovl5/func_80130C6C_ovl5)
 list(TRANSFORM FM_RES_TEST_FILES REPLACE "(.+)" "${FM_DECOMP_DIR}/src/\\1.c")
 add_library(res_convert_game OBJECT ${FM_RES_TEST_FILES})
 fm_game_code(res_convert_game)
@@ -22,7 +26,8 @@ if(CMAKE_C_COMPILER_ID MATCHES "Clang")
     # Clang warns about each call of a function that was declared without its parameters, which the game's C has.
     target_compile_options(res_convert_game PRIVATE -Wno-unknown-warning-option -Wno-deprecated-non-prototype)
 endif()
-add_library(res_convert_readers OBJECT ${CMAKE_CURRENT_LIST_DIR}/readers.c ${CMAKE_CURRENT_LIST_DIR}/boot_readers.c)
+add_library(res_convert_readers OBJECT ${CMAKE_CURRENT_LIST_DIR}/readers.c ${CMAKE_CURRENT_LIST_DIR}/boot_readers.c
+            ${CMAKE_CURRENT_LIST_DIR}/editor_readers.c)
 fm_game_code(res_convert_readers)
 target_include_directories(res_convert_readers PRIVATE src)
 target_compile_options(res_convert_readers PRIVATE ${FM_GAME_WARNINGS})
@@ -50,7 +55,8 @@ foreach(fault
         "sheets|FAIL: text sheets"
         "pictures|FAIL: menu pictures"
         "frames|FAIL: frame bank"
-        "lists|FAIL: text banks and move lists")
+        "lists|FAIL: text banks and move lists"
+        "editor|FAIL: editor tables")
     string(REPLACE "|" ";" fault "${fault}")
     list(GET fault 0 name)
     list(GET fault 1 message)

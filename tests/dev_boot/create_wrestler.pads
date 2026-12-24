@@ -1,0 +1,38 @@
+# Create-a-wrestler into a match (the decompilation's step 16 notes, pj64cap/ROUTES.md, "Route 4"): route 2 into the
+# Mall and Superstar Options; down (held 2 frames, so the cursor steps once) to Create a Superstar and A; A on Save Data
+# Select's first slot ("Data 1", empty); Start in the editor ("Decision") with its default choices; left to "Yes" and A
+# on "Would you like to save this superstar?"; B, B out of the Mall (overlays 1 and 3 load); L, L to Multi Play;
+# Exhibition, Single Match, 1P vs CPU, RAW is WAR, the default rules; on Superstar Select L to the page EDIT 1, A on the
+# new wrestler for 1P and A again for the CPU (the same wrestler); the versus screen, the arena's opening view and the
+# match, with A every 80 frames. Controller 1. As in route1.pads, each press is the original's frame + 670.
+4290 START 5
+4370 A 5
+4470 R 5
+4550 R 5
+4630 A 5
+4730 A 5
+4810 DDOWN 2
+4870 A 5
+4970 A 5
+5170 START 5
+5230 DLEFT 5
+5290 A 5
+5370 B 5
+5450 B 5
+5570 L 5
+5650 L 5
+5730 A 5
+5810 A 5
+5890 A 5
+5970 A 5
+6050 A 5
+6150 L 5
+6230 A 5
+6310 A 5
+6390 A 5
+6470 A 5
+6550 A 5
+6630 A 5
+6710 A 5
+6790 A 5
+6870 A 5

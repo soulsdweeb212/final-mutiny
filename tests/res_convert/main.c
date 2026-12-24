@@ -10,7 +10,8 @@
  *    for the same functions in a small interpreter (n64.c), and compares what they leave: those of the match program
  *    (readers.c), then those of overlays 1 and 2 that the developer boot adds (boot_readers.c).
  * And the menus' backdrops (RES_BACKDROP_TILE), whose first ids it reads from overlay 3's table in the ROM: each
- * backdrop's 40 resources, with their sizes, and their palettes and texels as the ROM has them once loaded.
+ * backdrop's 40 resources, with their sizes, and their palettes and texels as the ROM has them once loaded. Part 3
+ * also runs overlay 5's readers of create-a-wrestler's lists and tables (editor_readers.c).
  *
  * It needs the ROM and the decompilation, so CI never runs it. Without a ROM it ends with exit code 77, which CTest
  * reports as skipped.
@@ -24,7 +25,8 @@
  *   are converted too) and pose (one bit of each piece of an animation changed) for part 3, which then runs without
  *   parts 1 and 2 (the backdrops are checked with every fault); and for the developer boot's kinds, also part 3:
  *   sheets (the text sheets' offsets left as the ROM has them), pictures (the same for the "TEX" pictures' headers),
- *   frames (the same for the frame bank's offsets) and lists (the same for resources 0x68 and 0x69).
+ *   frames (the same for the frame bank's offsets) and lists (the same for resources 0x68 and 0x69); and for
+ *   create-a-wrestler's kind, also part 3: editor (its lists and tables turned as if they held 16-bit numbers).
  * Exit code: 0 passed, 1 failed, 2 wrong arguments, 77 skipped (no ROM). */
 #include <stdarg.h>
 #include <stdio.h>
@@ -64,13 +66,14 @@ typedef enum {
     FAULT_PICTURES,
     FAULT_FRAMES,
     FAULT_LISTS,
+    FAULT_EDITOR,
     FAULT_COUNT
 } Fault;
 
 /* The names of the faults for --fault, in the order of Fault. */
 static const char *const kFaultNames[FAULT_COUNT] = { "",         "none", "twice",  "layout",   "backdrops",
                                                       "halves",   "names", "palettes", "pose", "sheets",
-                                                      "pictures", "frames", "lists" };
+                                                      "pictures", "frames", "lists", "editor" };
 
 static Fault g_fault;
 static Rom g_rom;
@@ -141,6 +144,10 @@ void port_res_loaded(uint32_t id, void *buf, int32_t size) {
                size == BACKDROP_PALETTE_SIZE + BACKDROP_TILE_SIZE) {
         for (i = 0; i < BACKDROP_PALETTE_SIZE; i += 2) {
             swap2(p + i); /* the palette's colours turned, as if they were plain numbers */
+        }
+    } else if (g_fault == FAULT_EDITOR && res_kind(id) == RES_EDITOR_TABLE) {
+        for (i = 0; i + 1 < size; i += 2) {
+            swap2(p + i); /* turned as if the table held 16-bit numbers */
         }
     } else if (undoes_conversion(g_fault, id)) {
         res_convert(id, p, size); /* a second conversion turns the numbers back to the ROM's order */
@@ -254,12 +261,16 @@ static int good_mesh(const uint8_t *b, uint32_t size) {
 
 static int good_picture(const uint8_t *b, uint32_t size) {
     uint32_t pixels = (b[0] + 1u) * (b[1] + 1u);
+    int severalOf4Bits;
 
     if (size == 0x20 || size == 0x40 || size == 0x200 || size == 0x400) {
         return 1; /* a palette: any numbers will do */
     }
+    /* Overlay 5's backgrounds and letters hold more 4-bit texels than their header says, a whole number of pictures of
+     * its size (src/res_convert.c, RES_PICTURE). */
+    severalOf4Bits = b[2] == 0 && size > 8 && (size - 8) % (pixels / 2) == 0;
     /* 0x10B1 and 0x10ED say 8 bits and have 4. */
-    return b[2] <= 1 && (size - 8 == pixels / (b[2] ? 1 : 2) || (b[2] && size - 8 == pixels / 2));
+    return b[2] <= 1 && (size - 8 == pixels / (b[2] ? 1 : 2) || (b[2] && size - 8 == pixels / 2) || severalOf4Bits);
 }
 
 /* The head and whole poses. A pose is 19 entries: an angle word, and, when its bit 31 is set, a place behind it, 3
@@ -394,6 +405,93 @@ static int good_unlocks(const uint8_t *b, uint32_t size) {
     return size >= 6 && size % 6 == 0 && be(b + size - 6, 4) == 0xFFFFFFFFu && be(b + size - 2, 2) == 0xFFFF;
 }
 
+/* ---- Create-a-wrestler's lists and tables (RES_EDITOR_TABLE): each walked as its readers walk it ---- */
+
+/* The place after the string that starts at at, or size when it has no end inside the resource. */
+static uint32_t after_name(const uint8_t *b, uint32_t size, uint32_t at) {
+    while (at < size && b[at] != 0) {
+        at++;
+    }
+    return at < size ? at + 1 : size + 1;
+}
+
+/* 0x4A53 to 0x4A55: a count, then a byte and a name for each entry. Returns the place after the last. */
+static uint32_t walk_names(const uint8_t *b, uint32_t size) {
+    uint32_t at = 1;
+    uint32_t entry;
+
+    for (entry = 0; entry < b[0] && at <= size; entry++) {
+        at = after_name(b, size, at + 1);
+    }
+    return at;
+}
+
+/* 0x4A56 to 0x4A67: a count and a byte, then for each group a name, its number of items and two bytes, then for each
+ * item a byte, a name and two bytes. */
+static uint32_t walk_settings(const uint8_t *b, uint32_t size) {
+    uint32_t at = 2;
+    uint32_t group;
+    uint32_t item;
+
+    for (group = 0; group < b[0] && at <= size; group++) {
+        uint32_t items;
+
+        at = after_name(b, size, at);
+        if (at >= size) {
+            return size + 1;
+        }
+        items = b[at];
+        at += 3;
+        for (item = 0; item < items && at <= size; item++) {
+            at = after_name(b, size, at + 1) + 2;
+        }
+    }
+    return at;
+}
+
+/* 0x4AA9 to 0x4AAB: a count, then for each entry a 32-bit number, two bytes, two 16-bit numbers, a name and a text. */
+static uint32_t walk_shop(const uint8_t *b, uint32_t size) {
+    uint32_t at = 1;
+    uint32_t entry;
+
+    for (entry = 0; entry < b[0] && at <= size; entry++) {
+        at = after_name(b, size, after_name(b, size, at + 10));
+    }
+    return at;
+}
+
+/* 0x4B79 to 0x4C02: a count, then for each move a byte, five 16-bit numbers and a name. */
+static uint32_t walk_moves(const uint8_t *b, uint32_t size) {
+    uint32_t at = 1;
+    uint32_t move;
+
+    for (move = 0; move < b[0] && at <= size; move++) {
+        at = after_name(b, size, at + 11);
+    }
+    return at;
+}
+
+/* The walk of each kind of table must end at the resource's end, or one byte before it (a byte that fills it to an
+ * even size); 0x4AAC is rows of 12 bytes and 0x49B4 a count and entries of 5 bytes. */
+static int good_editor_table(uint32_t id, const uint8_t *b, uint32_t size) {
+    uint32_t end;
+
+    if (id == 0x49B4) {
+        end = 1 + 5 * (uint32_t)b[0];
+    } else if (id == 0x4AAC) {
+        return size % 12 == 0;
+    } else if (id <= 0x4A55) {
+        end = walk_names(b, size);
+    } else if (id <= 0x4A67) {
+        end = walk_settings(b, size);
+    } else if (id <= 0x4AAB) {
+        end = walk_shop(b, size);
+    } else {
+        end = walk_moves(b, size);
+    }
+    return end <= size && size - end <= 1;
+}
+
 /* The size of each font: glyphs or small pictures, and 0x1DA's 0x24 bytes before its 0x51 glyphs of 0x120. */
 static uint32_t font_size(uint32_t id) {
     if (id == 0x396) {
@@ -420,6 +518,7 @@ static int good_layout(uint32_t id, ResKind kind, const uint8_t *b, uint32_t siz
     case RES_ANIMATION: return good_animation(b, size);
     case RES_FONT: return size == font_size(id);
     case RES_UNLOCKS: return good_unlocks(b, size);
+    case RES_EDITOR_TABLE: return good_editor_table(id, b, size);
     case RES_MESH: return good_mesh(b, size);
     case RES_PICTURE: return good_picture(b, size);
     case RES_TEXELS: return size == 0x800 || size == 0x400;
@@ -468,7 +567,7 @@ static uint32_t pc_number(const uint8_t *p, int width) {
 
 /* The kinds' names, in the order of ResKind. */
 static const char *const kNames[] = { "unsorted",   "costumes", "flags",  "bits",          "animation info",
-                                      "animations", "fonts",    "unlocks", "meshes",       "pictures",
+                                      "animations", "fonts",    "unlocks", "editor tables", "meshes",  "pictures",
                                       "texels",     "backdrop tiles", "songs", "names",    "moves",
                                       "numbers",    "text sheets", "menu pictures", "frame banks" };
 #define KINDS (sizeof(kNames) / sizeof(kNames[0]))
@@ -603,7 +702,7 @@ int main(int argc, char **argv) {
         }
         if (f == 0) {
             fprintf(stderr, "usage: res_convert [--all] [--fault none|twice|layout|backdrops|halves|names|palettes|"
-                            "pose|sheets|pictures|frames|lists]\n");
+                            "pose|sheets|pictures|frames|lists|editor]\n");
             return 2;
         }
         g_fault = (Fault)f;
@@ -621,6 +720,7 @@ int main(int argc, char **argv) {
     if (failed == 0) { /* with wrong numbers the game's functions would read outside their tables */
         failed = test_readers(all, g_fault == FAULT_POSE);
         failed += test_boot_readers();
+        failed += test_editor_readers();
     }
     printf("%llu of the ROM's instructions run\n", n64_instructions());
     printf(failed ? "FAIL: %d checks failed\n" : "PASS: every check passed\n", failed);

@@ -16,8 +16,8 @@ set_tests_properties(dev_boot_match_option PROPERTIES PASS_REGULAR_EXPRESSION "t
 add_test(NAME dev_boot COMMAND ${boot} 3000 --headless)
 # The menus (overlay 3) and on: tests/dev_boot/route.py checks the order and the frames of the overlay loads, the error
 # log, and, against Project64's recording of the same route, the game's seed at every frame and the resources it loads
-# from overlay 3's load to the end of the recording. Each run goes a few frames past that end. Without a button pressed,
-# the title's wait runs out, the menus load and start the attract demo, a match.
+# from overlay 3's load to the end of the recording, each at its frame. Each run goes a few frames past that end.
+# Without a button pressed, the title's wait runs out, the menus load and start the attract demo, a match.
 set(route ${Python3_EXECUTABLE} -B ${CMAKE_CURRENT_LIST_DIR}/route.py)
 set(route_dir ${CMAKE_BINARY_DIR}/dev_boot_route)
 add_test(NAME dev_boot_menus COMMAND ${route} idle ${route_dir} $<TARGET_FILE:final-mutiny-boot> --dev-boot 5280
@@ -32,6 +32,10 @@ add_test(NAME dev_boot_route_detects_missing_press COMMAND ${route} route1-no-a 
 # The second control: two more presses pick other wrestlers; the overlays load at the same frames, and the check must
 # find the other resources.
 add_test(NAME dev_boot_route_detects_other_wrestlers COMMAND ${route} route1-other ${route_dir}
+                                     $<TARGET_FILE:final-mutiny-boot> --dev-boot 5460 --headless)
+# The third control: route 1 as it is, checked as if its match's song came at Project64's frame (route.py's
+# MUSIC_LATER): the frame check must find that one resource a frame late.
+add_test(NAME dev_boot_route_detects_late_song COMMAND ${route} route1-no-lag ${route_dir}
                                      $<TARGET_FILE:final-mutiny-boot> --dev-boot 5460 --headless)
 # Route 2 into the Smackdown Mall: R, R to Commissioner and A on Smackdown Mall load overlay 5 and show the Mall's menu.
 # Its control leaves out the first R, so overlay 5 does not load and the check must find it.
@@ -63,6 +67,27 @@ add_test(NAME dev_boot_round_trip COMMAND ${route} round-trip ${route_dir} $<TAR
                                           --dev-boot 6780 --headless)
 add_test(NAME dev_boot_round_trip_detects_missing_press COMMAND ${route} round-trip-no-yes ${route_dir}
                                           $<TARGET_FILE:final-mutiny-boot> --dev-boot 6780 --headless)
+# Create-a-wrestler into a match: Create a Superstar, the editor's default choices saved, out of the Mall (overlays 1
+# and 3), Exhibition, Single Match and on Superstar Select the new wrestler for both sides; the versus screen, the
+# arena's opening view and the match. Its control leaves out the press down, so the A opens Edit a Superstar.
+add_test(NAME dev_boot_create_wrestler COMMAND ${route} create_wrestler ${route_dir} $<TARGET_FILE:final-mutiny-boot>
+                                               --dev-boot 6925 --headless)
+add_test(NAME dev_boot_create_wrestler_detects_missing_press COMMAND ${route} create_wrestler-no-down ${route_dir}
+                                               $<TARGET_FILE:final-mutiny-boot> --dev-boot 6925 --headless)
+# The Mall's other screens, each into its first screen: Edit a Superstar, the Shop and Data (the original's recording
+# of Data has a Controller Pak, the port none, so only the screen's text differs). Their controls leave out the first R
+# (overlay 5 does not load) or the press down (Superstar Options opens).
+foreach(screen edit:r shop:down data:down)
+    string(REPLACE ":" ";" screen ${screen})
+    list(GET screen 0 name)
+    list(GET screen 1 dropped)
+    add_test(NAME dev_boot_mall_${name} COMMAND ${route} mall_${name} ${route_dir} $<TARGET_FILE:final-mutiny-boot>
+                                              --dev-boot 5140 --headless)
+    add_test(NAME dev_boot_mall_${name}_detects_missing_press COMMAND ${route} mall_${name}-no-${dropped} ${route_dir}
+                                              $<TARGET_FILE:final-mutiny-boot> --dev-boot 5140 --headless)
+    set_tests_properties(dev_boot_mall_${name} dev_boot_mall_${name}_detects_missing_press
+                         PROPERTIES SKIP_RETURN_CODE 77 TIMEOUT 600)
+endforeach()
 # The attract demo against the original's recording (n64/run5_demo, made without the random number of each frame): as
 # the routes, to 595 frames into the match, and the seeds before the menus as far as they are comparable and what the
 # menus hand over to the match. Its control keeps the random number of each frame, so the seeds differ and the check
@@ -89,11 +114,13 @@ if(NOT FM_SANITIZE)
     list(APPEND soak_tests dev_boot_soak_detects_crash)
 endif()
 set_tests_properties(dev_boot dev_boot_menus dev_boot_route dev_boot_route_detects_missing_press
-                     dev_boot_route_detects_other_wrestlers dev_boot_route2 dev_boot_route2_detects_missing_press
+                     dev_boot_route_detects_other_wrestlers dev_boot_route_detects_late_song
+                     dev_boot_route2 dev_boot_route2_detects_missing_press
                      dev_boot_route3 dev_boot_route3_detects_other_screen
                      dev_boot_championship dev_boot_championship_detects_missing_press
                      dev_boot_survival dev_boot_survival_detects_missing_press
                      dev_boot_round_trip dev_boot_round_trip_detects_missing_press
+                     dev_boot_create_wrestler dev_boot_create_wrestler_detects_missing_press
                      dev_boot_demo dev_boot_demo_detects_idle_randoms ${soak_tests}
                      PROPERTIES SKIP_RETURN_CODE 77 TIMEOUT 600)
 # Multi Play's other match kinds (tests/dev_boot/NAME.pads; route.py's docstring), each run into the match to the end of

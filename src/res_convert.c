@@ -3,7 +3,8 @@
  * Resources come from the ROM in the N64's byte order, most significant byte first. A PC's 16- and 32-bit integers have
  * the least significant byte first. The game's loader func_80003C94 reports each resource to port_res_loaded once it is
  * in memory, and there the numbers of the converted kinds are turned around, once. Every other resource that the match
- * program, the developer boot or the menus (overlay 3) load stays as the ROM has it, for one of two reasons:
+ * program, the developer boot, the menus (overlay 3) or create-a-wrestler (overlay 5) load stays as the ROM has it, for
+ * one of two reasons:
  *
  * The game reads it byte by byte, so it has no byte order:
  * - RES_COSTUMES (0x1): 260 rows of 0x26 bytes, one per costume (func_8000B60C).
@@ -23,6 +24,21 @@
  * - RES_UNLOCKS (0x4A68 to 0x4A70, the ids of D_80103240): rows of three 16-bit numbers (item, sub, flag), up to a row
  *   of three -1s, which func_800D9AB0_ovl1 and func_800D9DE8_ovl1 put together from single bytes, most significant
  *   first.
+ * - RES_EDITOR_TABLE: create-a-wrestler's lists and tables, which overlay 5 loads one at a time into D_8014EDD0 with
+ *   func_801084CC_ovl5 and reads byte by byte from its data; a 16- or 32-bit number in them is put together from single
+ *   bytes, most significant first. "A name" below is a string with its terminating NUL. The layouts:
+ *   - 0x4A53, 0x4A54 and 0x4A55: a count, then for each entry a byte (a number) and a name (func_8011B518_ovl5 and
+ *     func_8011B760_ovl5 read 0x4A53, func_8011B63C_ovl5 and func_8011B87C_ovl5 0x4A54, func_8011B2CC_ovl5 0x4A55).
+ *   - 0x4A56 to 0x4A67, the ids in D_80147950's entries 4 to 0x1A: a count and a byte (the first choice), then for
+ *     each group a name, the number of its items and two bytes, then for each item a byte (its number), a name and two
+ *     bytes (func_8011B998_ovl5, func_8011BB20_ovl5, func_8011BBD0_ovl5, func_8011BE74_ovl5, func_8011BF94_ovl5).
+ *   - 0x4AA9 to 0x4AAB, the Shop's lists (func_8012FF2C_ovl5 puts one of the three into D_801507B0): a count, then for
+ *     each entry a 32-bit number (the price), two bytes, two 16-bit numbers, a name and a text (func_80130C6C_ovl5).
+ *   - 0x4AAC: rows of 12 bytes, each byte a part's number or 0 (func_8013086C_ovl5 reads row i).
+ *   - 0x49B4: a count, then for each entry a byte (a number) and two 16-bit numbers (func_801366E4_ovl5).
+ *   - 0x4B79 to 0x4C02, the lists of moves (0x4B79 + a list's number, a byte of the table D_80148390): a count, then
+ *     for each move a byte (its number), five 16-bit numbers and a name (func_8012422C_ovl5, func_801272A4_ovl5; the
+ *     count alone: func_801286E0_ovl5, func_80128750_ovl5).
  *
  * Something reads it big-endian:
  * - RES_MESH: an 8-byte header and 8 bytes per vertex, then 3 bytes per triangle. Only the s and t of the vertices
@@ -33,6 +49,16 @@
  *   16-bit number, with READ_BE16. A palette has 16, 32, 256 or (0x10F5) 512 entries of 16 bits. LibUltraShip reads
  *   palettes big-endian, and so do the game's functions that look at their entries or change them (READ_BE16,
  *   WRITE_BE16).
+ *   Overlay 5's pictures are of this kind too (0x4994 to 0x4A52, 0x4A71 to 0x4AA8 and 0x4AAD to 0x4B78, without the
+ *   tables among them): a 16-colour palette, and at the next id a texture of 4-bit texels, which func_8000F944 loads
+ *   as a pair for func_801407C8_ovl5 (most of them, through func_801390A8_ovl5), func_80141034_ovl5 and
+ *   func_80142C60_ovl5. Some ids are worked out: the icons icon * 2 + 0x4AAE with their palettes icon * 2 + 0x4AAD
+ *   (func_80109954_ovl5 and others), up to 0x4B78. func_8013B0D8_ovl5 reads the header's first three bytes. Two sorts
+ *   hold more texels than their header says: the backgrounds 0x4995, 0x4997, 0x4999 and 0x4A72 are 320 by 240 (the
+ *   header says 64 by 240; func_8013A690_ovl5 draws them as 20 strips of 320 by 12 and does not read it), and the
+ *   letters 0x4A50 are 256 by 264 (the header says 256 by 8; func_80142C60_ovl5 reads 256 by 264). Ids that no recorded
+ *   run loads are sorted by their shape (inferred): each is a palette or a texture that fits its header, and they lie
+ *   among the pictures that the code names.
  * - RES_TEXELS (0x7C to 0xBE, 0xF8 to 0x192): 4-bit texels without a header, 0x800 or 0x400 bytes, which overlay 2
  *   hands to LibUltraShip as textures: the frames of its animated pictures (func_80116394_ovl2, from id 0x7C and 0xAB)
  *   and the small pictures of its models (func_8011BE78_ovl2, by the ranges of D_80131348).
@@ -50,12 +76,9 @@
  *
  * The converted kinds and their layouts are below the table of ranges.
  *
- * RES_UNSORTED: the resources that only create-a-wrestler (overlay 5) loads, 0x4994 to 0x4A67 and 0x4A71 to 0x4C02
- * (inferred: overlay 5's constants and tables name about a third of them, and the others lie among those; no constant
- * or table of overlay 3 names any); whoever compiles overlay 5 for the PC decides on them and moves them to a kind
- * here. RES_UNSORTED also holds seven resources that no code of any overlay was found to load: 0x3B (4-bit texels),
- * 0x72 (a palette and texels), 0x79 to 0x7B and 0xBF (4-bit texels, like their neighbours of RES_TEXELS) and 0x1F8 (a
- * list of short names).
+ * RES_UNSORTED: seven resources that no code of any overlay was found to load: 0x3B (4-bit texels), 0x72 (a palette and
+ * texels), 0x79 to 0x7B and 0xBF (4-bit texels, like their neighbours of RES_TEXELS) and 0x1F8 (a list of short
+ * names).
  *
  * Adapted from Turnbuckle Dive's src/res_convert.c (MIT, Copyright (c) 2026 soulsdweeb212). */
 #include "res_convert.h"
@@ -136,7 +159,15 @@ static const Range kRanges[] = {
     { 0x468D, 0x4844, RES_BACKDROP_TILE },
     { 0x4845, 0x4992, RES_MENU_PICTURE },
     { 0x4993, 0x4993, RES_FONT },
+    { 0x4994, 0x49B3, RES_PICTURE },
+    { 0x49B4, 0x49B4, RES_EDITOR_TABLE },
+    { 0x49B5, 0x4A52, RES_PICTURE },
+    { 0x4A53, 0x4A67, RES_EDITOR_TABLE },
     { 0x4A68, 0x4A70, RES_UNLOCKS },
+    { 0x4A71, 0x4AA8, RES_PICTURE },
+    { 0x4AA9, 0x4AAC, RES_EDITOR_TABLE },
+    { 0x4AAD, 0x4B78, RES_PICTURE },
+    { 0x4B79, 0x4C02, RES_EDITOR_TABLE },
 };
 
 /* The converted resources' layouts. The sizes are the ROM's, so a resource of another size is not the one meant.

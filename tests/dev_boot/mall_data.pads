@@ -1,0 +1,13 @@
+# The Mall's Data into its first screen (the decompilation's step 16 notes, pj64cap/ROUTES.md, "Route 5"): route 2 into
+# the Mall, down twice (each held 2 frames) to Data and A. The original was recorded with a Controller Pak in Project64,
+# which asks to create a "No Mercy" note; the port has none (it answers "no pak"), so it says "No Controller Pak
+# detected." The two load the same resources and draw the same random numbers. Controller 1. As in route1.pads, each
+# press is the original's frame + 670.
+4290 START 5
+4370 A 5
+4470 R 5
+4550 R 5
+4630 A 5
+4730 DDOWN 2
+4770 DDOWN 2
+4830 A 5

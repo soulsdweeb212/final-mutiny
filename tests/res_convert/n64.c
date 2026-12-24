@@ -20,7 +20,7 @@ static int g_condition;
 static const Rom *g_rom;
 static uint32_t g_heap;
 static unsigned long long g_count;
-static int g_front_end; /* 1 once n64_load_front_end has put overlays 1 and 2 where overlay 4 was */
+static int g_front_end; /* 1 once n64_load_front_end or n64_load_editor has put overlay 1 where overlay 4 was */
 
 /* The resources that the stand-in for overlay 1's cache hands out (n64_cache_resource). */
 #define CACHED_MAX 64
@@ -246,6 +246,7 @@ static void execute_special(uint32_t w) {
             g_hi = s % t;
         }
         break;
+    case 32: /* add: as addu, the overflow trap left out (libultra's _Printf, for the editor's readers) */
     case 33: g_r[d] = s + t; break;
     case 35: g_r[d] = s - t; break;
     case 36: g_r[d] = s & t; break;
@@ -395,6 +396,15 @@ void n64_load_front_end(void) {
     read_rom(0x81210, 0x80106760u, 0xAE390 - 0x81210); /* overlay 2's code and data */
     memset(n64_at(0x801338E0u), 0, 0x8016CDD0u - 0x801338E0u); /* its zeroed memory */
     g_front_end = 1;
+    g_cached_count = 0;
+}
+
+void n64_load_editor(void) {
+    read_rom(0x57310, 0x800D9960u, 0x81210 - 0x57310); /* overlay 1's code and data */
+    memset(n64_at(0x80103860u), 0, 0x80106760u - 0x80103860u); /* its zeroed memory */
+    read_rom(0xFD250, 0x80106760u, 0x144BE0 - 0xFD250); /* overlay 5's code and data */
+    memset(n64_at(0x8014E0F0u), 0, 0x1F940); /* its zeroed memory */
+    g_front_end = 1; /* overlay 1 is there */
     g_cached_count = 0;
 }
 

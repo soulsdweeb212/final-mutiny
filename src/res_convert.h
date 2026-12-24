@@ -6,7 +6,7 @@
 
 /* What a resource holds, as far as the byte order goes. res_convert.c has the ids of each kind, and its layout. */
 typedef enum {
-    RES_UNSORTED = 0,  /* only create-a-wrestler (overlay 5) loads it, or no code was found that loads it */
+    RES_UNSORTED = 0,  /* no code was found that loads it */
     /* Left as the ROM has them: the game reads them one byte or bit field at a time. */
     RES_COSTUMES,      /* rows of 0x26 bytes */
     RES_FLAGS,         /* two bits per move */
@@ -15,6 +15,7 @@ typedef enum {
     RES_ANIMATION,     /* a pose stream, read from the ROM piece by piece */
     RES_FONT,          /* glyphs or small pictures */
     RES_UNLOCKS,       /* rows of three 16-bit numbers, which the game puts together from single bytes */
+    RES_EDITOR_TABLE,  /* create-a-wrestler's lists of names, settings and moves, and its tables of parts */
     /* Left big-endian: LibUltraShip's renderer, or the port's sound code, reads them so, and the game's PC code reads
      * their few 16-bit values with READ_BE16. */
     RES_MESH,

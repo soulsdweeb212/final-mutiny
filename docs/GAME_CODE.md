@@ -128,7 +128,8 @@ The port provides the game with:
   is no handle stops the program instead of leading somewhere;
 - `port_overlay_load` (`src/overlay.c`): what is left of loading an overlay (below);
 - the functions of Nintendo's system library and of the sound library that the match calls (`src/game_sdk.c`):
-  messages, threads, the controllers, the retraces, the graphics tasks and the songs. A program that runs the game
+  messages, threads, the controllers, the retraces, the graphics tasks and the songs, which fade out over libmus's
+  ticks, one a retrace. A program that runs the game
   gives `src/game_sdk.h` its hooks: one draws a display list, one waits for the next retrace, one fills in the
   controllers. Only one of the game's threads runs at a time, as on the N64, so two runs with the same input do the
   same. The random numbers that the N64's idle thread draws while the game waits are one for each frame here
@@ -177,9 +178,10 @@ that it does not have. A program with `fm_match` hands those functions over firs
 
 Most resources are read byte by byte, or stay big-endian because LibUltraShip's renderer reads them so. Some hold
 numbers that the game reads as plain C integers: five of the match's, and the developer boot's pictures, text sheets,
-tables and frame bank. `src/res_convert.c` lists every resource of the match, of the developer boot and of the menus
-(overlay 3) by kind and turns those when `port_res_loaded` reports them; the menus' backdrop tiles stay big-endian. A
-resource that only overlay 5 loads (create-a-wrestler) is not sorted yet.
+tables and frame bank. `src/res_convert.c` lists every resource of the match, of the developer boot, of the menus
+(overlay 3) and of create-a-wrestler (overlay 5) by kind and turns those when `port_res_loaded` reports them; the menus'
+backdrop tiles and create-a-wrestler's pictures stay big-endian, and create-a-wrestler's lists and tables stay as the
+ROM has them, because overlay 5 reads them byte by byte.
 
 ## A match in a window
 
@@ -627,12 +629,19 @@ attract demo, `dev_boot_route` along route 1 into the match, `dev_boot_route2` a
 and `dev_boot_route3` along route 3 to Clone a Superstar: `tests/dev_boot/route.py` checks that the overlays load in
 the original's order, each at its frame, that from overlay 3's load to the end of Project64's recording of the same
 presses (a little into the match, or on the last screen) the game's random seed at every frame and the resources it
-loads, their ids in order, are the original's, and that the error log holds no crash, stand-in or `port_fatal` line.
+loads, their ids in order and each at the original's frame + 670, are the original's, and that the error log holds no
+crash, stand-in or `port_fatal` line. A few songs come a frame or two later than in Project64 (route.py's
+`MUSIC_LATER`): the next song waits for the old one to fade out, and Project64's music player ticks about 9% more often
+than it retraces, and on while it loads, which the PC does in no time; the PC's player ticks once a retrace, as a
+console's (`src/game_sdk.c`, "Sound"). Where such a song comes in the original's frame but after the frame's other
+resources (create-a-wrestler's menus' song, which Project64 loads before overlays 1 and 3 and the PC after them), the
+check puts it back ahead of them.
 The runs are made as the recordings were: without the random number of each frame (`--no-idle-randoms`) and from the
 recording's seed at overlay 3's load (`--seed-at-menus`). Its controls:
 `dev_boot_route_detects_missing_press` drops one press, and the check must find that the route no longer reaches the
 match; `dev_boot_route_detects_other_wrestlers` picks other wrestlers, which keeps the overlays' frames, and the check
-must find the other resources; `dev_boot_route2_detects_missing_press` drops the first R, so overlay 5 does not load;
+must find the other resources; `dev_boot_route_detects_late_song` checks route 1 as if its match's song came at
+Project64's frame, and the check must find that one resource a frame late; `dev_boot_route2_detects_missing_press` drops the first R, so overlay 5 does not load;
 `dev_boot_route3_detects_other_screen` drops the press down, so Edit a Superstar opens instead and the check must find
 the other resources. `dev_boot_championship` and `dev_boot_survival` go from the main menu's Single Play page into the
 first match of Championship (through the chapter's story, overlays 1 and 2, and the rules, overlay 3 again) and of
@@ -640,6 +649,15 @@ Survival (through the arena's introduction); `dev_boot_round_trip` ends route 1'
 Match, Yes: a draw), goes back to the menus and on into a second match. Survival's three opponents and the arenas'
 camera shots come from random numbers, and with the recording's seed at the menus they are the original's too. Their
 controls drop the R, the press down and the press up (the answer stays No), and the check must fail.
+`dev_boot_create_wrestler` makes a wrestler in create-a-wrestler and takes him into a match: Create a Superstar in the
+Mall's Superstar Options, the first empty slot, the editor's default choices saved, out of the Mall (overlays 1 and 3)
+to Multi Play's Exhibition, and on Superstar Select's page EDIT 1 the new wrestler for both sides, through the versus
+screen into the match. Its control, `dev_boot_create_wrestler_detects_missing_press`, drops the press down, so Edit a
+Superstar opens instead and the check must fail. `dev_boot_mall_edit`, `dev_boot_mall_shop` and `dev_boot_mall_data`
+go into the first screen of the Mall's Edit a Superstar, Shop and Data. The original's recording of Data was made with
+a Controller Pak in Project64, which asks to create a note, while the port has none and says so: the seeds and the
+resources are the same. Their controls drop the first R (overlay 5 does not load) or the press down (Superstar Options
+opens), and the check must fail.
 `dev_boot_other_program` and `dev_boot_match_option` check that each program runs its own mode.
 
 Multi Play's other match kinds have a test each, `dev_boot_multi_NAME`, with the presses of `tests/dev_boot/NAME.pads`
@@ -653,7 +671,8 @@ leaves out the first press down, so the menus open another match kind or entry, 
 `dev_boot_demo` compares the attract demo with the original's recording `n64/run5_demo` (no button pressed, the random
 number of each frame left out, 595 frames into the demo's match): the seed's first 438 values from the boot (as far as
 they do not depend on the intro's times), and from overlay 3's load on, started from the recording's seed there, the
-seed at every frame, the ids of the resources in their order and what the menus hand over to the match. Its control,
+seed at every frame, the ids of the resources in their order (their frames in `dev_boot_menus`, whose recording has
+them) and what the menus hand over to the match. Its control,
 `dev_boot_demo_detects_idle_randoms`, keeps the random number of each frame, and the check must find the other seeds.
 `dev_boot_soak` runs 3,000 frames with random buttons (`tests/dev_boot/soak.py`) and fails on any crash, hang,
 stand-in, `port_fatal` or sanitizer line in the error log; its controls plant a stop by `port_fatal` at frame 100
@@ -677,7 +696,7 @@ None of them opens a window, and each planted mistake, a test of its own, must b
 | `game_vars`, `game_vars_reload` | `tests/game_vars` | All variables after the fill, compared by a separate reader in Python; then overlay 4 loaded again after every variable was overwritten. |
 | `game_sdk` | `tests/game_sdk/main.c` | The system and sound functions by themselves, the Rumble Pak's too. No ROM. |
 | `game_sdk_frame` | `tests/game_sdk/frame.c` | The same under the game's own render thread, animation reader, songs, controllers and Rumble Pak motors. |
-| `res_convert` | `tests/res_convert` | Every resource of the match, of the developer boot and of the menus (overlay 3), and the game's functions that read them (overlays 1 and 2's too) beside the ROM's own instructions, which a small interpreter runs; the menus' backdrop tiles stay big-endian. |
+| `res_convert` | `tests/res_convert` | Every resource of the match, of the developer boot, of the menus (overlay 3) and of create-a-wrestler (overlay 5), and the game's functions that read them (overlays 1, 2 and 5's too) beside the ROM's own instructions, which a small interpreter runs; the menus' backdrop tiles stay big-endian. |
 
 `game_vars` compares the variables with the map, so it cannot tell whether the map is right.
 

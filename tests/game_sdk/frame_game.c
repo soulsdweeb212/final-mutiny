@@ -180,14 +180,33 @@ extern s16 D_80043626;
 
 static s16 g_parts[4];
 
-/* Asks for song every frame, as overlay 4's loop does, until it is the current one. Returns how many frames it took, or
- * -1 when it never came. */
+/* The retraces' queue of the songs' frames. */
+static u8 g_song_queue[0x18];
+static s32 g_song_msgs[2];
+static u64 g_song_client;
+
+/* Waits until the next retrace has come (the queue may still hold an older message). */
+static void next_retrace(void) {
+    u32 before = game_sdk_retraces();
+    s32 msg;
+
+    while (game_sdk_retraces() == before) {
+        func_80036CD0(g_song_queue, &msg, 1);
+    }
+}
+
+/* Asks for song every frame, as overlay 4's loop does, until it is the current one; a frame takes two retraces, as the
+ * game's frames on the PC. Returns how many frames it took, or -1 when it never came. The frame that the song came in
+ * ends before it returns, so the next question comes a frame later, as in the game (a song stopped before the player's
+ * next tick would end at that tick, src/game_sdk.c "Sound"). */
 static s32 play(s32 song) {
     s32 frames;
 
-    for (frames = 1; frames <= 100; frames++) {
+    for (frames = 1; frames <= 60; frames++) {
         func_80017C64(song, 0x1E, 1);
         if (D_80048504 == song) {
+            next_retrace();
+            next_retrace();
             return frames;
         }
         if (fault("song-plays-on") && D_80043620 != 0) {
@@ -195,6 +214,8 @@ static s32 play(s32 song) {
 
             D_80043620 = func_80027214(other);
         }
+        next_retrace();
+        next_retrace();
     }
     return -1;
 }
@@ -231,18 +252,25 @@ void song_main(void) {
     D_8004850A = -1;
 
     func_80003420();
+    func_80036B60(g_song_queue, g_song_msgs, 2);
+    func_80000D38(NULL, &g_song_client, g_song_queue);
+    /* func_80017C64 stops the old song with speed 0x1E, so it fades out over 31 retraces: it still plays at the 16th
+     * frame's call and has ended at the 17th; 15 frames later (D_80048508) the next song starts, at the 32nd. */
     first = play(1);
     frame_expect(first == 1, "the first song starts at once");
-    frame_expect(func_8000390C() == 1 && func_800276F8(1) == 1, "the first song plays");
+    frame_expect(func_8000390C() == 1 && func_800276F8(2) == 1, "the first song plays");
     first = play(2);
-    frame_expect(first > 1, "the second song starts once the first has ended");
-    frame_expect(func_800276F8(1) == 1, "one song plays");
+    frame_expect(first == 32, "the second song starts 15 frames after the first has faded out");
+    frame_expect(func_800276F8(2) == 1, "one song plays");
+    /* The song of four parts loads at the 32nd frame as well, and is the current one after 16 frames of cross-fade
+     * (D_8004850A). */
     first = play(3);
-    frame_expect(first > 1, "the song of four parts starts once the second has ended");
-    frame_expect(func_800276F8(1) == 4 && func_8002782C(D_8004850C[3]) == 1, "its four parts play");
+    frame_expect(first == 49, "the song of four parts starts 15 frames after the second has faded out");
+    frame_expect(func_800276F8(2) == 4 && func_8002782C(D_8004850C[3]) == 1, "its four parts play");
+    /* The parts are asked about at the 17th frame, which sets D_80048508 again. */
     first = play(1);
-    frame_expect(first > 1, "the first song starts again once the four parts have ended");
-    func_800036DC(); /* asks in a loop until nothing plays */
+    frame_expect(first == 33, "the first song starts again once the four parts have faded out");
+    func_800036DC(); /* stops everything and asks in a loop until nothing plays */
     frame_expect(func_800276F8(3) == 0 && D_80043626 == 1, "all sound has ended");
 }
 

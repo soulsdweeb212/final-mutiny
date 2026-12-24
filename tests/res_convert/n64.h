@@ -26,6 +26,11 @@ void n64_load(uint32_t id, uint32_t address);
  * cannot run after it. */
 void n64_load_front_end(void);
 
+/* Puts overlay 1 and overlay 5 (create-a-wrestler) into the memory where n64_start put overlay 4, with their zeroed
+ * memory, as the game has them in the Smackdown Mall, and empties the stand-in for overlay 1's cache. As after
+ * n64_load_front_end, the match program's functions of overlay 4 cannot run after it. */
+void n64_load_editor(void);
+
 /* Loads resource id at address with the ROM's own loader, and makes the stand-in for overlay 1's cache
  * (func_800DF3BC_ovl1, which needs overlay 1's heap and the frames that pass) hand out that address for the key id. */
 void n64_cache_resource(uint32_t id, uint32_t address);

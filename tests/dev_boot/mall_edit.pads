@@ -1,0 +1,10 @@
+# The Mall's Edit a Superstar into its first screen (the decompilation's step 16 notes, pj64cap/ROUTES.md, "Route 5"):
+# route 2 into the Mall, A on Superstar Options, A on Edit a Superstar: Superstar Select, with THE ROCK. Controller 1.
+# As in route1.pads, each press is the original's frame + 670.
+4290 START 5
+4370 A 5
+4470 R 5
+4550 R 5
+4630 A 5
+4730 A 5
+4810 A 5

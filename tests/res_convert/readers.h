@@ -29,6 +29,10 @@ int test_readers(int all, int spoil);
  * Run it after test_readers: it puts overlays 1 and 2 where the ROM's overlay 4 was (n64_load_front_end). */
 int test_boot_readers(void);
 
+/* The same for overlay 5's functions that read create-a-wrestler's lists and tables (editor_readers.c). Run it last:
+ * it puts overlays 1 and 5 where the ROM's overlay 4 was (n64_load_editor). */
+int test_editor_readers(void);
+
 /* main.c's line for a finished check. Returns 1 if it failed. */
 int check_report(const Check *check);
 

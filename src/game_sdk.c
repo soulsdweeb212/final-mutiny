@@ -309,10 +309,20 @@ static int g_client_count;
 static void *g_si_queue;
 static int32_t g_si_msg;
 
-/* The songs that play (the libmus functions, below), and the last handle given out. */
-#define MAX_SONGS 28 /* as many as libmus has channels here: the game's 0x18 and 4 of its own */
-static int32_t g_songs[MAX_SONGS];
+/* The channels of libmus's player that play (the libmus functions, below), and the last handle given out. */
+#define MAX_CHANNELS 28 /* as many as libmus has here: the game's 0x18 and 4 of its own */
+#define NOT_STOPPED (-1) /* libmus's value of a channel's stop counter while it does not fade out */
+typedef struct {
+    int32_t handle;       /* 0: the place is free; libmus's channel field +0x44 */
+    int32_t effect;       /* 1 for an effect, 0 for a song: libmus's +0x78, the effect's bank, which a song leaves 0 */
+    int32_t stop_counter; /* +0x10: the player's ticks left until the channel ends, less one; NOT_STOPPED */
+    int32_t paused;       /* 1 from MusStartSong to the player's next tick: bit 0 of libmus's field +0x0 */
+} Channel;
+static Channel g_channels[MAX_CHANNELS];
 static int32_t g_handle;
+static void *g_single_bank; /* MusFxBankSetSingle's bank, for the next effect only */
+
+static void music_tick(void);
 
 void game_sdk_set_hooks(const GameSdkHooks *hooks) {
     if (hooks != NULL) {
@@ -500,8 +510,9 @@ void game_sdk_run(void (*entry)(void), const void *task_queue) {
     g_task_queue = task_queue;
     g_client_count = 0;
     g_si_queue = NULL;
-    memset(g_songs, 0, sizeof(g_songs));
+    memset(g_channels, 0, sizeof(g_channels));
     g_handle = 0;
+    g_single_bank = NULL;
     g_thread_count = 0;
     g_request.asker = NULL;
 
@@ -563,6 +574,7 @@ static void retrace(void) {
                    MAX_ONLY_RETRACES);
     }
     g_retraces++;
+    music_tick();
     on_program_thread(call_retrace, NULL);
     if (g_idle_random != NULL && g_retraces % 2 == 0) {
         g_idle_random();
@@ -1022,16 +1034,33 @@ void func_800387C0(int32_t black) {
 }
 
 /* ---- Sound (libmus) ----
- * No sound is made yet, but the game sees what it would see of a player whose songs play until they are stopped, whose
- * effects are over at once, and which needs no time to fade a song out:
+ * No sound is made yet, but the game sees what it would see of libmus's player: when a song or an effect plays, when a
+ * stopped one has faded out.
  * - Starting a song or an effect gives a new handle, never 0: the game takes 0 for "nothing was started".
- * - A song plays until its handle or all songs are stopped, and then no longer, whatever the speed of the fade. The
- *   game's waits are on this: func_80017C64 stops the old songs and starts the next one some frames after they have
- *   ended, and func_800036DC stops everything and asks in a loop, without a wait for a message, until nothing plays.
- * - An effect never plays when the game asks, so func_80017568 and func_80017780 start it again where they would leave
- *   one that still sounds.
- * classes: 1 for the songs, 2 for the effects, 3 for both. The number that the questions and the functions that take a
- * handle answer is the channels that play it; a song has one here. */
+ * - A song plays until it is stopped. So does an effect of the bank that MusFxBankSetSingle chose for it: the game's
+ *   func_800037EC and func_80003848 play the music of its jingles' bank D_80062BFC that way, and wait for it as for a
+ *   song (in Project64's recordings each such effect plays on until the game stops it; its own length is not worked
+ *   out here, inferred). Every other effect (a sound of the default bank) is over at once, so func_80017568 and
+ *   func_80017780 start it again where they would leave one that still sounds.
+ * - A stop (MusHandleStop, MusStop) with speed s sets the channel's stop counter to s; each tick of the player
+ *   (__MusIntMain, func_80027FD0) takes one from it, and the tick that takes it below 0 ends the channel: s + 1 ticks.
+ *   A channel that fades still plays, for the questions too. A second stop does not start the fade again.
+ * - A song starts paused: MusStartSong (func_80027214) sets bit 0 of its channels' field +0x0 (func_80029A04) and
+ *   leaves the player a command (func_80027BEC) that clears it at the next tick. A stop that finds bit 0 set (the
+ *   song started since the last tick) makes the counter 0 whatever the speed: the song ends at the next tick.
+ * - The player ticks once a retrace (music_tick, from retrace()). MusInitialize makes its period D_8008D298
+ *   1000000 / 60 microseconds of sound (1000000 / 50 on a PAL console), and the audio thread makes a retrace's worth of
+ *   sound at each retrace; it has a higher priority (0x50) than the game's threads, so the tick comes before they go
+ *   on. (Project64 ticks about 9% more often than it retraces, as its clock runs fast: 12,802 ticks in 11,774 of its
+ *   audio frames.)
+ * - The game's waits are on this: func_80017C64 stops the old songs or jingle, and starts the next one 15 frames after
+ *   they have ended; func_800036DC stops everything and asks in a loop, without a wait for a message, until nothing
+ *   plays.
+ * classes: libmus's flags, 1 for the effects (MUSFLAG_EFFECTS) and 2 for the songs (MUSFLAG_SONGS): MusStop and MusAsk
+ * take a channel whose +0x78 is set for flag 1, any other for flag 2. The number that the questions and the functions
+ * that take a handle answer is the channels that play it; a song or an effect has one here. */
+#define MUS_EFFECTS 1
+#define MUS_SONGS 2
 
 /* MusInitialize: sets the player up, with its memory, its thread and its first banks. */
 void func_80026F60(void *config) {
@@ -1051,7 +1080,7 @@ void func_80027CA0(void *bank) {
 
 /* MusFxBankSetSingle: the bank of the next effect. MusFxBankSetPtrBank: the bank of a bank's samples. */
 void func_80027D38(void *bank) {
-    (void)bank;
+    g_single_bank = bank;
 }
 
 void func_80027D50(void *bank, void *pointers) {
@@ -1070,34 +1099,101 @@ static int32_t new_handle(void) {
     return g_handle;
 }
 
-/* Where handle is in g_songs, or NULL: it is not a song that plays. 0 finds room for another song. */
-static int32_t *song_find(int32_t handle) {
+/* Where handle is in g_channels, or NULL: nothing plays it. 0 finds a free place. */
+static Channel *channel_find(int32_t handle) {
     int i;
 
-    for (i = 0; i < MAX_SONGS; i++) {
-        if (g_songs[i] == handle) {
-            return &g_songs[i];
+    for (i = 0; i < MAX_CHANNELS; i++) {
+        if (g_channels[i].handle == handle) {
+            return &g_channels[i];
         }
     }
     return NULL;
 }
 
+/* A new channel that plays until it is stopped; who gives its handle. A song starts paused (see "Sound"). */
+static int32_t channel_start(int32_t effect, const char *who) {
+    Channel *channel = channel_find(0);
+
+    if (channel == NULL) {
+        port_fatal("%s: no channel is free", who);
+    }
+    channel->handle = new_handle();
+    channel->effect = effect;
+    channel->stop_counter = NOT_STOPPED;
+    channel->paused = !effect;
+    return channel->handle;
+}
+
+/* Whether MusStop's and MusAsk's classes take the channel. */
+static int in_classes(const Channel *channel, int32_t classes) {
+    int32_t flag = channel->effect ? MUS_EFFECTS : MUS_SONGS;
+
+    return channel->handle != 0 && (classes & flag) != 0;
+}
+
+/* Starts the fade of a channel that does not fade yet, as libmus's MusHandleStop and MusStop, which leave a channel
+ * whose counter already runs. A song still paused ends at the next tick, whatever the speed. Gives 1 when it started
+ * one. */
+static int channel_stop(Channel *channel, int32_t speed) {
+    if (channel->handle == 0 || channel->stop_counter != NOT_STOPPED) {
+        return 0;
+    }
+    if (channel->paused) {
+        channel->stop_counter = 0;
+        channel->paused = 0;
+        return 1;
+    }
+    channel->stop_counter = speed;
+    return 1;
+}
+
+/* One tick of libmus's player: what __MusIntMain (func_80027FD0) does first with the commands that MusStartSong left
+ * (func_80027EB8, command 1: the song's channels go on, bit 0 cleared), then with a channel's counter at +0x10,
+ * "if (counter != -1 && --counter == -1)" the channel ends. */
+static void music_tick(void) {
+    int i;
+
+    for (i = 0; i < MAX_CHANNELS; i++) {
+        g_channels[i].paused = 0;
+    }
+    for (i = 0; i < MAX_CHANNELS; i++) {
+        Channel *channel = &g_channels[i];
+        if (channel->handle == 0 || channel->stop_counter == NOT_STOPPED) {
+            continue;
+        }
+        channel->stop_counter--;
+        if (channel->stop_counter == NOT_STOPPED) {
+            channel->handle = 0;
+        }
+    }
+}
+
 /* MusStartSong: starts the song at song and gives its handle. */
 int32_t func_80027214(void *song) {
-    int32_t *entry = song_find(0);
-
-    if (song == NULL || entry == NULL) {
-        port_fatal("func_80027214 (MusStartSong): %s", song == NULL ? "no song" : "no channel is free");
+    if (song == NULL) {
+        port_fatal("func_80027214 (MusStartSong): no song");
     }
-    *entry = new_handle();
-    return *entry;
+    return channel_start(0, "func_80027214 (MusStartSong)");
+}
+
+/* An effect of the single bank plays until it is stopped; any other is over at once, and only gets its handle. The
+ * single bank is for this one effect only. */
+static int32_t effect_start(const char *who) {
+    int32_t from_single_bank = g_single_bank != NULL;
+
+    g_single_bank = NULL;
+    if (from_single_bank) {
+        return channel_start(1, who);
+    }
+    return new_handle();
 }
 
 /* MusStartEffect: starts an effect at the middle volume and place. MusStartEffect2: with the volume, place (pan) and
  * priority given; restart starts an effect that already sounds over. Each gives the effect's handle. */
 int32_t func_80027494(int16_t number) {
     (void)number;
-    return new_handle();
+    return effect_start("func_80027494 (MusStartEffect)");
 }
 
 int32_t func_80027514(int16_t number, int16_t volume, int16_t pan, int16_t restart, int16_t priority) {
@@ -1106,42 +1202,57 @@ int32_t func_80027514(int16_t number, int16_t volume, int16_t pan, int16_t resta
     (void)pan;
     (void)restart;
     (void)priority;
-    return new_handle();
+    return effect_start("func_80027514 (MusStartEffect2)");
 }
 
-/* MusStop: fades all songs or effects out, in speed steps. */
+/* MusStop: fades all songs or effects out, in speed + 1 ticks. */
 void func_8002762C(int32_t classes, int32_t speed) {
-    (void)speed;
-    if (classes & 1) {
-        memset(g_songs, 0, sizeof(g_songs));
-    }
-}
-
-/* MusAsk: how many channels play songs or effects. */
-int32_t func_800276F8(int32_t classes) {
-    int32_t playing = 0;
     int i;
 
-    for (i = 0; i < MAX_SONGS; i++) {
-        playing += g_songs[i] != 0;
+    for (i = 0; i < MAX_CHANNELS; i++) {
+        if (in_classes(&g_channels[i], classes)) {
+            channel_stop(&g_channels[i], speed);
+        }
     }
-    return classes & 1 ? playing : 0;
+}
+
+/* MusAsk: how many channels play songs or effects. Its only caller, func_800036DC, asks in a loop until nothing plays,
+ * and on the N64 the player's ticks end the fades while it spins; here a question while a channel fades lets the next
+ * retrace come, with its tick. */
+int32_t func_800276F8(int32_t classes) {
+    int32_t playing = 0;
+    int32_t fading = 0;
+    int i;
+
+    for (i = 0; i < MAX_CHANNELS; i++) {
+        if (in_classes(&g_channels[i], classes)) {
+            playing++;
+            fading += g_channels[i].stop_counter != NOT_STOPPED;
+        }
+    }
+    if (fading > 0) {
+        retrace();
+    }
+    return playing;
 }
 
 /* MusHandleAsk: how many channels play handle; 0 when it has ended. */
 int32_t func_8002782C(int32_t handle) {
-    return handle != 0 && song_find(handle) != NULL;
+    return handle != 0 && channel_find(handle) != NULL;
 }
 
-/* MusHandleStop: fades one song or effect out, in speed steps. */
+/* MusHandleStop: fades one song or effect out, in speed + 1 ticks. Gives how many channels it started to fade. */
 int32_t func_80027778(int32_t handle, int16_t speed) {
-    int32_t playing = func_8002782C(handle);
+    Channel *channel;
 
-    (void)speed;
-    if (playing) {
-        *song_find(handle) = 0;
+    if (handle == 0) {
+        return 0;
     }
-    return playing;
+    channel = channel_find(handle);
+    if (channel == NULL) {
+        return 0;
+    }
+    return channel_stop(channel, speed);
 }
 
 /* MusHandleSetVolume, MusHandleSetReverb: the volume (0x80 is the song's own) and the echo of one song or effect. */
