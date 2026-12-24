@@ -1,0 +1,26 @@
+# Multi Play's Guest Referee from the title into the match (the decompilation's step 16 notes, pj64cap/ROUTES.md, run
+# n64/r1_gref1): Start on the title, A on the Rumble Pak notice, down four times on the main menu to Guest Referee and
+# A; then A every 80 frames: Single Match, REF CPU vs CPU (1P is the referee), RAW is WAR, the rules, The Rock for the
+# referee and each of the two, the versus screen and the match. Controller 1. As in route1.pads, each press is the
+# original's frame + 670.
+4290 START 5
+4370 A 5
+4450 DDOWN 5
+4470 DDOWN 5
+4490 DDOWN 5
+4510 DDOWN 5
+4590 A 5
+4670 A 5
+4750 A 5
+4830 A 5
+4910 A 5
+4990 A 5
+5070 A 5
+5150 A 5
+5230 A 5
+5310 A 5
+5390 A 5
+5470 A 5
+5550 A 5
+5630 A 5
+5710 A 5

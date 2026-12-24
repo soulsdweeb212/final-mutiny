@@ -212,8 +212,10 @@ static void *watch(void *unused) {
 
 /* ---- The matches ---- */
 
-/* What the program holds in memory, without the table of handles. */
+/* What the program holds in memory, without the table of handles and the freed blocks of the game's heap that it still
+ * keeps (src/game_heap.c), which are given back first. */
 static uint64_t memory_in_use(void) {
+    port_heap_release_freed();
     const uint64_t all = dev_memory_in_use();
     const uint64_t handles = port_slot_memory();
 
@@ -656,25 +658,6 @@ static void area_name(int32_t area, char *name, size_t size) {
 
 /* ---- The controllers ---- */
 
-/* The next random number of the controllers', which are not the game's: they must not change its course. */
-static uint32_t pad_random(void) {
-    g.random = g.random * 1103515245u + 12345u;
-    return g.random >> 8;
-}
-
-static void random_pads(GamePad pads[4]) {
-    int i;
-
-    for (i = 0; i < 4; i++) {
-        pads[i].buttons = pad_random() % 3 != 0 ? 0 : (uint16_t)(1u << (pad_random() % 16));
-        if (!g.match.random_start) {
-            pads[i].buttons &= (uint16_t)~PAD_START;
-        }
-        pads[i].stick_x = (int8_t)(pad_random() % 3 != 0 ? 0 : (int)(pad_random() % 160) - 80);
-        pads[i].stick_y = (int8_t)(pad_random() % 3 != 0 ? 0 : (int)(pad_random() % 160) - 80);
-    }
-}
-
 /* Ends the match early, with what the pause menu's Exit does: a short wait, then the match fades out without a
  * decision. A match that a player has paused goes on first, with his Start button. */
 static void leave(GamePad pads[4]) {
@@ -705,7 +688,7 @@ static void match_pads(GamePad pads[4]) {
         D_8016B599 |= 0x80; /* as after a decision, but there was none, and nobody has left the match */
     }
     if (g.random != 0) {
-        random_pads(pads);
+        dev_pads_random(&g.random, pads, g.match.random_start);
     } else if (g.options->window) {
         dev_pads_window(pads);
     }

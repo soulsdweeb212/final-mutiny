@@ -611,19 +611,60 @@ What it does (`src/dev/dev_boot.c`):
 - `--capture FOLDER --capture-frames N,N-N` writes the display lists of those frames, and with a window their pictures;
   `--res-log FILE` every resource loaded, with its frame; `--no-idle-randoms` leaves out the random number of each frame,
   as Project64's recordings of the boot are made (`nm_boot.js`), so that the seeds can be compared.
+- `--random-pads SEED` plugs in all four controllers and presses random buttons on them from the boot on, Start too
+  (`src/dev/dev_pads.h`), for soak runs: the game wanders through the title, the menus, matches, the results and the
+  Smackdown Mall. A pad script presses on top of them.
+- For comparisons with a recording of `nm_boot.js`: `--seed-log FILE` writes the seed at every frame, as the
+  recording's `handoffs.txt` has it at each frame's hand-off; `--hand-over FILE` writes, each time overlay 4 loads,
+  what the menus have handed over to the match, field by field as the recording's `match_N.txt`
+  (`src/dev/hand_over.h`); `--seed-at-menus SEED` sets the seed when overlay 3 first loads. The logos and the intro run
+  ahead in Project64 (the PC reaches the menus 670 frames later), so the random numbers drawn before the menus differ
+  from some point on; from the menus on both take the same frames, and with the recording's seed there the two runs
+  can be compared frame by frame.
 
 The test `dev_boot` runs 3,000 frames without a window; `dev_boot_menus` runs on without a button pressed into the
 attract demo, `dev_boot_route` along route 1 into the match, `dev_boot_route2` along route 2 into the Smackdown Mall
 and `dev_boot_route3` along route 3 to Clone a Superstar: `tests/dev_boot/route.py` checks that the overlays load in
-the original's order, each at its frame, that the game loads as many resources from overlay 3's load to the match (on
-routes 2 and 3, to a frame of the last screen) as the original does (the same ones, in the same order, on routes 1 and
-2), and that the error log holds no crash, stand-in or `port_fatal` line. Its controls:
+the original's order, each at its frame, that from overlay 3's load to the end of Project64's recording of the same
+presses (a little into the match, or on the last screen) the game's random seed at every frame and the resources it
+loads, their ids in order, are the original's, and that the error log holds no crash, stand-in or `port_fatal` line.
+The runs are made as the recordings were: without the random number of each frame (`--no-idle-randoms`) and from the
+recording's seed at overlay 3's load (`--seed-at-menus`). Its controls:
 `dev_boot_route_detects_missing_press` drops one press, and the check must find that the route no longer reaches the
 match; `dev_boot_route_detects_other_wrestlers` picks other wrestlers, which keeps the overlays' frames, and the check
 must find the other resources; `dev_boot_route2_detects_missing_press` drops the first R, so overlay 5 does not load;
 `dev_boot_route3_detects_other_screen` drops the press down, so Edit a Superstar opens instead and the check must find
-the other resources. `dev_boot_other_program` and `dev_boot_match_option`
-check that each program runs its own mode.
+the other resources. `dev_boot_championship` and `dev_boot_survival` go from the main menu's Single Play page into the
+first match of Championship (through the chapter's story, overlays 1 and 2, and the rules, overlay 3 again) and of
+Survival (through the arena's introduction); `dev_boot_round_trip` ends route 1's match from the pause menu (Quit
+Match, Yes: a draw), goes back to the menus and on into a second match. Survival's three opponents and the arenas'
+camera shots come from random numbers, and with the recording's seed at the menus they are the original's too. Their
+controls drop the R, the press down and the press up (the answer stays No), and the check must fail.
+`dev_boot_other_program` and `dev_boot_match_option` check that each program runs its own mode.
+
+Multi Play's other match kinds have a test each, `dev_boot_multi_NAME`, with the presses of `tests/dev_boot/NAME.pads`
+(route.py's docstring lists them): Exhibition's `tag`, `triple_threat`, `handicap` and `cage`, and the main menu's
+`royal_rumble`, `pay_per_view`, `king_of_the_ring`, `guest_referee`, `ladder` and `ironman`, each with The Rock for
+every wrestler, RAW is WAR and the default rules, into its match. The check is route 1's, against Project64's runs of
+the same presses. `pay_per_view` also captures the display lists of two frames of the entrances (`--capture`), so that
+the lists are followed as the window's drawing follows them. Each control, `dev_boot_multi_NAME_detects_missing_press`,
+leaves out the first press down, so the menus open another match kind or entry, and the check must find it.
+
+`dev_boot_demo` compares the attract demo with the original's recording `n64/run5_demo` (no button pressed, the random
+number of each frame left out, 595 frames into the demo's match): the seed's first 438 values from the boot (as far as
+they do not depend on the intro's times), and from overlay 3's load on, started from the recording's seed there, the
+seed at every frame, the ids of the resources in their order and what the menus hand over to the match. Its control,
+`dev_boot_demo_detects_idle_randoms`, keeps the random number of each frame, and the check must find the other seeds.
+`dev_boot_soak` runs 3,000 frames with random buttons (`tests/dev_boot/soak.py`) and fails on any crash, hang,
+stand-in, `port_fatal` or sanitizer line in the error log; its controls plant a stop by `port_fatal` at frame 100
+(`dev_boot_soak_detects_fatal`, `--fault fatal`) and, without the sanitizers, a crash there
+(`dev_boot_soak_detects_crash`, `--fault crash`; both options are for the tests), which the check must find. Longer
+soak runs are the same command with more frames:
+
+```
+python3 tests/dev_boot/soak.py soak build/soak ./build/asan/final-mutiny-boot --dev-boot 10000 --headless \
+    --random-pads 1
+```
 
 ## Tests of the match's parts
 

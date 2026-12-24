@@ -1,0 +1,41 @@
+# Multi Play's Pay Per View from the title into its match (the decompilation's step 16 notes, pj64cap/ROUTES.md, run
+# n64/r1_ppv2): Start on the title, A on the Rumble Pak notice, down twice on the main menu to Pay Per View and A.
+# Event: A opens the keyboard on Cancel; up to "?", A types it, down and left to Decision, A. Arena: A, A on RAW is WAR.
+# Place: A, then the same "?" as the event. Number of Matches: A, A on 1. Then A every 80 frames: the card's "No Data"
+# (the match), Single Match, the rules, The Rock for 1P and 2P, Complete (the show's opening: overlays 1 and 2, loop
+# bits 0x22, then overlay 3 again), Match on the card, the rules, 1P vs CPU, the versus screen, the entrances
+# (overlays 1 and 2, loop bits 0x12) and the match. Controller 1. As in route1.pads, each press is the original's
+# frame + 670.
+4290 START 5
+4370 A 5
+4450 DDOWN 5
+4470 DDOWN 5
+4590 A 5
+4670 A 5
+4730 DUP 5
+4770 A 5
+4810 DDOWN 5
+4850 DLEFT 5
+4890 A 5
+4930 A 5
+4990 A 5
+5050 A 5
+5090 DUP 5
+5130 A 5
+5170 DDOWN 5
+5210 DLEFT 5
+5250 A 5
+5310 A 5
+5370 A 5
+5450 A 5
+5530 A 5
+5610 A 5
+5690 A 5
+5770 A 5
+5850 A 5
+5930 A 5
+6010 A 5
+6090 A 5
+6170 A 5
+6250 A 5
+6330 A 5

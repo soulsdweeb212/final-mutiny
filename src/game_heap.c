@@ -14,11 +14,23 @@
  *   the same design; whether No Mercy's code has them is not known yet.
  *   AddressSanitizer (the asan preset) reports an access past the rounded block. It has no size limit like the N64's
  *   heap; if the PC itself runs out of memory, it stops the program.
- * - port_heap_free frees a block of port_heap_alloc; the game's func_8000093C has already ignored NULL.
+ * - port_heap_free takes back a block of port_heap_alloc; the game's func_8000093C has already ignored NULL. It does not
+ *   hand the block to the C library at once: the N64's func_8000093C leaves a freed block's bytes as they were, until
+ *   the heap hands the block out again, and the game reads freed blocks. The menus' help texts (func_80117714_ovl3,
+ *   from func_80117A84_ovl3) go on fading out for about 16 frames after the menus' cache has freed the text sheet that
+ *   they point into (func_800DF694_ovl1 frees a resource that nothing has asked for in three frames). So the last
+ *   FREED_KEPT blocks stay as they were, and each block that comes in sends the oldest one to free(). Turnbuckle Dive
+ *   frees at once; its games were not seen reading a freed block.
  * Adapted from Turnbuckle Dive's src/game_heap.c (MIT, Copyright (c) 2026 soulsdweeb212). */
 #include <stdlib.h>
 
 #include "game.h"
+
+#define FREED_KEPT 256 /* freed blocks whose bytes stay as they were */
+
+/* The freed blocks that are kept, a ring: g_freed_next is where the next one goes, over the oldest. */
+static void *g_freed[FREED_KEPT];
+static unsigned g_freed_next;
 
 void *port_heap_alloc(uint32_t bytes) {
     size_t rounded = ((size_t)bytes + 15) & ~(size_t)15; /* the game's 16-byte units */
@@ -31,5 +43,19 @@ void *port_heap_alloc(uint32_t bytes) {
 }
 
 void port_heap_free(void *block) {
-    free(block);
+    void *oldest = g_freed[g_freed_next];
+
+    g_freed[g_freed_next] = block;
+    g_freed_next = (g_freed_next + 1) % FREED_KEPT;
+    free(oldest); /* NULL while the ring is not yet full */
+}
+
+void port_heap_release_freed(void) {
+    unsigned i;
+
+    for (i = 0; i < FREED_KEPT; i++) {
+        free(g_freed[i]);
+        g_freed[i] = NULL;
+    }
+    g_freed_next = 0;
 }

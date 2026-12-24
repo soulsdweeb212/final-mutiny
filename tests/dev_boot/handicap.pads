@@ -1,0 +1,25 @@
+# Multi Play's Handicap Match from the title into the match (the decompilation's step 16 notes, pj64cap/ROUTES.md, run
+# n64/r1_hc1): as route 1 to Exhibition's match kinds, then down three times to Handicap Match and A; then A every 80
+# frames: 1P & CPU vs CPU, RAW is WAR, the rules, The Rock for each of the three, the versus screen and the match.
+# Controller 1. As in route1.pads, each press is the original's frame + 670.
+4290 START 5
+4370 A 5
+4470 A 5
+4520 DDOWN 5
+4535 DDOWN 5
+4550 DDOWN 5
+4570 A 5
+4650 A 5
+4730 A 5
+4810 A 5
+4890 A 5
+4970 A 5
+5050 A 5
+5130 A 5
+5210 A 5
+5290 A 5
+5370 A 5
+5450 A 5
+5530 A 5
+5610 A 5
+5690 A 5

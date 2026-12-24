@@ -39,8 +39,8 @@ static const char USAGE[] =
     "                    [--players N] [--pad-script FILE] [--pad-bot SEED] [--record-pads FILE] [--replay-pads FILE]\n"
     "                    [--capture FOLDER --capture-frames N,N-N,...] [ROM]\n"
     "       final-mutiny-boot --dev-boot FRAMES [--headless] [--full-speed] [--no-idle-randoms] [--res-log FILE]\n"
-    "                    [--error-log FILE]\n"
-    "                    [--pad-script FILE] [--record-pads FILE] [--replay-pads FILE]\n"
+    "                    [--error-log FILE] [--seed-log FILE] [--hand-over FILE] [--seed-at-menus SEED]\n"
+    "                    [--pad-script FILE] [--record-pads FILE] [--replay-pads FILE] [--random-pads SEED]\n"
     "                    [--capture FOLDER --capture-frames N,N-N,...] [ROM]\n";
 
 /* Reads a resource id written in hex with 0x (0x4C02) or in decimal (19458). Returns 0 if the text is not one. */
@@ -224,19 +224,27 @@ static int match_option(int argc, char **argv, int *i, DevMatchOptions *match, i
  * a DevMatchOptions). Returns 0, after saying why, if one of them is the developer match's alone. */
 static int boot_options(const DevMatchOptions *match, int players, uint32_t frames, int headless,
                         DevBootOptions *boot) {
+    /* The boot knows two planted faults, for the tests: the developer match's crash, and a stop by port_fatal. */
+    const int boot_fault = match->fault != NULL &&
+                           (strcmp(match->fault, "crash") == 0 || strcmp(match->fault, "fatal") == 0);
     const int match_only = match->match_file != NULL || match->matches != 0 || match->has_seed ||
-                           match->random_pads != 0 || match->frame_cap != 0 || match->stop_after != 0 ||
-                           match->match_log != NULL || match->men_log != NULL || players || match->pad_bot != 0 ||
-                           match->hold != 0 || match->fault != NULL;
+                           match->frame_cap != 0 || match->stop_after != 0 || match->match_log != NULL ||
+                           match->men_log != NULL || players || match->pad_bot != 0 || match->hold != 0 ||
+                           (match->fault != NULL && !boot_fault);
 
     if (match_only) {
-        fprintf(stderr, "--dev-boot takes --headless, --full-speed, --no-idle-randoms, --res-log, --pad-script, "
-                        "--record-pads, --replay-pads, --capture and --capture-frames; the others are the developer "
-                        "match's\n");
+        fprintf(stderr, "--dev-boot takes --headless, --full-speed, --no-idle-randoms, --res-log, --error-log, "
+                        "--seed-log, --hand-over, --seed-at-menus, --pad-script, --record-pads, --replay-pads, "
+                        "--random-pads, --fault crash or fatal, --capture and --capture-frames; the others are the "
+                        "developer match's\n");
         return 0;
     }
     if ((match->replay_pads != NULL) + (match->pad_script != NULL) > 1) {
         fprintf(stderr, "--replay-pads and --pad-script each give the pads: one of them at most\n");
+        return 0;
+    }
+    if (match->replay_pads != NULL && match->random_pads != 0) {
+        fprintf(stderr, "--replay-pads gives all four controllers, and --random-pads too: one of them at most\n");
         return 0;
     }
     memset(boot, 0, sizeof(*boot));
@@ -250,12 +258,18 @@ static int boot_options(const DevMatchOptions *match, int players, uint32_t fram
     boot->pad_script = match->pad_script;
     boot->capture = match->capture;
     boot->capture_frames = match->capture_frames;
+    boot->random_pads = match->random_pads;
+    boot->fault = boot_fault ? match->fault : NULL;
     return 1;
 }
 
 int main(int argc, char **argv) {
     const char *rom_arg = NULL;
     const char *error_log = NULL; /* --error-log FILE */
+    const char *seed_log = NULL;  /* --seed-log FILE */
+    const char *hand_over = NULL; /* --hand-over FILE */
+    int has_menus_seed = 0;       /* --seed-at-menus SEED */
+    uint32_t menus_seed = 0;
     DevMatchOptions match;
     DevBootOptions boot;
     int dev_match = 0;
@@ -300,6 +314,15 @@ int main(int argc, char **argv) {
 #endif
         } else if (strcmp(argv[i], "--error-log") == 0 && i + 1 < argc) {
             error_log = argv[++i];
+        } else if (strcmp(argv[i], "--seed-log") == 0 && i + 1 < argc) {
+            seed_log = argv[++i];
+        } else if (strcmp(argv[i], "--hand-over") == 0 && i + 1 < argc) {
+            hand_over = argv[++i];
+        } else if (strcmp(argv[i], "--seed-at-menus") == 0) {
+            if (!option_number(argc, argv, &i, 0, &menus_seed)) {
+                return 1;
+            }
+            has_menus_seed = 1;
         } else if (strcmp(argv[i], "--dev-match") == 0) {
             dev_match = 1;
         } else if (strcmp(argv[i], "--dev-boot") == 0) {
@@ -314,7 +337,8 @@ int main(int argc, char **argv) {
             rom_arg = argv[i];
         }
     }
-    if ((error_log != NULL && !dev_boot) || (match_options && !dev_match && !dev_boot) ||
+    if (((error_log != NULL || seed_log != NULL || hand_over != NULL || has_menus_seed) && !dev_boot) ||
+        (match_options && !dev_match && !dev_boot) ||
         ((dev_match || dev_boot) && res_id != 0) ||
         (dev_match && dev_boot)) {
         fputs(USAGE, stderr);
@@ -341,6 +365,10 @@ int main(int argc, char **argv) {
             return 1;
         }
         boot.error_log = error_log;
+        boot.seed_log = seed_log;
+        boot.hand_over = hand_over;
+        boot.has_menus_seed = has_menus_seed;
+        boot.menus_seed = menus_seed;
     }
     if (dev_match) {
 #ifdef FM_BOOT

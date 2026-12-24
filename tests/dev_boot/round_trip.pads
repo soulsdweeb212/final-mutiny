@@ -1,0 +1,36 @@
+# The round trip (the decompilation's step 16 notes: e/reports/R2.md, the original's run pj64cap/n64/e_R2_trip1):
+# route 1 into the match (route1.pads), then Start for the pause menu, down twice to Quit Match, A, up to Yes and A:
+# the match ends in a draw, the menus load again and show Multi Play; A on Exhibition and route 1's A every 80 frames
+# again, into a second match. Controller 1. As in route1.pads, each press is the original's frame + 670.
+4290 START 5
+4370 A 5
+4470 A 5
+4530 A 5
+4610 A 5
+4690 A 5
+4770 A 5
+4850 A 5
+4930 A 5
+5010 A 5
+5090 A 5
+5170 A 5
+5250 A 5
+5330 A 5
+5470 START 5
+5510 DDOWN 5
+5550 DDOWN 5
+5590 A 5
+5630 DUP 5
+5670 A 5
+5870 A 5
+5930 A 5
+6010 A 5
+6090 A 5
+6170 A 5
+6250 A 5
+6330 A 5
+6410 A 5
+6490 A 5
+6570 A 5
+6650 A 5
+6730 A 5

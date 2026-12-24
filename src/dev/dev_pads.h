@@ -1,5 +1,5 @@
-/* The controllers of the developer match (src/dev/dev_pads.c): pad files to record and replay, the pad script, the pad
- * bot and the window's controllers. C and C++.
+/* The controllers of the developer match and the developer boot (src/dev/dev_pads.c): pad files to record and replay,
+ * the pad script, the pad bot, random buttons and the window's controllers. C and C++.
  *
  * One read is one time that the game reads its controllers (func_80034618, osContGetReadData): all four at once. The
  * frame of a read is the number of frames that the match had drawn when it came, so 0 for a match's first read; the
@@ -73,6 +73,12 @@ void dev_pads_record(uint32_t frame, unsigned plugged, const GamePad pads[4]);
 /* The pad bot: starts it from a seed, as each match does; then gives controller `pad`'s state (0 to 3) for one read. */
 void dev_pads_bot_start(uint32_t seed);
 void dev_pads_bot(int pad, GamePad *state);
+
+/* Random buttons on all four controllers for one read (--random-pads), from the random numbers in *state, which it
+ * moves on: on each controller a third of the time one button of the sixteen bits, and a third of the time each a
+ * stick direction. Start is left out unless with_start is 1. These numbers are not the game's, so they never change
+ * its seed. */
+void dev_pads_random(uint32_t *state, GamePad pads[4], int with_start);
 
 #ifdef __cplusplus
 }

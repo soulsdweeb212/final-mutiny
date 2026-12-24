@@ -1,0 +1,29 @@
+# Multi Play's Royal Rumble from the title into the match (the decompilation's step 16 notes, pj64cap/ROUTES.md, run
+# n64/r1_rumble1): Start on the title, A on the Rumble Pak notice, down once on the main menu to Royal Rumble and A;
+# then A every 80 frames: Random, the number of superstars (4), 1P vs CPU vs CPU vs CPU, RAW is WAR, the rules, The
+# Rock for each of the four, the versus screen and the match. Controller 1. As in route1.pads, each press is the
+# original's frame + 670.
+4290 START 5
+4370 A 5
+4450 DDOWN 5
+4590 A 5
+4670 A 5
+4750 A 5
+4830 A 5
+4910 A 5
+4990 A 5
+5070 A 5
+5150 A 5
+5230 A 5
+5310 A 5
+5390 A 5
+5470 A 5
+5550 A 5
+5630 A 5
+5710 A 5
+5790 A 5
+5870 A 5
+5950 A 5
+6030 A 5
+6110 A 5
+6190 A 5

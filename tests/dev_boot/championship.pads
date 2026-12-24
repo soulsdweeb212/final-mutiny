@@ -1,0 +1,23 @@
+# Single Play's Championship into its first match (the decompilation's step 16 notes: e/reports/R2.md, the original's
+# run pj64cap/n64/e_R2_champ1): Start on the title, A on the Rumble Pak notice, R to Single Play, A on Championship, A
+# on World Heavyweight, A on The Rock, A on Continue: the chapter's story (overlays 1 and 2), the rules (overlay 3
+# again), the versus screen (overlays 1 and 2) and the match (overlay 4); an A every 80 frames, as in the original's
+# run. Controller 1. As in route1.pads, each press is the original's frame + 670.
+4290 START 5
+4370 A 5
+4470 R 5
+4550 A 5
+4630 A 5
+4710 A 5
+4790 A 5
+4870 A 5
+4950 A 5
+5030 A 5
+5110 A 5
+5190 A 5
+5270 A 5
+5350 A 5
+5430 A 5
+5510 A 5
+5590 A 5
+5670 A 5

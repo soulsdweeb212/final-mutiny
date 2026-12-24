@@ -14,23 +14,25 @@ set_tests_properties(dev_boot_match_option PROPERTIES PASS_REGULAR_EXPRESSION "t
 # 3,000 frames from the boot: the logos, the intro and the title (overlays 1 and 2), as the N64 runs them without a
 # button pressed.
 add_test(NAME dev_boot COMMAND ${boot} 3000 --headless)
-# The menus (overlay 3) and on (tests/dev_boot/route.py checks the order and the frames of the overlay loads, and the
-# error log). Without a button pressed, the title's wait runs out, the menus load and start the attract demo, a match.
+# The menus (overlay 3) and on: tests/dev_boot/route.py checks the order and the frames of the overlay loads, the error
+# log, and, against Project64's recording of the same route, the game's seed at every frame and the resources it loads
+# from overlay 3's load to the end of the recording. Each run goes a few frames past that end. Without a button pressed,
+# the title's wait runs out, the menus load and start the attract demo, a match.
 set(route ${Python3_EXECUTABLE} -B ${CMAKE_CURRENT_LIST_DIR}/route.py)
 set(route_dir ${CMAKE_BINARY_DIR}/dev_boot_route)
-add_test(NAME dev_boot_menus COMMAND ${route} idle ${route_dir} $<TARGET_FILE:final-mutiny-boot> --dev-boot 5100
+add_test(NAME dev_boot_menus COMMAND ${route} idle ${route_dir} $<TARGET_FILE:final-mutiny-boot> --dev-boot 5280
                                      --headless)
 # Route 1 from the title through the menus into a match: Exhibition, Single Match, 1P vs CPU, The Rock against The Rock,
 # the versus screen (overlays 1 and 2 again) and the match (overlay 4). Its control drops one press, so the menus lag
 # behind and the check must find it.
-add_test(NAME dev_boot_route COMMAND ${route} route1 ${route_dir} $<TARGET_FILE:final-mutiny-boot> --dev-boot 5200
+add_test(NAME dev_boot_route COMMAND ${route} route1 ${route_dir} $<TARGET_FILE:final-mutiny-boot> --dev-boot 5460
                                      --headless)
 add_test(NAME dev_boot_route_detects_missing_press COMMAND ${route} route1-no-a ${route_dir}
-                                     $<TARGET_FILE:final-mutiny-boot> --dev-boot 5200 --headless)
+                                     $<TARGET_FILE:final-mutiny-boot> --dev-boot 5460 --headless)
 # The second control: two more presses pick other wrestlers; the overlays load at the same frames, and the check must
 # find the other resources.
 add_test(NAME dev_boot_route_detects_other_wrestlers COMMAND ${route} route1-other ${route_dir}
-                                     $<TARGET_FILE:final-mutiny-boot> --dev-boot 5200 --headless)
+                                     $<TARGET_FILE:final-mutiny-boot> --dev-boot 5460 --headless)
 # Route 2 into the Smackdown Mall: R, R to Commissioner and A on Smackdown Mall load overlay 5 and show the Mall's menu.
 # Its control leaves out the first R, so overlay 5 does not load and the check must find it.
 add_test(NAME dev_boot_route2 COMMAND ${route} route2 ${route_dir} $<TARGET_FILE:final-mutiny-boot> --dev-boot 5280
@@ -43,7 +45,75 @@ add_test(NAME dev_boot_route3 COMMAND ${route} route3 ${route_dir} $<TARGET_FILE
                                       --headless)
 add_test(NAME dev_boot_route3_detects_other_screen COMMAND ${route} route3-other ${route_dir}
                                       $<TARGET_FILE:final-mutiny-boot> --dev-boot 5520 --headless)
+# Single Play's Championship into its first match: the chapter's story (overlays 1 and 2), the rules (overlay 3 again),
+# the versus screen and the match. Its control leaves out the R, so the A falls on Exhibition.
+add_test(NAME dev_boot_championship COMMAND ${route} championship ${route_dir} $<TARGET_FILE:final-mutiny-boot>
+                                            --dev-boot 5780 --headless)
+add_test(NAME dev_boot_championship_detects_missing_press COMMAND ${route} championship-no-r ${route_dir}
+                                            $<TARGET_FILE:final-mutiny-boot> --dev-boot 5780 --headless)
+# Single Play's Survival into its first match: the arena's introduction (overlays 1 and 2) and the match. Its control
+# leaves out the press down, so the A falls on Championship.
+add_test(NAME dev_boot_survival COMMAND ${route} survival ${route_dir} $<TARGET_FILE:final-mutiny-boot> --dev-boot 5780
+                                        --headless)
+add_test(NAME dev_boot_survival_detects_missing_press COMMAND ${route} survival-no-down ${route_dir}
+                                        $<TARGET_FILE:final-mutiny-boot> --dev-boot 5780 --headless)
+# The round trip: route 1's match, ended from the pause menu (Quit Match, Yes: a draw), the menus again and a second
+# match. Its control leaves out the press up, so the answer stays No and no second match starts.
+add_test(NAME dev_boot_round_trip COMMAND ${route} round-trip ${route_dir} $<TARGET_FILE:final-mutiny-boot>
+                                          --dev-boot 6780 --headless)
+add_test(NAME dev_boot_round_trip_detects_missing_press COMMAND ${route} round-trip-no-yes ${route_dir}
+                                          $<TARGET_FILE:final-mutiny-boot> --dev-boot 6780 --headless)
+# The attract demo against the original's recording (n64/run5_demo, made without the random number of each frame): as
+# the routes, to 595 frames into the match, and the seeds before the menus as far as they are comparable and what the
+# menus hand over to the match. Its control keeps the random number of each frame, so the seeds differ and the check
+# must find it.
+add_test(NAME dev_boot_demo COMMAND ${route} demo ${route_dir} $<TARGET_FILE:final-mutiny-boot> --dev-boot 5677
+                                    --headless)
+add_test(NAME dev_boot_demo_detects_idle_randoms COMMAND ${route} demo-idle-randoms ${route_dir}
+                                    $<TARGET_FILE:final-mutiny-boot> --dev-boot 5677 --headless)
+# A short soak run: 3,000 frames from the boot with random buttons on all four controllers (tests/dev_boot/soak.py),
+# which must end with nothing in the error log. Its controls plant a stop by port_fatal and, without the sanitizers
+# (whose report of the crash would fail any test here), a crash at frame 100: the check must find each.
+set(soak ${Python3_EXECUTABLE} -B ${CMAKE_CURRENT_LIST_DIR}/soak.py)
+set(soak_dir ${CMAKE_BINARY_DIR}/dev_boot_soak)
+add_test(NAME dev_boot_soak COMMAND ${soak} soak ${soak_dir} $<TARGET_FILE:final-mutiny-boot> --dev-boot 3000
+                                    --headless --random-pads 1)
+add_test(NAME dev_boot_soak_detects_fatal COMMAND ${soak} soak-control ${soak_dir}/fatal
+                                    $<TARGET_FILE:final-mutiny-boot> --dev-boot 3000 --headless --random-pads 1
+                                    --fault fatal)
+set(soak_tests dev_boot_soak dev_boot_soak_detects_fatal)
+if(NOT FM_SANITIZE)
+    add_test(NAME dev_boot_soak_detects_crash COMMAND ${soak} soak-control ${soak_dir}/crash
+                                        $<TARGET_FILE:final-mutiny-boot> --dev-boot 3000 --headless --random-pads 1
+                                        --fault crash)
+    list(APPEND soak_tests dev_boot_soak_detects_crash)
+endif()
 set_tests_properties(dev_boot dev_boot_menus dev_boot_route dev_boot_route_detects_missing_press
                      dev_boot_route_detects_other_wrestlers dev_boot_route2 dev_boot_route2_detects_missing_press
                      dev_boot_route3 dev_boot_route3_detects_other_screen
+                     dev_boot_championship dev_boot_championship_detects_missing_press
+                     dev_boot_survival dev_boot_survival_detects_missing_press
+                     dev_boot_round_trip dev_boot_round_trip_detects_missing_press
+                     dev_boot_demo dev_boot_demo_detects_idle_randoms ${soak_tests}
                      PROPERTIES SKIP_RETURN_CODE 77 TIMEOUT 600)
+# Multi Play's other match kinds (tests/dev_boot/NAME.pads; route.py's docstring), each run into the match to the end of
+# its recording: NAME:FRAMES. Each one's control leaves out the first press down, so the menus open another match kind
+# and the check must find it.
+foreach(kind tag:5880 handicap:5820 triple_threat:5780 cage:5680 ladder:5780 ironman:5780 guest_referee:5780
+             royal_rumble:6280 king_of_the_ring:6680 pay_per_view:7400)
+    string(REPLACE ":" ";" kind ${kind})
+    list(GET kind 0 name)
+    list(GET kind 1 frames)
+    # Pay Per View's entrances draw a name plate at every frame from 6766 to 7361: the capture follows its display
+    # lists, as the window's drawing does.
+    set(capture "")
+    if(name STREQUAL "pay_per_view")
+        set(capture --capture ${route_dir}/pay_per_view_lists --capture-frames 6800,7100)
+    endif()
+    add_test(NAME dev_boot_multi_${name} COMMAND ${route} ${name} ${route_dir} $<TARGET_FILE:final-mutiny-boot>
+                                               --dev-boot ${frames} --headless ${capture})
+    add_test(NAME dev_boot_multi_${name}_detects_missing_press COMMAND ${route} ${name}-no-down ${route_dir}
+                                               $<TARGET_FILE:final-mutiny-boot> --dev-boot ${frames} --headless)
+    set_tests_properties(dev_boot_multi_${name} dev_boot_multi_${name}_detects_missing_press
+                         PROPERTIES SKIP_RETURN_CODE 77 TIMEOUT 600)
+endforeach()

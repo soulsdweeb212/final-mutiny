@@ -55,6 +55,9 @@ void port_res_loaded(uint32_t id, void *buf, int32_t size);
 /* The game's heap on PC (src/game_heap.c), which the game's func_800007D4 and func_8000093C call. */
 void *port_heap_alloc(uint32_t bytes);
 void port_heap_free(void *block);
+/* Hands the freed blocks that port_heap_free still keeps to the C library, for a program that measures the memory in
+ * use where the game reads no freed block: the developer match between two matches (src/game_heap.c). */
+void port_heap_release_freed(void);
 
 /* How many times the game has called port_res_loaded since the program started (src/port.c). */
 uint32_t port_res_loaded_count(void);

@@ -391,3 +391,26 @@ void dev_pads_bot(int pad, GamePad *state) {
         state->buttons = kPresses[bot_random() % (sizeof(kPresses) / sizeof(kPresses[0]))];
     }
 }
+
+/* ---- Random buttons ---- */
+
+#define PAD_START 0x1000
+
+/* The next random number for the buttons: a linear congruential generator, as the C library's example has it. */
+static uint32_t random_number(uint32_t *state) {
+    *state = *state * 1103515245u + 12345u;
+    return *state >> 8;
+}
+
+void dev_pads_random(uint32_t *state, GamePad pads[4], int with_start) {
+    int i;
+
+    for (i = 0; i < 4; i++) {
+        pads[i].buttons = random_number(state) % 3 != 0 ? 0 : (uint16_t)(1u << (random_number(state) % 16));
+        if (!with_start) {
+            pads[i].buttons &= (uint16_t)~PAD_START;
+        }
+        pads[i].stick_x = (int8_t)(random_number(state) % 3 != 0 ? 0 : (int)(random_number(state) % 160) - 80);
+        pads[i].stick_y = (int8_t)(random_number(state) % 3 != 0 ? 0 : (int)(random_number(state) % 160) - 80);
+    }
+}

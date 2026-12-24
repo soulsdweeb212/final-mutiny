@@ -24,6 +24,17 @@ typedef struct {
     const char *capture_frames; /* which frames, such as "30,300-302" */
     const char *error_log;      /* the error log (src/error_log.h): this file; NULL for the default, DEV_BOOT_ERROR_LOG
                                  * in the capture folder, else in the current folder */
+    uint32_t random_pads;       /* press random buttons on all four controllers, from this seed (src/dev/dev_pads.h),
+                                 * Start too; 0: none */
+    const char *seed_log;       /* write the game's seed at every frame to this file, or NULL */
+    const char *hand_over;      /* write what the menus hand over at each match's start to this file
+                                 * (src/dev/hand_over.h), or NULL */
+    int has_menus_seed;         /* 1: the seed is set to menus_seed when overlay 3 (the menus) first loads */
+    uint32_t menus_seed;        /* for comparisons with a recording from there on: the frames before the menus take
+                                 * other times in Project64 (the logos and the intro run ahead there), and with them
+                                 * the numbers drawn */
+    const char *fault;          /* for the tests: at frame 100, "crash" crashes on purpose, as the developer match does,
+                                 * and "fatal" stops the program with port_fatal; NULL: neither */
 } DevBootOptions;
 
 #define DEV_BOOT_ERROR_LOG "dev_boot_errors.log"

@@ -23,10 +23,18 @@
  *    pictures.
  * 3. The controllers: controller 1 is plugged in. Its reads come from a pad file (--replay-pads), else a pad script
  *    (--pad-script, its frames counted from the boot), else the window's controllers when there is a window; without
- *    any, nothing is pressed. --record-pads saves every read (src/dev/dev_pads.h).
+ *    any, nothing is pressed. --record-pads saves every read (src/dev/dev_pads.h). --random-pads SEED plugs in all
+ *    four and presses random buttons on them, Start too, from the boot on (the soak runs); a pad script then presses
+ *    on top of them.
  * 4. The error log (src/error_log.h; --error-log FILE, else dev_boot_errors.log in the --capture folder or the current
  *    folder): the overlay loads, port_fatal's messages, resources without a kind, a crash's report and why the run
  *    ended, each line with its frame.
+ * 5. For comparisons with Project64's recordings of the boot (nm_boot.js): --seed-log FILE writes the seed at every
+ *    frame, as the recording's handoffs.txt has it at each frame's hand-off ("F" lines), and --hand-over FILE what the
+ *    menus have written for each match when overlay 4 loads, as the recording's match_N.txt (src/dev/hand_over.h).
+ *    --seed-at-menus SEED sets the seed when overlay 3 first loads, to the recording's seed there: before it the
+ *    logos and the intro run ahead in Project64 (the PC reaches the menus 670 frames later), so the numbers drawn
+ *    before the menus differ, while from the menus on both take the same frames.
  *
  * Adapted in part from Turnbuckle Dive's src/dev/dev_boot.c (MIT, Copyright (c) 2026 soulsdweeb212). */
 #define _GNU_SOURCE /* sched_setaffinity */
@@ -41,6 +49,7 @@
 
 #include "dev/dev_pads.h"
 #include "dev/frame_capture.h"
+#include "dev/hand_over.h"
 #ifdef FM_WINDOW
 #include "dev/match_window.h"
 #endif
@@ -66,6 +75,7 @@ extern int32_t D_800A10B0;  /* what the main loop leaves out: 1 overlay 2, 8 ove
 #define PROGRESS_EVERY 60   /* frames between two progress lines, one a second at the N64's speed */
 #define CONTROLLER_1 0x1    /* game_sdk_set_plugged's bit for controller 1 */
 #define ALL_CONTROLLERS 0xF
+#define FAULT_FRAME 100     /* --fault crash and --fault fatal: the frame of the planted fault */
 
 static struct {
     const DevBootOptions *options;
@@ -74,6 +84,11 @@ static struct {
     unsigned plugged;  /* the controllers that are plugged in, as the game was last told */
     int stopped;       /* the run ended before its frames: the window was closed */
     int failed;
+    uint32_t random;   /* the state of the random buttons (--random-pads) */
+    uint32_t matches;  /* the matches started so far */
+    int menus_seeded;  /* --seed-at-menus has set the seed */
+    FILE *seed_log;
+    int seed_log_failed;
 } g;
 
 static void fail(const char *what) {
@@ -90,6 +105,23 @@ static void on_overlay(int number) {
     printf("dev-boot: frame %u: overlay %d loaded (seed %08X, loop bits 0x%X)\n", g.frames, number, seed,
            (unsigned)D_800A10B0);
     fflush(stdout);
+    if (number == 3 && g.options->has_menus_seed && !g.menus_seeded) {
+        D_80053780 = g.options->menus_seed;
+        g.menus_seeded = 1;
+        printf("dev-boot: frame %u: the seed is set to %08X (--seed-at-menus)\n", g.frames, D_80053780);
+        fflush(stdout);
+    }
+    if (number == 4) {
+        g.matches++;
+        hand_over_write(g.matches, g.frames);
+    }
+}
+
+/* The seed as the frame is handed over, the moment that Project64's recording writes it down. */
+static void write_seed(void) {
+    if (g.seed_log != NULL && (fprintf(g.seed_log, "frame %u seed %08X\n", g.frames + 1, D_80053780) < 0)) {
+        g.seed_log_failed = 1;
+    }
 }
 
 static void on_load(void *user, uint32_t frame, uint32_t id) {
@@ -126,8 +158,8 @@ static void window_back(void) {
     }
 }
 
-/* The window's controllers for the next reads (src/dev/dev_pads.h). When they are the run's only source (no pad file
- * or script), they also say which controllers are plugged in and which have a Rumble Pak. */
+/* The window's controllers for the next reads (src/dev/dev_pads.h). When they are the run's only source (no pad file,
+ * script or random buttons), they also say which controllers are plugged in and which have a Rumble Pak. */
 static void window_pads(void) {
     GamePad pads[4];
     unsigned rumble_paks;
@@ -137,7 +169,7 @@ static void window_pads(void) {
     for (i = 0; i < 4; i++) {
         dev_pads_set_window(i, pads[i].buttons, pads[i].stick_x, pads[i].stick_y);
     }
-    if (dev_pads_window_owns_ports()) {
+    if (g.options->random_pads == 0 && dev_pads_window_owns_ports()) {
         if (plugged != g.plugged) {
             g.plugged = plugged;
             game_sdk_set_plugged(plugged);
@@ -168,6 +200,7 @@ static void on_draw(void *user, const GameSdkTask *task) {
     }
 #endif
     if (task->last) {
+        write_seed();
         on_frame();
     }
 }
@@ -182,6 +215,16 @@ static void on_retrace(void *user, uint32_t number) {
         window_back();
     }
 #endif
+}
+
+/* --fault: a crash, or a stop by port_fatal, for the tests of the checks that must find them. */
+static void plant_fault(const char *fault) {
+    if (strcmp(fault, "crash") == 0) {
+        static volatile uintptr_t nowhere = 0x10; /* volatile, so that no compiler sees the mistake */
+
+        *(volatile int *)nowhere = 1;
+    }
+    port_fatal("planted by --fault fatal");
 }
 
 /* The four controllers for one read: a replayed pad file gives all four; else the window's, then the pad script's
@@ -201,10 +244,15 @@ static void read_pads(void *user, GamePad pads[4]) {
             game_sdk_set_plugged(plugged);
         }
     } else {
-        if (g.options->window) {
+        if (g.options->random_pads != 0) {
+            dev_pads_random(&g.random, pads, 1);
+        } else if (g.options->window) {
             dev_pads_window(pads);
         }
         dev_pads_script(g.frames, pads);
+    }
+    if (g.options->fault != NULL && g.frames == FAULT_FRAME) {
+        plant_fault(g.options->fault);
     }
     dev_pads_record(g.frames, g.plugged, pads);
 }
@@ -280,6 +328,17 @@ static int open_all(const DevBootOptions *options) {
         printf("dev-boot: FAIL: %s: %s\n", options->res_log, log_file_error());
         return 1;
     }
+    if (options->seed_log != NULL) {
+        g.seed_log = log_file_open(options->seed_log, "frame %*u seed %*x%n");
+        if (g.seed_log == NULL) {
+            printf("dev-boot: FAIL: %s: %s\n", options->seed_log, log_file_error());
+            return 1;
+        }
+    }
+    if (options->hand_over != NULL && !hand_over_open(options->hand_over)) {
+        printf("dev-boot: FAIL: %s: %s\n", options->hand_over, log_file_error());
+        return 1;
+    }
     return open_error_log(options);
 }
 
@@ -289,6 +348,16 @@ static void close_all(void) {
     }
     if (!dev_pads_close()) {
         fail("the pad file could not be written");
+    }
+    if (g.seed_log != NULL && fclose(g.seed_log) != 0) {
+        g.seed_log_failed = 1;
+    }
+    g.seed_log = NULL;
+    if (g.seed_log_failed) {
+        fail("the seed log could not be written");
+    }
+    if (!hand_over_close()) {
+        fail("the hand-over log could not be written");
     }
 #ifdef FM_WINDOW
     match_window_close();
@@ -318,8 +387,9 @@ int dev_boot_run(const Rom *rom, const DevBootOptions *options) {
         close_error_log();
         return opened;
     }
-    /* Controller 1, unless the window's controllers say otherwise (window_pads). */
-    g.plugged = CONTROLLER_1;
+    /* Controller 1, unless the window's controllers say otherwise (window_pads); all four for the random buttons. */
+    g.random = options->random_pads;
+    g.plugged = options->random_pads != 0 ? ALL_CONTROLLERS : CONTROLLER_1;
     game_sdk_set_plugged(g.plugged);
     dev_pads_match_start(); /* the pad files from their first read */
     res_log_watch(on_load, NULL);

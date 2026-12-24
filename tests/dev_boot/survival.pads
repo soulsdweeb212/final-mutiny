@@ -1,0 +1,23 @@
+# Single Play's Survival into its first match (the decompilation's step 16 notes: e/reports/R2.md, the original's run
+# pj64cap/n64/e_R2_surv1): Start on the title, A on the Rumble Pak notice, R to Single Play, down to Survival, then an A
+# every 80 frames, as in the original's run: Survival, the arena (RAW is WAR), the rules, The Rock, the arena's
+# introduction (overlays 1 and 2) and the match (overlay 4). Controller 1. As in route1.pads, each press is the
+# original's frame + 670.
+4290 START 5
+4370 A 5
+4470 R 5
+4530 DDOWN 5
+4610 A 5
+4690 A 5
+4770 A 5
+4850 A 5
+4930 A 5
+5010 A 5
+5090 A 5
+5170 A 5
+5250 A 5
+5330 A 5
+5410 A 5
+5490 A 5
+5570 A 5
+5650 A 5
