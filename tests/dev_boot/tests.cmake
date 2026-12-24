@@ -144,3 +144,18 @@ foreach(kind tag:5880 handicap:5820 triple_threat:5780 cage:5680 ladder:5780 iro
     set_tests_properties(dev_boot_multi_${name} dev_boot_multi_${name}_detects_missing_press
                          PROPERTIES SKIP_RETURN_CODE 77 TIMEOUT 600)
 endforeach()
+# The save file (src/game_saves.c; tests/dev_boot/save_file.py says what each kind checks): a file that is not there,
+# a damaged one, a wrestler saved and read back by a second run, Project64's .fla read in, and a write stopped half way.
+# Each one's control must fail the check.
+set(save_file ${Python3_EXECUTABLE} -B ${CMAKE_CURRENT_LIST_DIR}/save_file.py)
+set(save_file_dir ${CMAKE_BINARY_DIR}/dev_boot_save_file)
+foreach(kind missing:missing-no-option damaged:damaged-whole-size round-trip:round-trip-fresh
+             project64:project64-unturned atomic:atomic-no-fault)
+    string(REPLACE ":" ";" kind ${kind})
+    list(GET kind 0 name)
+    list(GET kind 1 control)
+    add_test(NAME dev_boot_save_${name} COMMAND ${save_file} ${name} ${save_file_dir} $<TARGET_FILE:final-mutiny-boot>)
+    add_test(NAME dev_boot_save_${control} COMMAND ${save_file} ${control} ${save_file_dir}
+                                                   $<TARGET_FILE:final-mutiny-boot>)
+    set_tests_properties(dev_boot_save_${name} dev_boot_save_${control} PROPERTIES SKIP_RETURN_CODE 77 TIMEOUT 600)
+endforeach()

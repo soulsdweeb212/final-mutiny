@@ -91,6 +91,36 @@ void game_sdk_stop(void);
 /* How many retraces the game has waited for since game_sdk_run started. */
 uint32_t game_sdk_retraces(void);
 
+/* ---- The save file (src/game_saves.c) ----
+ * The cartridge's 128 KiB flash chip kept in one file: the chip's bytes in the N64's order, as the game writes them.
+ * A program that wants one calls game_saves_use_file before the game runs, and game_saves_flush at each frame's end
+ * and when the game stops. Without a file the chip is blank at each start and lives in memory only. */
+
+/* How game_saves_use_file found the file. */
+typedef enum {
+    GAME_SAVES_FILE_READ,      /* the chip is the file's bytes */
+    GAME_SAVES_FILE_MISSING,   /* no file: the chip starts erased, and the first write makes the file */
+    GAME_SAVES_FILE_PROJECT64, /* a Project64 .fla, turned into the N64's order; the original was copied beside it
+                                * first (game_saves_use_file says where), and the save file was then written at once
+                                * in the N64's order */
+    GAME_SAVES_FILE_REFUSED    /* unreadable, or of a size no flash image has: the chip starts erased, and the file is
+                                * never written (so a file someone cares about is not lost); the error log says why */
+} GameSavesFile;
+
+/* Keeps the chip in the file at path from now on: reads it now, and writes it at each game_saves_flush after the game
+ * has written or erased the chip. Says on stdout, and for a problem on stderr and the error log, what it found. */
+GameSavesFile game_saves_use_file(const char *path);
+
+/* Writes the whole chip to the save file if the game has written to it or erased it since the last time: into the file
+ * with ".new" added to its name first, which then takes the save file's place, so that a program stopped while
+ * writing leaves the old file whole. A save that takes the game several writes reaches the file once. Returns 0 if the
+ * file could not be written (after saying so on stderr and the error log), else 1, also when there is nothing to do. */
+int game_saves_flush(void);
+
+/* For the tests (final-mutiny-boot --fault save-write): the next write of the save file stops the program with
+ * port_fatal when half the chip is in the ".new" file, as a crash in the middle of a write would. */
+void game_saves_plant_write_fault(void);
+
 /* ---- For the game ----
  * The functions that the game's files call, with Nintendo's names beside them. game_sdk.c says what each does. Where
  * port_decls.h declares one, the types are the same: tests/game_sdk/frame_game.c includes both, so a difference stops

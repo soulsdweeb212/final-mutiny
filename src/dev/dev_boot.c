@@ -29,7 +29,12 @@
  * 4. The error log (src/error_log.h; --error-log FILE, else dev_boot_errors.log in the --capture folder or the current
  *    folder): the overlay loads, port_fatal's messages, resources without a kind, a crash's report and why the run
  *    ended, each line with its frame.
- * 5. For comparisons with Project64's recordings of the boot (nm_boot.js): --seed-log FILE writes the seed at every
+ * 5. The save file (src/game_saves.c): --save-file FILE, else in a window final-mutiny.flash in the program's folder,
+ *    as Turnbuckle Dive keeps its turnbuckle-dive.sram. A run without a window, or with its buttons from a pad file, a
+ *    pad script or --random-pads, has none unless --save-file gives one: it starts with a blank flash, so that it goes
+ *    the same on every run. The file is written at the end of each frame in which the game wrote to the flash, and
+ *    when the run ends.
+ * 6. For comparisons with Project64's recordings of the boot (nm_boot.js): --seed-log FILE writes the seed at every
  *    frame, as the recording's handoffs.txt has it at each frame's hand-off ("F" lines), and --hand-over FILE what the
  *    menus have written for each match when overlay 4 loads, as the recording's match_N.txt (src/dev/hand_over.h).
  *    --seed-at-menus SEED sets the seed when overlay 3 first loads, to the recording's seed there: before it the
@@ -134,6 +139,7 @@ static void on_load(void *user, uint32_t frame, uint32_t id) {
 /* A frame has been handed over and drawn. */
 static void on_frame(void) {
     g.frames++;
+    game_saves_flush();
     port_set_frame(g.frames + 1); /* the one that the game makes next */
     if (g.frames % PROGRESS_EVERY == 0) {
         printf("dev-boot: frame %u\n", g.frames);
@@ -217,7 +223,13 @@ static void on_retrace(void *user, uint32_t number) {
 #endif
 }
 
-/* --fault: a crash, or a stop by port_fatal, for the tests of the checks that must find them. */
+/* --fault NAME was given. */
+static int fault_is(const char *name) {
+    const char *fault = g.options->fault;
+    return fault != NULL && strcmp(fault, name) == 0;
+}
+
+/* --fault crash or fatal: a crash, or a stop by port_fatal, for the tests of the checks that must find them. */
 static void plant_fault(const char *fault) {
     if (strcmp(fault, "crash") == 0) {
         static volatile uintptr_t nowhere = 0x10; /* volatile, so that no compiler sees the mistake */
@@ -251,7 +263,7 @@ static void read_pads(void *user, GamePad pads[4]) {
         }
         dev_pads_script(g.frames, pads);
     }
-    if (g.options->fault != NULL && g.frames == FAULT_FRAME) {
+    if ((fault_is("crash") || fault_is("fatal")) && g.frames == FAULT_FRAME) {
         plant_fault(g.options->fault);
     }
     dev_pads_record(g.frames, g.plugged, pads);
@@ -293,6 +305,35 @@ static int open_error_log(const DevBootOptions *options) {
         return 1;
     }
     printf("dev-boot: error log %s\n", path);
+    return 0;
+}
+
+/* The save file: options->save_file, else DEV_BOOT_SAVE_FILE in the program's folder when there is a window and the
+ * player's controllers play; else none. After the error log, which hears of a file that cannot be used. Returns 0 to
+ * go on, else the exit code. */
+static int open_save_file(const DevBootOptions *options) {
+    const int scripted = options->replay_pads != NULL || options->pad_script != NULL || options->random_pads != 0;
+    char path[1024];
+
+    if (options->save_file != NULL) {
+        snprintf(path, sizeof(path), "%s", options->save_file);
+    } else if (!options->window || scripted) {
+        return 0;
+    } else {
+#ifdef FM_WINDOW
+        if (!match_window_app_path(DEV_BOOT_SAVE_FILE, path, sizeof(path))) {
+            printf("dev-boot: FAIL: the path of %s in the program's folder is too long\n", DEV_BOOT_SAVE_FILE);
+            return 1;
+        }
+#else
+        return 0;
+#endif
+    }
+    game_saves_use_file(path);
+    fflush(stdout);
+    if (fault_is("save-write")) {
+        game_saves_plant_write_fault();
+    }
     return 0;
 }
 
@@ -339,7 +380,11 @@ static int open_all(const DevBootOptions *options) {
         printf("dev-boot: FAIL: %s: %s\n", options->hand_over, log_file_error());
         return 1;
     }
-    return open_error_log(options);
+    const int logOpened = open_error_log(options);
+    if (logOpened != 0) {
+        return logOpened;
+    }
+    return open_save_file(options);
 }
 
 static void close_all(void) {
@@ -405,6 +450,7 @@ int dev_boot_run(const Rom *rom, const DevBootOptions *options) {
     timespec_get(&start, TIME_UTC);
     game_sdk_run(func_80026888, func_80000F8C());
     timespec_get(&end, TIME_UTC);
+    game_saves_flush(); /* the writes of a frame that the run did not finish */
 
     game_sdk_set_idle_random(NULL);
     game_sdk_set_hooks(NULL);

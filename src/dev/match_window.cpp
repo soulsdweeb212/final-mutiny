@@ -31,6 +31,8 @@
 #include <algorithm>
 #include <chrono>
 #include <cstdio>
+#include <cstring>
+#include <string>
 
 #include <SDL3/SDL.h>
 
@@ -265,6 +267,16 @@ extern "C" void match_window_retrace(void) {
     if (sWindow->retraces++ == 0) {
         sWindow->firstRetrace = sWindow->lastRetrace;
     }
+}
+
+extern "C" int match_window_app_path(const char* name, char* path, size_t size) {
+    const std::string found = Ship::Context::GetPathRelativeToAppDirectory(name);
+
+    if (found.size() + 1 > size) {
+        return 0;
+    }
+    std::memcpy(path, found.c_str(), found.size() + 1);
+    return 1;
 }
 
 extern "C" int match_window_is_open(void) {

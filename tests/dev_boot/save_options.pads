@@ -1,0 +1,12 @@
+# Options changed and saved (the decompilation's step 17 notes, B/tools/options.pads, Project64 run n64/s17B_opt2):
+# Start on the title, A on the Rumble Pak notice, R, R to Commissioner, down (held 2 frames, so the cursor steps once)
+# to Options and A; right on Difficulty (Easy to Normal); Start ("Decision") saves the options and goes back to
+# Commissioner. The game writes the flash at the end of frame 4931. Each press is the original's frame + 670.
+4290 START 5
+4370 A 5
+4470 R 5
+4550 R 5
+4630 DDOWN 2
+4710 A 5
+4850 DRIGHT 5
+4930 START 5

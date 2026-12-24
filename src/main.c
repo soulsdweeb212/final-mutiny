@@ -39,7 +39,8 @@ static const char USAGE[] =
     "                    [--players N] [--pad-script FILE] [--pad-bot SEED] [--record-pads FILE] [--replay-pads FILE]\n"
     "                    [--capture FOLDER --capture-frames N,N-N,...] [ROM]\n"
     "       final-mutiny-boot --dev-boot FRAMES [--headless] [--full-speed] [--no-idle-randoms] [--res-log FILE]\n"
-    "                    [--error-log FILE] [--seed-log FILE] [--hand-over FILE] [--seed-at-menus SEED]\n"
+    "                    [--error-log FILE] [--save-file FILE] [--seed-log FILE] [--hand-over FILE]\n"
+    "                    [--seed-at-menus SEED]\n"
     "                    [--pad-script FILE] [--record-pads FILE] [--replay-pads FILE] [--random-pads SEED]\n"
     "                    [--capture FOLDER --capture-frames N,N-N,...] [ROM]\n";
 
@@ -224,9 +225,11 @@ static int match_option(int argc, char **argv, int *i, DevMatchOptions *match, i
  * a DevMatchOptions). Returns 0, after saying why, if one of them is the developer match's alone. */
 static int boot_options(const DevMatchOptions *match, int players, uint32_t frames, int headless,
                         DevBootOptions *boot) {
-    /* The boot knows two planted faults, for the tests: the developer match's crash, and a stop by port_fatal. */
+    /* The boot knows three planted faults, for the tests: the developer match's crash, a stop by port_fatal, and a stop
+     * in the middle of writing the save file. */
     const int boot_fault = match->fault != NULL &&
-                           (strcmp(match->fault, "crash") == 0 || strcmp(match->fault, "fatal") == 0);
+                           (strcmp(match->fault, "crash") == 0 || strcmp(match->fault, "fatal") == 0 ||
+                            strcmp(match->fault, "save-write") == 0);
     const int match_only = match->match_file != NULL || match->matches != 0 || match->has_seed ||
                            match->frame_cap != 0 || match->stop_after != 0 || match->match_log != NULL ||
                            match->men_log != NULL || players || match->pad_bot != 0 || match->hold != 0 ||
@@ -234,9 +237,9 @@ static int boot_options(const DevMatchOptions *match, int players, uint32_t fram
 
     if (match_only) {
         fprintf(stderr, "--dev-boot takes --headless, --full-speed, --no-idle-randoms, --res-log, --error-log, "
-                        "--seed-log, --hand-over, --seed-at-menus, --pad-script, --record-pads, --replay-pads, "
-                        "--random-pads, --fault crash or fatal, --capture and --capture-frames; the others are the "
-                        "developer match's\n");
+                        "--save-file, --seed-log, --hand-over, --seed-at-menus, --pad-script, --record-pads, "
+                        "--replay-pads, --random-pads, --fault crash, fatal or save-write, --capture and "
+                        "--capture-frames; the others are the developer match's\n");
         return 0;
     }
     if ((match->replay_pads != NULL) + (match->pad_script != NULL) > 1) {
@@ -266,6 +269,7 @@ static int boot_options(const DevMatchOptions *match, int players, uint32_t fram
 int main(int argc, char **argv) {
     const char *rom_arg = NULL;
     const char *error_log = NULL; /* --error-log FILE */
+    const char *save_file = NULL; /* --save-file FILE */
     const char *seed_log = NULL;  /* --seed-log FILE */
     const char *hand_over = NULL; /* --hand-over FILE */
     int has_menus_seed = 0;       /* --seed-at-menus SEED */
@@ -314,6 +318,8 @@ int main(int argc, char **argv) {
 #endif
         } else if (strcmp(argv[i], "--error-log") == 0 && i + 1 < argc) {
             error_log = argv[++i];
+        } else if (strcmp(argv[i], "--save-file") == 0 && i + 1 < argc) {
+            save_file = argv[++i];
         } else if (strcmp(argv[i], "--seed-log") == 0 && i + 1 < argc) {
             seed_log = argv[++i];
         } else if (strcmp(argv[i], "--hand-over") == 0 && i + 1 < argc) {
@@ -337,7 +343,8 @@ int main(int argc, char **argv) {
             rom_arg = argv[i];
         }
     }
-    if (((error_log != NULL || seed_log != NULL || hand_over != NULL || has_menus_seed) && !dev_boot) ||
+    if (((error_log != NULL || save_file != NULL || seed_log != NULL || hand_over != NULL || has_menus_seed) &&
+         !dev_boot) ||
         (match_options && !dev_match && !dev_boot) ||
         ((dev_match || dev_boot) && res_id != 0) ||
         (dev_match && dev_boot)) {
@@ -365,6 +372,7 @@ int main(int argc, char **argv) {
             return 1;
         }
         boot.error_log = error_log;
+        boot.save_file = save_file;
         boot.seed_log = seed_log;
         boot.hand_over = hand_over;
         boot.has_menus_seed = has_menus_seed;

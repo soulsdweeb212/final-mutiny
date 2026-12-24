@@ -604,9 +604,9 @@ What it does (`src/dev/dev_boot.c`):
   resource the game loads that `src/res_convert.c` has no kind for, a crash's report (the same as on stderr, with the
   overlays in the slots; under the sanitizers a line that points to their report on stderr) and how the run ended.
   Every line reaches the file at once, so it is whole up to the moment the program ends (`src/error_log.h`).
-- The flash save is in memory, blank at each start and never written to disk; the Controller Pak and the Transfer Pak
-  answer "no pak" (`src/game_saves.c`). With a blank flash the game makes a new save with its defaults, as a new
-  cartridge does.
+- The game's saves are kept in a save file, `final-mutiny.flash` beside the program ([below](#the-save-file)), in a
+  window; a run without a window, or with its buttons from a pad file, a pad script or `--random-pads`, has none
+  unless `--save-file FILE` gives one. The Controller Pak and the Transfer Pak answer "no pak" (`src/game_saves.c`).
 - Controller 1 is plugged in. Its buttons come from `--replay-pads FILE`, else `--pad-script FILE` (frames counted from
   the boot), else the window's controllers; `--record-pads FILE` saves every read. The files are those of the
   developer match ("Pad files and pad scripts" above).
@@ -685,6 +685,53 @@ python3 tests/dev_boot/soak.py soak build/soak ./build/asan/final-mutiny-boot --
     --random-pads 1
 ```
 
+### The save file
+
+The cartridge keeps No Mercy's saves in 128 KiB of *flash*, memory that keeps its bytes without power: the options,
+the created wrestlers, the stables and the progress of the game's modes. On the PC the chip is a block of memory in
+`src/game_saves.c`, and the save file keeps it between runs, as Turnbuckle Dive keeps its SRAM.
+
+1. Before the game runs, the program reads the save file into the chip. The game finds its save there, as on a
+   cartridge.
+2. With no file, the chip starts erased (every byte 0xFF). The game then makes a new save with its defaults, as a new
+   cartridge does, and the file is made.
+3. A file that cannot be read, or whose size no flash save has, is left alone. The program says so on stderr and in the
+   error log, starts with an erased chip, and never writes that file.
+4. At the end of each frame in which the game has written to the chip or erased part of it, and when the run ends, the
+   program writes the whole chip to the file. A save that takes the game several writes reaches the file once.
+5. It writes to `final-mutiny.flash.new` first, then renames that over the save file, so a program stopped while
+   writing never leaves half a save.
+
+The file holds the chip's bytes in the N64's byte order, as the game's code writes them (the decompilation turns the
+numbers of each page on the way to the chip and back: its docs/port.md, "The save's byte order"). So it is the
+original's flash byte for byte after the same actions, and an emulator's save can be used:
+
+- A Project64 save (`Save/WWF No Mercy.fla`) can be used as the save file as it is: copy it to `final-mutiny.flash`,
+  or give it with `--save-file`. Project64 keeps each 32-bit word with its 4 bytes the other way round, and writes the
+  file only up to the last page the game wrote. The program knows such a file (a multiple of 128 bytes, up to
+  128 KiB) by the game's header page, which reads right only with the words turned round. It turns the words round,
+  keeps a copy of the file as it was (`FILE.project64`, or `FILE.project64-2` and on when that is there already), and
+  then writes the save file at once in the N64's order. A shorter file without such a header page is refused, as a
+  damaged one.
+- `tools/flash_save.py to-project64 final-mutiny.flash "WWF No Mercy.fla"` makes a Project64 save from the save file,
+  and `from-project64` does the other way.
+
+To start from no save, close the program and delete `final-mutiny.flash`. The program keeps it in LibUltraShip's app
+folder, the folder that holds the program (or `$SHIP_HOME` on Linux, when it is set), beside `final-mutiny.cfg.json`:
+for a build from source, `build/debug`.
+
+The tests `dev_boot_save_...` (`tests/dev_boot/save_file.py`) run the boot without a window with `--save-file`:
+`missing` (no file: the new save is in the file afterwards, with the game's header page in the N64's order),
+`damaged` (a file of 1,000 bytes is refused, said so and left as it was), `round-trip` (a wrestler made and saved with
+`create_wrestler.pads`; a second run with the same file along `created_wrestler_match.pads` has him on both sides of
+its match), `project64` (the first run's file as Project64 would write it, short and whole, read in and its copy kept,
+the file then in the N64's order; the second run has the wrestler) and `atomic` (the options changed and saved with `save_options.pads` and `--fault
+save-write`, which stops the program with half the chip in the `.new` file: the old file is unchanged and the next run
+reads it). Their controls must fail the check: without `--save-file` no file is made (`missing-no-option`); a file of
+128 KiB of junk is taken and written over (`damaged-whole-size`); the second run with no save has other wrestlers
+(`round-trip-fresh`); a short file in the N64's order is refused and the game finds no save
+(`project64-unturned`); without the fault the options reach the file (`atomic-no-fault`).
+
 ## Tests of the match's parts
 
 None of them opens a window, and each planted mistake, a test of its own, must be reported:
@@ -696,6 +743,7 @@ None of them opens a window, and each planted mistake, a test of its own, must b
 | `game_vars`, `game_vars_reload` | `tests/game_vars` | All variables after the fill, compared by a separate reader in Python; then overlay 4 loaded again after every variable was overwritten. |
 | `game_sdk` | `tests/game_sdk/main.c` | The system and sound functions by themselves, the Rumble Pak's too. No ROM. |
 | `game_sdk_frame` | `tests/game_sdk/frame.c` | The same under the game's own render thread, animation reader, songs, controllers and Rumble Pak motors. |
+| `save_order` | `tests/save_order` | The flash save in the N64's byte order under the boot's game files: the pages that the game's save code writes to the port's flash chip (numbers big-endian, the N64's checksums), the save read back, and the run's block of the save image, against values worked out from the assembly. |
 | `res_convert` | `tests/res_convert` | Every resource of the match, of the developer boot, of the menus (overlay 3) and of create-a-wrestler (overlay 5), and the game's functions that read them (overlays 1, 2 and 5's too) beside the ROM's own instructions, which a small interpreter runs; the menus' backdrop tiles stay big-endian. |
 
 `game_vars` compares the variables with the map, so it cannot tell whether the map is right.

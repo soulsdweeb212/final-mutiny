@@ -411,6 +411,11 @@ if(BUILD_TESTING)
     # The developer boot, from the main loop.
     include(tests/dev_boot/tests.cmake)
 
+    # The flash save's bytes in the N64's order, under the boot's game files.
+    if(TARGET final-mutiny-boot)
+        include(tests/save_order/tests.cmake)
+    endif()
+
     # The program itself, started with a ROM that does not exist: it must start and say so. CI runs it, with no ROM.
     add_test(NAME rom_missing COMMAND final-mutiny ${CMAKE_BINARY_DIR}/no-rom-here.z64)
     set_tests_properties(rom_missing PROPERTIES PASS_REGULAR_EXPRESSION "no-rom-here\\.z64: file not found")

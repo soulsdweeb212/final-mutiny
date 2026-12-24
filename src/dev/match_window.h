@@ -4,6 +4,7 @@
 #ifndef FM_MATCH_WINDOW_H
 #define FM_MATCH_WINDOW_H
 
+#include <stddef.h>
 #include <stdint.h>
 
 #include "game_sdk.h"
@@ -32,6 +33,11 @@ int match_window_task(const GameSdkTask *task, const char *picture);
 /* Waits for the next retrace, at 60 a second by a clock of its own (src/dev/retrace_clock.h), and answers the window's
  * events. */
 void match_window_retrace(void);
+
+/* The path of the file name in LibUltraShip's app folder, the folder that holds the program (or $SHIP_HOME on Linux
+ * when it is set), as its settings file final-mutiny.cfg.json; after match_window_open. Fills path and returns 1, or
+ * returns 0 if it does not fit in size bytes. */
+int match_window_app_path(const char *name, char *path, size_t size);
 
 /* 0 when the player has closed the window, or asked for the program's end in another way (Quit in the F1 menu,
  * Ctrl+C in the terminal). */

@@ -34,10 +34,15 @@ typedef struct {
                                  * other times in Project64 (the logos and the intro run ahead there), and with them
                                  * the numbers drawn */
     const char *fault;          /* for the tests: at frame 100, "crash" crashes on purpose, as the developer match does,
-                                 * and "fatal" stops the program with port_fatal; NULL: neither */
+                                 * and "fatal" stops the program with port_fatal; "save-write" stops it in the middle
+                                 * of the first write of the save file (game_saves_plant_write_fault); NULL: none */
+    const char *save_file;      /* the save file (src/game_saves.c): this file; NULL for the default, DEV_BOOT_SAVE_FILE
+                                 * in the program's folder in a window, and none in a run without a window or one whose
+                                 * buttons come from a pad file, a pad script or --random-pads */
 } DevBootOptions;
 
 #define DEV_BOOT_ERROR_LOG "dev_boot_errors.log"
+#define DEV_BOOT_SAVE_FILE "final-mutiny.flash" /* the flash chip's 128 KiB in the N64's byte order */
 
 /* Runs the game from its main loop (func_80026888) until it has drawn options->frames frames, or until it loads an
  * overlay that this program does not have (overlay 5, create-a-wrestler). Returns the program's exit code: 0 when it drew the frames asked for (or ran with frames 0 until it

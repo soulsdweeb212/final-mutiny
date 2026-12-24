@@ -1,0 +1,18 @@
+# Route 1 with the page EDIT 1 on Superstar Select (tests/dev_boot/save_file.py, round-trip): Start on the title, A on
+# the Rumble Pak notice, A on Exhibition, Single Match, 1P vs CPU, RAW is WAR and the default rules; L to the page EDIT 1,
+# A on its first wrestler for 1P and A again for the CPU; then A every 80 frames, into the match (overlay 4 loads at
+# frame 5270). With a save that holds a wrestler made by tests/dev_boot/create_wrestler.pads, both sides are that
+# wrestler; with no save, the page holds the game's own wrestlers.
+4290 START 5
+4370 A 5
+4470 A 5
+4530 A 5
+4610 A 5
+4690 A 5
+4770 A 5
+4850 L 5
+4930 A 5
+5010 A 5
+5090 A 5
+5170 A 5
+5250 A 5
