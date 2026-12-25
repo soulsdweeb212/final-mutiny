@@ -83,12 +83,38 @@ bool Listed(const std::vector<fs::path>& list, const fs::path& path) {
     return std::any_of(list.begin(), list.end(), [&](const fs::path& known) { return SameFile(known, path); });
 }
 
-// Where the player's ROM may be, in the order they are tried: the port's folder, the program's folder and the current
-// folder, each once, then the decompilation's baserom.z64 (rom_find, without a ROM given or $FM_ROM).
+// The folder that holds the AppImage, when the program runs from one: the AppImage's runtime sets $APPIMAGE to the
+// AppImage file's path. Empty when $APPIMAGE is not set or empty.
+fs::path AppImageFolder() {
+    const char* appImage = std::getenv("APPIMAGE");
+    if (appImage == nullptr || appImage[0] == '\0') {
+        return {};
+    }
+    std::error_code ec;
+    const fs::path appImageFile = fs::absolute(appImage, ec);
+    if (ec) {
+        return {};
+    }
+    return appImageFile.parent_path();
+}
+
+// The folder the player put the program in: the AppImage's folder when it runs from an AppImage (the program itself is
+// then inside the AppImage's read-only mount, where no ROM can be), else the program's own folder.
+fs::path PlayerProgramFolder() {
+    const fs::path appImageFolder = AppImageFolder();
+    if (!appImageFolder.empty()) {
+        return appImageFolder;
+    }
+    return Ship::Context::GetAppBundlePath();
+}
+
+// Where the player's ROM may be, in the order they are tried: the port's folder, the AppImage's folder (or the
+// program's folder, without an AppImage) and the current folder, each once, then the decompilation's baserom.z64
+// (rom_find, without a ROM given or $FM_ROM).
 std::vector<fs::path> RomCandidates(const fs::path& appFolder) {
     std::vector<fs::path> folders = { appFolder };
     std::error_code ec;
-    const fs::path programFolder = Ship::Context::GetAppBundlePath();
+    const fs::path programFolder = PlayerProgramFolder();
     const fs::path currentFolder = fs::current_path(ec);
 
     for (const fs::path& more : { programFolder, currentFolder }) {
@@ -200,7 +226,7 @@ extern "C" int first_launch_choose_folder(void) {
 #ifdef __linux__
     // LibUltraShip's app folder is $SHIP_HOME on Linux, when it is set; else the program's folder.
     const char* shipHome = std::getenv("SHIP_HOME");
-    const char* appImage = std::getenv("APPIMAGE"); // set by an AppImage's runtime: the AppImage file
+    const fs::path appImageFolder = AppImageFolder();
     if (shipHome == nullptr || shipHome[0] == '\0') {
         const fs::path programFolder = Ship::Context::GetAppBundlePath();
         const fs::path dataFolder = DataFolder();
@@ -211,10 +237,8 @@ extern "C" int first_launch_choose_folder(void) {
             setenv("SHIP_HOME", dataFolder.string().c_str(), 1);
             unwritable = programFolder;
         }
-    } else if (appImage != nullptr && appImage[0] != '\0') {
+    } else if (!appImageFolder.empty()) {
         // The AppImage's launcher (packaging/AppRun) has made the same choice for the AppImage's folder.
-        const fs::path appImageFolder = fs::path(appImage).parent_path();
-
         if (!SameFile(appImageFolder, shipHome) && !CanWriteIn(appImageFolder)) {
             unwritable = appImageFolder;
         }
@@ -297,9 +321,17 @@ extern "C" RomStatus first_launch_open(const char* rom_arg, Rom* rom, const char
         }
     }
 
+    const fs::path appImageFolder = AppImageFolder();
+    std::string where = "in " + appFolder.string();
+    if (!appImageFolder.empty()) {
+        where = "beside the AppImage, in " + appImageFolder.string();
+        if (!SameFile(appImageFolder, appFolder)) {
+            where += " (or in " + appFolder.string() + ", the game's folder)";
+        }
+    }
     std::string text = "No ROM found. Final Mutiny needs your ROM once, to write the game's archive " + archive +
                        "; after that it starts from the archive.\n"
-                       "Put the ROM (a .z64, .n64 or .v64 file of 32 MiB, under any name) in " + appFolder.string() +
+                       "Put the ROM (a .z64, .n64 or .v64 file of 32 MiB, under any name) " + where +
                        " and start again, or pass its path as the first argument. The supported ROM's SHA-1 is " +
                        FM_ROM_SHA1 + ".";
     for (const std::string& line : rejected) {

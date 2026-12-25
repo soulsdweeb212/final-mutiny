@@ -352,8 +352,10 @@ player puts the ROM there too), or else to `~/.local/share/final-mutiny`. The ar
 (`final-mutiny.flash`), the settings and the logs go there, so they stay when a newer AppImage replaces the old one in
 the same folder; nothing goes into the current folder, which Steam chooses. The program itself follows the same rule
 when it is started without the launcher (`src/first_launch.cpp`), and tells the player when the files went to
-`~/.local/share/final-mutiny`. `packaging/` also holds the desktop entry and the icon, a picture of the port's own
-(`packaging/make_icon.py` draws it; the game's pictures are never used).
+`~/.local/share/final-mutiny`. Wherever the files go, the program looks for the ROM in their folder, beside the
+AppImage (the folder of `$APPIMAGE`, which the AppImage's runtime sets) and in the current folder, in that order, and
+takes the first whose SHA-1 is the supported ROM's. `packaging/` also holds the desktop entry and the icon, a picture of
+the port's own (`packaging/make_icon.py` draws it; the game's pictures are never used).
 
 **Which Linux it runs on.** The release is built on Ubuntu 24.04, so the AppImage needs glibc 2.39 or newer: SteamOS
 3.7 and later (the Steam Deck; SteamOS 3.8, stable since June 2026, has glibc 2.41), Ubuntu 24.04, Fedora 40, Debian 13,

@@ -177,7 +177,7 @@ jobs:
           the ROM, in that folder; keep the ROM there, as a newer version may need it to write the archive again. The
           save (\`final-mutiny.flash\`), settings and logs are kept there too, so keep them when you put a newer
           AppImage in the folder. If that folder cannot be written to, they go in \`~/.local/share/final-mutiny\`
-          instead, and the program says so.
+          instead, and the program says so; the ROM is still found beside the AppImage.
 
           **Steam Deck:** in Desktop Mode, put the AppImage and your ROM in a folder of their own (for example
           \`~/Games/FinalMutiny\`), make the AppImage executable (right-click, Properties, Permissions, "Is

@@ -593,9 +593,12 @@ player's ROM (`src/first_launch.h`, `src/first_launch.cpp`; done Turnbuckle Dive
    the folder has none, or one that cannot be used (written in another format, from another ROM, or damaged), and the
    game then runs from the archive.
 3. **No ROM given:** the archive in the folder, when it can be used. Otherwise the program looks for the ROM under any
-   name ending in `.z64`, `.n64` or `.v64` (of the ROM's 32 MiB) in the folder, in the program's folder and in the
-   current folder, then, in a build made beside the decompilation, at its `baserom.z64`; the first that is the
-   supported ROM is used as in 2. With none, it says where to put the ROM and ends with exit code 1.
+   name ending in `.z64`, `.n64` or `.v64` (of the ROM's 32 MiB) in the folder, in the folder that holds the AppImage
+   (`$APPIMAGE`, which the AppImage's runtime sets; without an AppImage, the program's folder) and in the current
+   folder, each once, then, in a build made beside the decompilation, at its `baserom.z64`; the first whose SHA-1 is
+   the supported ROM's is used as in 2. So the ROM beside the AppImage is found even when that folder is read-only and
+   the files go to `~/.local/share/final-mutiny`. With none, it says where to put the ROM (beside the AppImage, for
+   the AppImage) and ends with exit code 1.
 4. **A folder it cannot write to:** when the chosen folder cannot be written to either (`$SHIP_HOME` naming such a
    folder), the program says so and stops with exit code 1 before it reads the ROM. When the archive alone cannot be
    written (a full disk), the game runs from the ROM this time, and the program says why.
@@ -616,9 +619,11 @@ with the ROM given, the next without it, an archive with one byte damaged, one c
 under another name, archives of another format and from another ROM, a `$SHIP_HOME` it cannot write to, a ROM that is
 not the supported one, and the game in its window, which must write every file into the folder; then a new version in
 the same folder (the save kept), Steam's "Exit game" (SIGTERM: the save whole), the program started from another
-current folder with no `$SHIP_HOME`, and a program folder that cannot be written to (the files in
-`~/.local/share/final-mutiny`). Its controls `first_launch_sigterm-unhandled`, `first_launch_dev-boot` and
-`first_launch_ship-home` plant a fault that the last three steps must find.
+current folder with no `$SHIP_HOME`, a program folder that cannot be written to (the files in
+`~/.local/share/final-mutiny`), and the program started through `packaging/AppRun` with `$APPIMAGE` naming a stand-in
+AppImage in a read-only folder that holds the ROM (the ROM found there, the files in `~/.local/share/final-mutiny`).
+Its controls `first_launch_sigterm-unhandled`, `first_launch_dev-boot`, `first_launch_ship-home` and
+`first_launch_appimage-unset` plant a fault that the last four steps must find.
 
 ## The developer boot
 

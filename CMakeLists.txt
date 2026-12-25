@@ -619,14 +619,15 @@ if(FM_BUILD_HELLO)
             # The player's launch (tests/first_launch/check.py says what it checks): no ROM, the first launch, the next,
             # archives that cannot be used, a folder that cannot be written to, a ROM that is not the supported one, and
             # the game in its window with every file in its folder, a new version, Steam's SIGTERM, another current
-            # folder and a read-only program folder. Skipped (77) without the ROM or off Linux. Each control plants a
-            # fault that its step must find.
+            # folder, a read-only program folder and the AppImage in a read-only folder with the ROM beside it.
+            # Skipped (77) without the ROM or off Linux. Each control plants a fault that its step must find.
             set(first_launch_check ${Python3_EXECUTABLE} -B ${PROJECT_SOURCE_DIR}/tests/first_launch/check.py
                                    $<TARGET_FILE:final-mutiny>)
             add_test(NAME first_launch
                      COMMAND ${first_launch_check} ${CMAKE_BINARY_DIR}/first_launch_home ${FM_DECOMP_DIR}/baserom.z64)
             set_tests_properties(first_launch PROPERTIES SKIP_RETURN_CODE 77 TIMEOUT 900)
-            foreach(control sigterm-unhandled:SIGTERM dev-boot:no..SHIP_HOME,.started.from ship-home:the.program.in.a)
+            foreach(control sigterm-unhandled:SIGTERM dev-boot:no..SHIP_HOME,.started.from ship-home:the.program.in.a
+                            appimage-unset:the.AppImage.in.a.folder.it.cannot.write.to,.the.ROM.beside.it..found.there)
                 string(REPLACE ":" ";" control ${control})
                 list(GET control 0 name)
                 list(GET control 1 message)

@@ -35,7 +35,7 @@ the AppImage executable (`chmod +x FinalMutiny-*.AppImage`) and start it. The fi
 `nomercy.o2r`, from the ROM into that folder; keep the ROM there, as a newer version may need it to write the archive
 again. The save (`final-mutiny.flash`), the settings and the logs are kept in the same folder, so keep them when you
 put a newer AppImage there. If the folder cannot be written to, they go in `~/.local/share/final-mutiny`, and the
-program says so.
+program says so; it still finds the ROM beside the AppImage.
 
 **Steam Deck:** do the same in Desktop Mode (for example in `~/Games/FinalMutiny`; Properties, Permissions, "Is
 executable" makes the AppImage executable), then add the AppImage to Steam with "Add a Non-Steam Game", without a
@@ -130,7 +130,7 @@ the tests:
 | `slots`, `slots_...` | The table of handles, the 4-byte numbers that stand for addresses in some of the game's records. Four wrong uses must stop the program. | no |
 | `game_vars_fill`, `game_vars_fill_...`, `game_vars_tool` | How the game's variables are defined and filled, on a small made-up example. Each planted mistake must be reported. | no |
 | `rom_missing` | The program, started with a ROM path that does not exist, says "file not found". | no |
-| `first_launch` | Only with game code. The player's launch, in a folder of its own: with no ROM anywhere it says where to put one; the first start with the ROM writes the game's archive and boots the game from it; the next start, without the ROM, boots from the archive; an archive with one byte damaged, one cut short, one of another format and one from another ROM are written again; in a folder it cannot write to the game runs from the ROM and the program says why; a ROM that is not the supported one is refused; and in its window the game keeps its save file, log and settings in its folder ([docs/GAME_CODE.md](docs/GAME_CODE.md#the-players-launch)). | yes; listed as skipped without it |
+| `first_launch` | Only with game code. The player's launch, in a folder of its own: with no ROM anywhere it says where to put one; the first start with the ROM writes the game's archive and boots the game from it; the next start, without the ROM, boots from the archive; an archive with one byte damaged, one cut short, one of another format and one from another ROM are written again; in a folder it cannot write to the game runs from the ROM and the program says why; a ROM that is not the supported one is refused; in its window the game keeps its save file, log and settings in its folder; and started as the AppImage from a folder it cannot write to, it finds the ROM beside the AppImage ([docs/GAME_CODE.md](docs/GAME_CODE.md#the-players-launch)). | yes; listed as skipped without it |
 | `pad_ports`, `pad_ports_...` | The game pads and the keyboard on the four controllers, with SDL's virtual pads, so no real pad is needed: each pad gets a controller of its own; every key and pad button of the default layouts gives the game its button; a settings file of an older build gets these defaults once, and the user's own changes after that are kept; each controller's rumble reaches its own pad, and the game's Rumble Pak starts and stops it. The `window` ones open a window out of sight and are listed as skipped where none can open. Planted mistakes must be reported. | no |
 | `opengl_check` | How the program finds out whether OpenGL can draw: OpenGL versions from 3.0 up are accepted and older ones refused with the reason, and SDL's dummy screen, which has no OpenGL, gives a reason too. | no |
 | `rom_loader` | Only with game code. The game's own loader loads all 19458 resources of your ROM, and they equal what a second, separate reader finds (one checksum over them all); also from `.n64` and `.v64` copies made in memory. The game's heap gives back every block it takes. | yes; listed as skipped without it |
@@ -167,8 +167,8 @@ On its first start the program finds your ROM in `source/baserom.z64`, checks it
 ([docs/GAME_CODE.md](docs/GAME_CODE.md#the-players-launch)). It keeps all its files in that folder: the archive, its
 settings, the save file and its logs. A ROM somewhere else can be given as the first argument
 (`./build/debug/final-mutiny /path/to/yourgame.z64`) or with the `FM_ROM` environment variable; a copy of the program
-on its own also looks for the ROM, under any name ending in `.z64`, `.n64` or `.v64`, in its folder and in the current
-folder.
+on its own also looks for the ROM, under any name ending in `.z64`, `.n64` or `.v64`, in its folder (the AppImage's
+folder, for the AppImage) and in the current folder.
 
 The game starts from its boot, as the N64 does: the logos, the intro, the title and the menus, with its music and
 sound effects. Without a button pressed the title waits about a minute, then shows the menus' title with PRESS START

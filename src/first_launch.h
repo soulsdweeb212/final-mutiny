@@ -10,9 +10,10 @@
  *    when the folder has none, or has one that cannot be used (written in another format, from another ROM, or
  *    damaged), and the game then runs from the archive.
  * 2. With no ROM given: the archive in the folder, when it can be used. If not, the port looks for the ROM, under any
- *    name ending in .z64, .n64 or .v64, in the folder, in the program's folder and in the current folder, then (builds
- *    made beside the decompilation) the decompilation's baserom.z64; the first one that is the supported ROM is used as
- *    in 1. For the tests, $FM_NO_DECOMP_ROM (any value) leaves the decompilation's baserom.z64 out of the search.
+ *    name ending in .z64, .n64 or .v64, in the folder, in the folder that holds the AppImage (from $APPIMAGE; without
+ *    an AppImage, the program's folder) and in the current folder, then (builds made beside the decompilation) the
+ *    decompilation's baserom.z64; the first one that is the supported ROM (by its SHA-1) is used as in 1. For the
+ *    tests, $FM_NO_DECOMP_ROM (any value) leaves the decompilation's baserom.z64 out of the search.
  * 3. When the archive cannot be written (a full disk), the game runs from the ROM this time, and the port says why. A
  *    folder the port cannot write to at all stops the player's launch first (first_launch_choose_folder).
  *

@@ -31,13 +31,19 @@ decompilation's baserom.z64, and without $FM_ROM unless it says so.
 14. The same program folder made read-only, $HOME a folder of the test's: every file in ~/.local/share/final-mutiny
     (the AppImage launcher's rule, packaging/AppRun), the program says so, and nothing is written into the program's
     folder or the current folder.
-10 to 14 are skipped where no window can open. At the end the folders are deleted, archives and all: an archive holds
+15. The AppImage in a folder the player cannot write to, with the ROM beside it: the program started through
+    packaging/AppRun (in a stand-in AppDir), $APPIMAGE naming a stand-in AppImage file in that read-only folder, $HOME
+    a folder of the test's. With no ROM there yet, "No ROM found" says to put it beside the AppImage, in that folder;
+    with the ROM there (under a name of the player's), it is found there, every file goes into
+    ~/.local/share/final-mutiny, the program says so, and nothing is written beside the AppImage or into the current
+    folder.
+10 to 15 are skipped where no window can open. At the end the folders are deleted, archives and all: an archive holds
 the game's data and is never kept.
 
 The folder is given to the program in $SHIP_HOME (but in 13 and 14), which LibUltraShip reads on Linux only, so on
 other systems the test is skipped; it is skipped too (exit code 77) when there is no ROM, as on CI.
 
-Each of 12, 13 and 14 has a control, CONTROL below, which runs that step alone with a fault planted (the function's
+Each of 12, 13, 14 and 15 has a control, CONTROL below, which runs that step alone with a fault planted (the function's
 comment says which); the check must fail it ("FAIL: ...").
 
 Usage: check.py PROGRAM FOLDER ROM [CONTROL]   ($FM_ROM, when it is set, is the ROM instead)
@@ -77,14 +83,17 @@ NOT_WRITABLE = "cannot be written to, so the game keeps its archive, your save, 
 NO_WINDOW = "The game cannot start: there is no screen"
 
 
-def launch_env(folder, rom_variable=None, window=False, home=None):
+def launch_env(folder, rom_variable=None, window=False, home=None, appimage=None):
     """The environment of a launch: $SHIP_HOME is folder, or not set when folder is None (the program then chooses its
-    folder itself); home, when given, is $HOME, with no $XDG_DATA_HOME."""
+    folder itself); home, when given, is $HOME, with no $XDG_DATA_HOME; appimage, when given, is $APPIMAGE (else it is
+    not set, as outside an AppImage)."""
     env = dict(os.environ, FM_NO_DECOMP_ROM="1")
-    for name in ("FM_ROM", "SHIP_HOME"):
+    for name in ("FM_ROM", "SHIP_HOME", "APPIMAGE"):
         env.pop(name, None)
     if folder is not None:
         env["SHIP_HOME"] = folder
+    if appimage is not None:
+        env["APPIMAGE"] = appimage
     if home is not None:
         env["HOME"] = home
         env.pop("XDG_DATA_HOME", None)
@@ -96,8 +105,8 @@ def launch_env(folder, rom_variable=None, window=False, home=None):
     return env
 
 
-def run(program, folder, args, rom_variable=None, window=False, cwd=None, home=None):
-    env = launch_env(folder, rom_variable, window, home)
+def run(program, folder, args, rom_variable=None, window=False, cwd=None, home=None, appimage=None):
+    env = launch_env(folder, rom_variable, window, home, appimage)
     if window:
         frames = ["--frames", str(SAVE_FRAMES)]
     else:
@@ -260,7 +269,56 @@ def check_read_only_program(program, folder, rom, control=None):
           and len(os.listdir(program_dir)) == 3)
 
 
-CONTROLS = {"sigterm-unhandled": check_steam_exit, "dev-boot": check_other_folder, "ship-home": check_read_only_program}
+def check_read_only_appimage(program, folder, rom, control=None):
+    """15. The AppImage in a folder the player cannot write to, with the ROM beside it: packaging/AppRun sends the files
+    to ~/.local/share/final-mutiny, and the program finds the ROM beside the AppImage ($APPIMAGE's folder). The control
+    "appimage-unset" leaves $APPIMAGE unset, so that the AppImage's folder is left out of the search, as before the
+    program read $APPIMAGE, and skips the "No ROM found" part: the check that the ROM beside the AppImage is found there
+    must fail."""
+    start = folder + "_start"
+    home = folder + "_home"
+    beside = folder + "_appimage"
+    data = os.path.join(home, ".local", "share", "final-mutiny")
+    # A stand-in AppDir as tools/make_appimage.sh lays it out: AppRun, and the program with its files in usr/bin.
+    appdir = folder + "_appdir"
+    fresh(appdir)
+    program_folder(program, os.path.join(appdir, "usr", "bin"))
+    apprun = os.path.join(appdir, "AppRun")
+    shutil.copy2(os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "packaging", "AppRun"), apprun)
+    # The folder the player put the AppImage in: a stand-in AppImage file, and later the ROM.
+    fresh(beside)
+    appimage = os.path.join(beside, "FinalMutiny-x86_64.AppImage")
+    with open(appimage, "wb"):
+        pass
+    os.chmod(beside, stat.S_IRUSR | stat.S_IXUSR)
+    if os.access(beside, os.W_OK):
+        print("SKIP: an AppImage folder that cannot be written to (this user can write to any folder)")
+        return
+    given = None if control == "appimage-unset" else appimage
+    fresh(start)
+    if control is None:
+        fresh(home)
+        code, out = run(apprun, None, [], cwd=start, home=home, appimage=given)
+        check("the AppImage in a folder it cannot write to, no ROM yet: the program says to put it beside the AppImage",
+              code == 1 and f"beside the AppImage, in {beside} (or in {data}, the game's folder)" in out)
+
+    os.chmod(beside, stat.S_IRWXU)
+    found = os.path.join(beside, "WWF No Mercy (USA).z64")
+    os.symlink(rom, found)
+    os.chmod(beside, stat.S_IRUSR | stat.S_IXUSR)
+    fresh(home)
+    code, out = run(apprun, None, [], window=True, cwd=start, home=home, appimage=given)
+    check("the AppImage in a folder it cannot write to, the ROM beside it: found there",
+          code == 0 and f"from the ROM {found}" in out and FROM_ARCHIVE in out)
+    left_beside = sorted(os.listdir(beside))
+    check("the AppImage in a folder it cannot write to: every file in ~/.local/share/final-mutiny, it says so, and "
+          "nothing beside the AppImage or in the current folder",
+          f"{NOT_WRITABLE} {data}" in out and player_files_in(data) and os.listdir(start) == []
+          and left_beside == sorted([os.path.basename(appimage), os.path.basename(found)]))
+
+
+CONTROLS = {"sigterm-unhandled": check_steam_exit, "dev-boot": check_other_folder, "ship-home": check_read_only_program,
+            "appimage-unset": check_read_only_appimage}
 
 
 def written_again(code, out, archive, why):
@@ -368,16 +426,18 @@ def main():
             check_steam_exit(program, folder, rom)
             check_other_folder(program, folder, rom)
             check_read_only_program(program, folder, rom)
+            check_read_only_appimage(program, folder, rom)
     finally:
-        for left in (locked, folder + "_program"):
+        for left in (locked, folder + "_program", folder + "_appimage"):
             if os.path.isdir(left):
                 os.chmod(left, stat.S_IRWXU)
-        for left in (locked, folder, folder + "_program", folder + "_start", folder + "_home"):
+        for left in (locked, folder, folder + "_program", folder + "_start", folder + "_home", folder + "_appimage",
+                     folder + "_appdir"):
             shutil.rmtree(left, ignore_errors=True)
     print("PASS: the player's launch writes the game's archive once, starts from it after, writes it again when it "
           "cannot be used or a new version needs it, stops when its folder cannot be written, keeps every file in its "
-          "folder (beside the program, or ~/.local/share/final-mutiny when that cannot be written) and its save across "
-          "versions and Steam's SIGTERM")
+          "folder (beside the program, or ~/.local/share/final-mutiny when that cannot be written), finds the ROM "
+          "beside the AppImage, and keeps its save across versions and Steam's SIGTERM")
     return 0
 
 
