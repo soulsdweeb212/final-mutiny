@@ -116,6 +116,14 @@ static int undoes_conversion(Fault fault, uint32_t id) {
     }
 }
 
+/* The test reads the ROM, never the game's archive: the loader always reads the ROM itself. */
+int32_t port_res_read(uint32_t id, void *buf, int32_t size) {
+    (void)id;
+    (void)buf;
+    (void)size;
+    return 0;
+}
+
 void port_res_loaded(uint32_t id, void *buf, int32_t size) {
     uint8_t *p = buf;
     int32_t i;

@@ -30,7 +30,7 @@ KIND:
                 unchanged, the cut-off write is in FILE.new, and the next run reads the old file.
   atomic-no-fault  the control: the same without the fault: the options are saved into the file, and the check that
                 the file is unchanged must fail.
-FOLDER gets the files and logs of the runs, PROGRAM is final-mutiny-boot.
+FOLDER gets the files and logs of the runs, PROGRAM is final-mutiny.
 Exit code: 0 passed, 1 failed, 77 skipped (no ROM).
 """
 import os

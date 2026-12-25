@@ -31,6 +31,7 @@ typedef struct {
     RomByteOrder order;
     char sha1[41];   /* hex SHA-1 of data (after conversion to .z64 order) */
     char name[21];   /* internal name from the header (0x20..0x33), trailing spaces removed */
+    int sparse;      /* built from the game's archive (archive_open, src/archive.h): packed resources are left out */
 } Rom;
 
 /* The ROM path to use: given if it is not NULL, else $FM_ROM, else baserom.z64 in the current folder, else (builds made
@@ -51,7 +52,9 @@ RomStatus rom_load_memory(uint8_t *data, size_t size, Rom *rom);
 void rom_free(Rom *rom);
 
 /* Makes rom the ROM that the game's code reads, through port_rom_read (src/game.h), or none if rom is NULL. It must be
- * the supported ROM (FM_ROM_SHA1), already checked by rom_load or rom_load_memory; any other stops the program. */
+ * the supported ROM (FM_ROM_SHA1), already checked by rom_load or rom_load_memory, or the image archive_open built
+ * from the game's archive; any other stops the program. With such an image, port_rom_read stops the program on a read
+ * of a packed resource's bytes past its first 4, which the image does not hold. */
 void rom_attach(const Rom *rom);
 
 /* The ROM that the game's code reads (rom_attach), and its size, or NULL when there is none. */

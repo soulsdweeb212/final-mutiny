@@ -24,8 +24,8 @@ extern "C" {
 /* Exit code of a check that cannot run because there is no ROM; CTest reports such a test as skipped. */
 #define VIEWER_EXIT_SKIP 77
 
-/* Finds and checks the ROM, as final-mutiny does (src/rom.h: the path given, else $FM_ROM, else baserom.z64 in the
- * current folder, else in the decompilation's folder), and starts the game's code on it (res_init). Returns 0, or
+/* Finds and checks the ROM, as final-mutiny-match does (src/rom.h: the path given, else $FM_ROM, else baserom.z64 in
+ * the current folder, else in the decompilation's folder), and starts the game's code on it (res_init). Returns 0, or
  * VIEWER_EXIT_SKIP when no ROM was given and none was found, or 1 after printing why the ROM cannot be used. */
 int viewer_open_rom(const char *path);
 /* Lets the ROM go again. */

@@ -3,15 +3,22 @@
 # need the ROM, and end with 77 (skipped) without it. The logs that they write are made from the game's data, so they
 # stay in the build folder.
 set(expect ${Python3_EXECUTABLE} -B ${PROJECT_SOURCE_DIR}/tools/expect_exit.py)
+# The developer match's program, final-mutiny-match; a build without game code (CI) has only final-mutiny, which
+# refuses the match.
+if(TARGET final-mutiny-match)
+    set(match_program final-mutiny-match)
+else()
+    set(match_program final-mutiny)
+endif()
 # An option without its name must not take the next option for it.
-add_test(NAME dev_match_no_name COMMAND final-mutiny --dev-match --headless --match-log --res-log)
+add_test(NAME dev_match_no_name COMMAND ${match_program} --dev-match --headless --match-log --res-log)
 set_tests_properties(dev_match_no_name PROPERTIES PASS_REGULAR_EXPRESSION "--match-log: a name must follow")
 if(NOT TARGET fm_match)
-    add_test(NAME dev_match_not_built COMMAND final-mutiny --dev-match --headless)
+    add_test(NAME dev_match_not_built COMMAND ${match_program} --dev-match --headless)
     set_tests_properties(dev_match_not_built PROPERTIES PASS_REGULAR_EXPRESSION "this build has no match")
     return()
 endif()
-set(match $<TARGET_FILE:final-mutiny> --dev-match --headless)
+set(match $<TARGET_FILE:final-mutiny-match> --dev-match --headless)
 set(twice ${CMAKE_CURRENT_LIST_DIR}/twice.txt)
 set(log ${CMAKE_BINARY_DIR}/dev_match)
 
@@ -101,13 +108,13 @@ include(${PROJECT_SOURCE_DIR}/tests/pads/tests.cmake)
 
 # The match in its window (src/dev/match_window.cpp). No window shows: SDL's offscreen driver draws without a screen.
 if(NOT FM_BUILD_HELLO)
-    add_test(NAME dev_match_no_window COMMAND final-mutiny --dev-match)
+    add_test(NAME dev_match_no_window COMMAND final-mutiny-match --dev-match)
     set_tests_properties(dev_match_no_window PROPERTIES PASS_REGULAR_EXPRESSION "this build has no window")
     return()
 endif()
 # With --players 0: a window has one player otherwise, and these matches are the computer's against itself, as
 # without a window.
-set(window $<TARGET_FILE:final-mutiny> --dev-match --players 0)
+set(window $<TARGET_FILE:final-mutiny-match> --dev-match --players 0)
 set(look ${Python3_EXECUTABLE} -B ${CMAKE_CURRENT_LIST_DIR}/window.py)
 # Adds the test dev_match_window_NAME. The window tests run one at a time: they share the program's settings file. In
 # the asan preset they run without LeakSanitizer, as the viewer's do: the graphics driver keeps a few blocks to the end.
@@ -133,7 +140,7 @@ set_tests_properties(dev_match_window_same_match dev_match_window_detects_seed P
 # (or 1 and the next ones, where game pads are plugged in), not all four, as the game sees it a few frames on. The
 # control is the window without a player, where the game keeps all four and nothing is said.
 set(plugged "the game counts controllers 1( 2)?( 3)? as plugged in from frame")
-dev_match_window(plugged ${expect} 0 "${plugged}" $<TARGET_FILE:final-mutiny> --dev-match --players 1 --full-speed
+dev_match_window(plugged ${expect} 0 "${plugged}" $<TARGET_FILE:final-mutiny-match> --dev-match --players 1 --full-speed
                          --stop-after 30)
 dev_match_window(detects_plugged ${expect} 1 "^expect_exit: FAIL, exit code 0 .expected 0.. no line matches"
                                  ${expect} 0 "${plugged}" ${window} --full-speed --stop-after 30)

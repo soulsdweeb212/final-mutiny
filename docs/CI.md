@@ -191,7 +191,7 @@ with `add_test`, and `ctest` runs every test listed there, on your computer and 
 `rom_missing` test is:
 
 ```cmake
-add_test(NAME rom_missing COMMAND final-mutiny ${CMAKE_BINARY_DIR}/no-rom-here.z64)
+add_test(NAME rom_missing COMMAND final-mutiny ${CMAKE_BINARY_DIR}/no-rom-here.z64 --headless)
 set_tests_properties(rom_missing PROPERTIES PASS_REGULAR_EXPRESSION "no-rom-here\\.z64: file not found")
 ```
 

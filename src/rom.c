@@ -6,12 +6,14 @@
 #include <stdlib.h>
 #include <string.h>
 
+#include "archive.h"
 #include "game.h"
 #include "sha1.h"
 
 /* The ROM the game's code reads (rom_attach): its data in .z64 order, and its size. */
 static const uint8_t *g_game_rom;
 static size_t g_game_rom_size;
+static int g_game_rom_sparse;
 
 static int file_exists(const char *path) {
     FILE *f = fopen(path, "rb");
@@ -164,6 +166,7 @@ void rom_attach(const Rom *rom) {
     if (rom == NULL) {
         g_game_rom = NULL;
         g_game_rom_size = 0;
+        g_game_rom_sparse = 0;
         return;
     }
     if (rom->data == NULL || strcmp(rom->sha1, FM_ROM_SHA1) != 0) {
@@ -171,6 +174,59 @@ void rom_attach(const Rom *rom) {
     }
     g_game_rom = rom->data;
     g_game_rom_size = rom->size;
+    g_game_rom_sparse = rom->sparse;
+}
+
+/* In an image built from the game's archive, the resources' data holds every resource stored unpacked and, of each
+ * packed one, only its first 4 bytes, its unpacked size, which the game's func_80003AB0 reads by itself; the rest of a
+ * packed resource comes from the archive through the loader (port_res_read). A read there is allowed when the part of
+ * it inside each packed resource lies within those first 4 bytes. The resource table's starts rise from one resource
+ * to the next; a binary search finds the first resource the read touches. */
+static uint32_t res_table_word(uint32_t index) {
+    const uint8_t *word = g_game_rom + FM_ROM_RES_TABLE + index * 4;
+
+    return (uint32_t)word[0] << 24 | (uint32_t)word[1] << 16 | (uint32_t)word[2] << 8 | word[3];
+}
+
+static uint32_t res_start(uint32_t index) {
+    return FM_ROM_RES_DATA + (res_table_word(index) & ~1u);
+}
+
+static int res_is_packed(uint32_t index) {
+    return (res_table_word(index) & 1u) != 0;
+}
+
+static int sparse_read_ok(uint32_t src, uint32_t size) {
+    const uint32_t end = src + size;
+    const uint32_t first = src > FM_ROM_RES_DATA ? src : FM_ROM_RES_DATA;
+    uint32_t low = 0;
+    uint32_t high = GAME_RES_COUNT - 1;
+    uint32_t index;
+
+    if (end <= FM_ROM_RES_DATA || src >= FM_ROM_RES_TABLE) {
+        return 1;
+    }
+    while (low < high) {
+        const uint32_t middle = low + (high - low + 1) / 2;
+
+        if (res_start(middle) <= first) {
+            low = middle;
+        } else {
+            high = middle - 1;
+        }
+    }
+    for (index = low; index < GAME_RES_COUNT && res_start(index) < end; index++) {
+        if (res_is_packed(index)) {
+            const uint32_t next = res_start(index + 1); /* the table's last word is the end of the last resource */
+            const uint32_t part_end = end < next ? end : next;
+            const uint32_t held_end = res_start(index) + 4;
+
+            if (part_end > held_end) {
+                return 0;
+            }
+        }
+    }
+    return 1;
 }
 
 /* The game's code reads ROM only through this function: on the PC, its func_8000062C (the N64's PI DMA transfer)
@@ -191,6 +247,12 @@ void port_rom_read(void *dst, uint32_t src, uint32_t size) {
     }
     if (dst == NULL) {
         port_fatal("port_rom_read: the game read 0x%X bytes at ROM address 0x%07X into a null pointer", size, src);
+    }
+    if (g_game_rom_sparse && !sparse_read_ok(src, size)) {
+        port_fatal("port_rom_read: the game read 0x%X bytes at ROM address 0x%07X, inside the resources' data, which "
+                   "the game's archive keeps as files, not as ROM bytes, for a packed resource; only the loader "
+                   "(func_80003C94) reads those",
+                   size, src);
     }
     memcpy(dst, g_game_rom + src, size);
 }

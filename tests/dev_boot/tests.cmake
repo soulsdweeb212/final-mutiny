@@ -1,14 +1,23 @@
 # The developer boot (src/dev/dev_boot.c): the game from its main loop, without a window. CMakeLists.txt includes this
 # file. The runs need the ROM and end with 77 (skipped) without it.
 set(expect ${Python3_EXECUTABLE} -B ${PROJECT_SOURCE_DIR}/tools/expect_exit.py)
-# Each program runs its own mode: the match program says where the boot is.
-add_test(NAME dev_boot_other_program COMMAND final-mutiny --dev-boot 10 --headless)
-set_tests_properties(dev_boot_other_program PROPERTIES PASS_REGULAR_EXPRESSION "final-mutiny-boot, built beside it")
-if(NOT TARGET final-mutiny-boot)
+# Each program runs its own mode: the match program says where the boot is, and the whole game where the match is.
+# Without game code (CI), final-mutiny only checks the ROM and says so.
+if(NOT FM_GAME_CODE)
+    add_test(NAME dev_boot_not_built COMMAND final-mutiny --dev-boot 10 --headless)
+    set_tests_properties(dev_boot_not_built PROPERTIES
+        PASS_REGULAR_EXPRESSION "--dev-boot: this build has no game code")
     return()
 endif()
-set(boot $<TARGET_FILE:final-mutiny-boot> --dev-boot)
-add_test(NAME dev_boot_match_option COMMAND final-mutiny-boot --dev-boot 10 --headless --seed 3)
+add_test(NAME dev_boot_other_program COMMAND final-mutiny-match --dev-boot 10 --headless)
+set_tests_properties(dev_boot_other_program PROPERTIES PASS_REGULAR_EXPRESSION "final-mutiny, built beside it")
+if(NOT TARGET fm_boot_game)
+    return()
+endif()
+add_test(NAME dev_match_other_program COMMAND final-mutiny --dev-match --headless)
+set_tests_properties(dev_match_other_program PROPERTIES PASS_REGULAR_EXPRESSION "final-mutiny-match, built beside it")
+set(boot $<TARGET_FILE:final-mutiny> --dev-boot)
+add_test(NAME dev_boot_match_option COMMAND final-mutiny --dev-boot 10 --headless --seed 3)
 set_tests_properties(dev_boot_match_option PROPERTIES PASS_REGULAR_EXPRESSION "the others are the developer match's")
 
 # 3,000 frames from the boot: the logos, the intro and the title (overlays 1 and 2), as the N64 runs them without a
@@ -20,60 +29,60 @@ add_test(NAME dev_boot COMMAND ${boot} 3000 --headless)
 # Without a button pressed, the title's wait runs out, the menus load and start the attract demo, a match.
 set(route ${Python3_EXECUTABLE} -B ${CMAKE_CURRENT_LIST_DIR}/route.py)
 set(route_dir ${CMAKE_BINARY_DIR}/dev_boot_route)
-add_test(NAME dev_boot_menus COMMAND ${route} idle ${route_dir} $<TARGET_FILE:final-mutiny-boot> --dev-boot 5280
+add_test(NAME dev_boot_menus COMMAND ${route} idle ${route_dir} $<TARGET_FILE:final-mutiny> --dev-boot 5280
                                      --headless)
 # Route 1 from the title through the menus into a match: Exhibition, Single Match, 1P vs CPU, The Rock against The Rock,
 # the versus screen (overlays 1 and 2 again) and the match (overlay 4). Its control drops one press, so the menus lag
 # behind and the check must find it.
-add_test(NAME dev_boot_route COMMAND ${route} route1 ${route_dir} $<TARGET_FILE:final-mutiny-boot> --dev-boot 5460
+add_test(NAME dev_boot_route COMMAND ${route} route1 ${route_dir} $<TARGET_FILE:final-mutiny> --dev-boot 5460
                                      --headless)
 add_test(NAME dev_boot_route_detects_missing_press COMMAND ${route} route1-no-a ${route_dir}
-                                     $<TARGET_FILE:final-mutiny-boot> --dev-boot 5460 --headless)
+                                     $<TARGET_FILE:final-mutiny> --dev-boot 5460 --headless)
 # The second control: two more presses pick other wrestlers; the overlays load at the same frames, and the check must
 # find the other resources.
 add_test(NAME dev_boot_route_detects_other_wrestlers COMMAND ${route} route1-other ${route_dir}
-                                     $<TARGET_FILE:final-mutiny-boot> --dev-boot 5460 --headless)
+                                     $<TARGET_FILE:final-mutiny> --dev-boot 5460 --headless)
 # The third control: route 1 as it is, checked as if its match's song came at Project64's frame (route.py's
 # MUSIC_LATER): the frame check must find that one resource a frame late.
 add_test(NAME dev_boot_route_detects_late_song COMMAND ${route} route1-no-lag ${route_dir}
-                                     $<TARGET_FILE:final-mutiny-boot> --dev-boot 5460 --headless)
+                                     $<TARGET_FILE:final-mutiny> --dev-boot 5460 --headless)
 # Route 2 into the Smackdown Mall: R, R to Commissioner and A on Smackdown Mall load overlay 5 and show the Mall's menu.
 # Its control leaves out the first R, so overlay 5 does not load and the check must find it.
-add_test(NAME dev_boot_route2 COMMAND ${route} route2 ${route_dir} $<TARGET_FILE:final-mutiny-boot> --dev-boot 5280
+add_test(NAME dev_boot_route2 COMMAND ${route} route2 ${route_dir} $<TARGET_FILE:final-mutiny> --dev-boot 5280
                                       --headless)
 add_test(NAME dev_boot_route2_detects_missing_press COMMAND ${route} route2-no-r ${route_dir}
-                                      $<TARGET_FILE:final-mutiny-boot> --dev-boot 5280 --headless)
+                                      $<TARGET_FILE:final-mutiny> --dev-boot 5280 --headless)
 # Route 3 on through the Mall's Superstar Options to Clone a Superstar, overlay 5's wrestler screen. Its control leaves
 # out the press down, so the A opens Edit a Superstar and the check must find the other resources.
-add_test(NAME dev_boot_route3 COMMAND ${route} route3 ${route_dir} $<TARGET_FILE:final-mutiny-boot> --dev-boot 5520
+add_test(NAME dev_boot_route3 COMMAND ${route} route3 ${route_dir} $<TARGET_FILE:final-mutiny> --dev-boot 5520
                                       --headless)
 add_test(NAME dev_boot_route3_detects_other_screen COMMAND ${route} route3-other ${route_dir}
-                                      $<TARGET_FILE:final-mutiny-boot> --dev-boot 5520 --headless)
+                                      $<TARGET_FILE:final-mutiny> --dev-boot 5520 --headless)
 # Single Play's Championship into its first match: the chapter's story (overlays 1 and 2), the rules (overlay 3 again),
 # the versus screen and the match. Its control leaves out the R, so the A falls on Exhibition.
-add_test(NAME dev_boot_championship COMMAND ${route} championship ${route_dir} $<TARGET_FILE:final-mutiny-boot>
+add_test(NAME dev_boot_championship COMMAND ${route} championship ${route_dir} $<TARGET_FILE:final-mutiny>
                                             --dev-boot 5780 --headless)
 add_test(NAME dev_boot_championship_detects_missing_press COMMAND ${route} championship-no-r ${route_dir}
-                                            $<TARGET_FILE:final-mutiny-boot> --dev-boot 5780 --headless)
+                                            $<TARGET_FILE:final-mutiny> --dev-boot 5780 --headless)
 # Single Play's Survival into its first match: the arena's introduction (overlays 1 and 2) and the match. Its control
 # leaves out the press down, so the A falls on Championship.
-add_test(NAME dev_boot_survival COMMAND ${route} survival ${route_dir} $<TARGET_FILE:final-mutiny-boot> --dev-boot 5780
+add_test(NAME dev_boot_survival COMMAND ${route} survival ${route_dir} $<TARGET_FILE:final-mutiny> --dev-boot 5780
                                         --headless)
 add_test(NAME dev_boot_survival_detects_missing_press COMMAND ${route} survival-no-down ${route_dir}
-                                        $<TARGET_FILE:final-mutiny-boot> --dev-boot 5780 --headless)
+                                        $<TARGET_FILE:final-mutiny> --dev-boot 5780 --headless)
 # The round trip: route 1's match, ended from the pause menu (Quit Match, Yes: a draw), the menus again and a second
 # match. Its control leaves out the press up, so the answer stays No and no second match starts.
-add_test(NAME dev_boot_round_trip COMMAND ${route} round-trip ${route_dir} $<TARGET_FILE:final-mutiny-boot>
+add_test(NAME dev_boot_round_trip COMMAND ${route} round-trip ${route_dir} $<TARGET_FILE:final-mutiny>
                                           --dev-boot 6780 --headless)
 add_test(NAME dev_boot_round_trip_detects_missing_press COMMAND ${route} round-trip-no-yes ${route_dir}
-                                          $<TARGET_FILE:final-mutiny-boot> --dev-boot 6780 --headless)
+                                          $<TARGET_FILE:final-mutiny> --dev-boot 6780 --headless)
 # Create-a-wrestler into a match: Create a Superstar, the editor's default choices saved, out of the Mall (overlays 1
 # and 3), Exhibition, Single Match and on Superstar Select the new wrestler for both sides; the versus screen, the
 # arena's opening view and the match. Its control leaves out the press down, so the A opens Edit a Superstar.
-add_test(NAME dev_boot_create_wrestler COMMAND ${route} create_wrestler ${route_dir} $<TARGET_FILE:final-mutiny-boot>
+add_test(NAME dev_boot_create_wrestler COMMAND ${route} create_wrestler ${route_dir} $<TARGET_FILE:final-mutiny>
                                                --dev-boot 6925 --headless)
 add_test(NAME dev_boot_create_wrestler_detects_missing_press COMMAND ${route} create_wrestler-no-down ${route_dir}
-                                               $<TARGET_FILE:final-mutiny-boot> --dev-boot 6925 --headless)
+                                               $<TARGET_FILE:final-mutiny> --dev-boot 6925 --headless)
 # The Mall's other screens, each into its first screen: Edit a Superstar, the Shop and Data (the original's recording
 # of Data has a Controller Pak, the port none, so only the screen's text differs). Their controls leave out the first R
 # (overlay 5 does not load) or the press down (Superstar Options opens).
@@ -81,10 +90,10 @@ foreach(screen edit:r shop:down data:down)
     string(REPLACE ":" ";" screen ${screen})
     list(GET screen 0 name)
     list(GET screen 1 dropped)
-    add_test(NAME dev_boot_mall_${name} COMMAND ${route} mall_${name} ${route_dir} $<TARGET_FILE:final-mutiny-boot>
+    add_test(NAME dev_boot_mall_${name} COMMAND ${route} mall_${name} ${route_dir} $<TARGET_FILE:final-mutiny>
                                               --dev-boot 5140 --headless)
     add_test(NAME dev_boot_mall_${name}_detects_missing_press COMMAND ${route} mall_${name}-no-${dropped} ${route_dir}
-                                              $<TARGET_FILE:final-mutiny-boot> --dev-boot 5140 --headless)
+                                              $<TARGET_FILE:final-mutiny> --dev-boot 5140 --headless)
     set_tests_properties(dev_boot_mall_${name} dev_boot_mall_${name}_detects_missing_press
                          PROPERTIES SKIP_RETURN_CODE 77 TIMEOUT 600)
 endforeach()
@@ -92,24 +101,24 @@ endforeach()
 # the routes, to 595 frames into the match, and the seeds before the menus as far as they are comparable and what the
 # menus hand over to the match. Its control keeps the random number of each frame, so the seeds differ and the check
 # must find it.
-add_test(NAME dev_boot_demo COMMAND ${route} demo ${route_dir} $<TARGET_FILE:final-mutiny-boot> --dev-boot 5677
+add_test(NAME dev_boot_demo COMMAND ${route} demo ${route_dir} $<TARGET_FILE:final-mutiny> --dev-boot 5677
                                     --headless)
 add_test(NAME dev_boot_demo_detects_idle_randoms COMMAND ${route} demo-idle-randoms ${route_dir}
-                                    $<TARGET_FILE:final-mutiny-boot> --dev-boot 5677 --headless)
+                                    $<TARGET_FILE:final-mutiny> --dev-boot 5677 --headless)
 # A short soak run: 3,000 frames from the boot with random buttons on all four controllers (tests/dev_boot/soak.py),
 # which must end with nothing in the error log. Its controls plant a stop by port_fatal and, without the sanitizers
 # (whose report of the crash would fail any test here), a crash at frame 100: the check must find each.
 set(soak ${Python3_EXECUTABLE} -B ${CMAKE_CURRENT_LIST_DIR}/soak.py)
 set(soak_dir ${CMAKE_BINARY_DIR}/dev_boot_soak)
-add_test(NAME dev_boot_soak COMMAND ${soak} soak ${soak_dir} $<TARGET_FILE:final-mutiny-boot> --dev-boot 3000
+add_test(NAME dev_boot_soak COMMAND ${soak} soak ${soak_dir} $<TARGET_FILE:final-mutiny> --dev-boot 3000
                                     --headless --random-pads 1)
 add_test(NAME dev_boot_soak_detects_fatal COMMAND ${soak} soak-control ${soak_dir}/fatal
-                                    $<TARGET_FILE:final-mutiny-boot> --dev-boot 3000 --headless --random-pads 1
+                                    $<TARGET_FILE:final-mutiny> --dev-boot 3000 --headless --random-pads 1
                                     --fault fatal)
 set(soak_tests dev_boot_soak dev_boot_soak_detects_fatal)
 if(NOT FM_SANITIZE)
     add_test(NAME dev_boot_soak_detects_crash COMMAND ${soak} soak-control ${soak_dir}/crash
-                                        $<TARGET_FILE:final-mutiny-boot> --dev-boot 3000 --headless --random-pads 1
+                                        $<TARGET_FILE:final-mutiny> --dev-boot 3000 --headless --random-pads 1
                                         --fault crash)
     list(APPEND soak_tests dev_boot_soak_detects_crash)
 endif()
@@ -137,10 +146,10 @@ foreach(kind tag:5880 handicap:5820 triple_threat:5780 cage:5680 ladder:5780 iro
     if(name STREQUAL "pay_per_view")
         set(capture --capture ${route_dir}/pay_per_view_lists --capture-frames 6800,7100)
     endif()
-    add_test(NAME dev_boot_multi_${name} COMMAND ${route} ${name} ${route_dir} $<TARGET_FILE:final-mutiny-boot>
+    add_test(NAME dev_boot_multi_${name} COMMAND ${route} ${name} ${route_dir} $<TARGET_FILE:final-mutiny>
                                                --dev-boot ${frames} --headless ${capture})
     add_test(NAME dev_boot_multi_${name}_detects_missing_press COMMAND ${route} ${name}-no-down ${route_dir}
-                                               $<TARGET_FILE:final-mutiny-boot> --dev-boot ${frames} --headless)
+                                               $<TARGET_FILE:final-mutiny> --dev-boot ${frames} --headless)
     set_tests_properties(dev_boot_multi_${name} dev_boot_multi_${name}_detects_missing_press
                          PROPERTIES SKIP_RETURN_CODE 77 TIMEOUT 600)
 endforeach()
@@ -154,8 +163,8 @@ foreach(kind missing:missing-no-option damaged:damaged-whole-size round-trip:rou
     string(REPLACE ":" ";" kind ${kind})
     list(GET kind 0 name)
     list(GET kind 1 control)
-    add_test(NAME dev_boot_save_${name} COMMAND ${save_file} ${name} ${save_file_dir} $<TARGET_FILE:final-mutiny-boot>)
+    add_test(NAME dev_boot_save_${name} COMMAND ${save_file} ${name} ${save_file_dir} $<TARGET_FILE:final-mutiny>)
     add_test(NAME dev_boot_save_${control} COMMAND ${save_file} ${control} ${save_file_dir}
-                                                   $<TARGET_FILE:final-mutiny-boot>)
+                                                   $<TARGET_FILE:final-mutiny>)
     set_tests_properties(dev_boot_save_${name} dev_boot_save_${control} PROPERTIES SKIP_RETURN_CODE 77 TIMEOUT 600)
 endforeach()

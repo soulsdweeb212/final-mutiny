@@ -22,7 +22,7 @@
             "name": "Debug Final Mutiny: one resource",
             "type": "cppdbg",
             "request": "launch",
-            "program": "${input:finalMutinyPath}",
+            "program": "${input:finalMutinyMatchPath}",
             "args": ["--res", "${input:resourceId}"],
             "cwd": "${workspaceFolder}",
             "environment": [],
@@ -40,7 +40,7 @@
             "type": "cppdbg",
             "request": "launch",
             "preLaunchTask": "Build (debug)",
-            "program": "${workspaceFolder}/build/debug/final-mutiny",
+            "program": "${workspaceFolder}/build/debug/final-mutiny-match",
             "args": ["--dev-match"],
             "cwd": "${workspaceFolder}",
             "environment": [],
@@ -63,7 +63,7 @@
             "type": "cppdbg",
             "request": "launch",
             "preLaunchTask": "Build (debug)",
-            "program": "${workspaceFolder}/build/debug/final-mutiny",
+            "program": "${workspaceFolder}/build/debug/final-mutiny-match",
             "args": ["--dev-match", "--headless"],
             "cwd": "${workspaceFolder}",
             "environment": [],
@@ -86,7 +86,7 @@
             "type": "cppdbg",
             "request": "launch",
             "preLaunchTask": "Build (debug)",
-            "program": "${workspaceFolder}/build/debug/final-mutiny",
+            "program": "${workspaceFolder}/build/debug/final-mutiny-match",
             "args": ["--dev-match", "--headless", "--seed", "${input:matchSeed}"],
             "cwd": "${workspaceFolder}",
             "environment": [],
@@ -109,7 +109,7 @@
             "type": "cppdbg",
             "request": "launch",
             "preLaunchTask": "Build (asan)",
-            "program": "${workspaceFolder}/build/asan/final-mutiny",
+            "program": "${workspaceFolder}/build/asan/final-mutiny-match",
             "args": ["--dev-match", "--headless", "--seed", "${input:matchSeed}"],
             "cwd": "${workspaceFolder}",
             "environment": [
@@ -243,6 +243,12 @@
             "type": "command",
             "command": "cmake.launchTargetPath",
             "args": { "targetName": "final-mutiny" }
+        },
+        {
+            "id": "finalMutinyMatchPath",
+            "type": "command",
+            "command": "cmake.launchTargetPath",
+            "args": { "targetName": "final-mutiny-match" }
         },
         {
             "id": "resourceId",

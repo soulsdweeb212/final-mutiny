@@ -1,5 +1,6 @@
-/* The developer boot: final-mutiny-boot --dev-boot FRAMES starts the game as the N64 does, from its main loop, and
- * stops after FRAMES frames (src/dev/dev_boot.c). C only.
+/* The developer boot: final-mutiny --dev-boot FRAMES starts the game as the N64 does, from its main loop, and
+ * stops after FRAMES frames (src/dev/dev_boot.c). The player's game, final-mutiny with no developer option, is the same
+ * run with options->play set. C only.
  * Adapted in part from Turnbuckle Dive's src/dev/dev_boot.h (MIT, Copyright (c) 2026 soulsdweeb212). */
 #ifndef FM_DEV_BOOT_H
 #define FM_DEV_BOOT_H
@@ -41,9 +42,13 @@ typedef struct {
     const char *save_file;      /* the save file (src/game_saves.c): this file; NULL for the default, DEV_BOOT_SAVE_FILE
                                  * in the program's folder in a window, and none in a run without a window or one whose
                                  * buttons come from a pad file, a pad script or --random-pads */
+    int play;                   /* 1: the player's game rather than the developer boot: no progress lines, and the
+                                 * error log is PLAY_ERROR_LOG in the program's folder, or none when it cannot be
+                                 * written there */
 } DevBootOptions;
 
 #define DEV_BOOT_ERROR_LOG "dev_boot_errors.log"
+#define PLAY_ERROR_LOG "final-mutiny-errors.log"
 #define DEV_BOOT_SAVE_FILE "final-mutiny.flash" /* the flash chip's 128 KiB in the N64's byte order */
 
 /* Runs the game from its main loop (func_80026888) until it has drawn options->frames frames, or until it loads an

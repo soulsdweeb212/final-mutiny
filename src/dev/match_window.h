@@ -1,6 +1,6 @@
-/* The window of the developer match (final-mutiny --dev-match): it draws each frame of the game with Fast3D and paces
- * the game at the N64's speed. src/dev/dev_match.c calls it from the game's hooks (src/game_sdk.h), all of them on the
- * thread that opened the window, while the game stands still. C and C++. */
+/* The window of the developer match (final-mutiny-match --dev-match), and of the game (final-mutiny): it draws each
+ * frame of the game with Fast3D and paces the game at the N64's speed. src/dev/dev_match.c calls it from the game's
+ * hooks (src/game_sdk.h), all of them on the thread that opened the window, while the game stands still. C and C++. */
 #ifndef FM_MATCH_WINDOW_H
 #define FM_MATCH_WINDOW_H
 

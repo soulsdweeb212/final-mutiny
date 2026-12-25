@@ -40,9 +40,10 @@ With game code, a second line is about the match program:
 Two libraries hold game files. `fm_game` has the few that the asset viewer runs. `fm_match`
 (`cmake/match.cmake`) has all 1,280 that a match needs: those that a match reaches from its start, and all of overlay
 4. CMake gets that list from the decompilation each time it configures, and configures again when a file that the list
-depends on changes. `final-mutiny` links `fm_match` and plays matches with it, without the menus, in a window or without
-one ([below](#a-match-in-a-window)). A program links one of the two libraries, not both, because some files are
-in each; where `fm_match` cannot be built, `final-mutiny` links `fm_game` and has no match.
+depends on changes. `final-mutiny-match` links `fm_match` and plays matches with it, without the menus, in a window or
+without one ([below](#a-match-in-a-window)). A program links one of the two libraries, not both, because some files are
+in each; where `fm_match` cannot be built, `final-mutiny-match` links `fm_game` and has no match. The game itself,
+`final-mutiny`, links the match's files and the rest of the game's (`cmake/boot.cmake`, [below](#the-developer-boot)).
 
 `fm_game` holds the game's ROM loader and heap, seven files of the decompilation's `src/main`:
 
@@ -156,7 +157,7 @@ nor the program holds a value of the game.
    In the match program, for overlay 1, the menus' code, the same function fills nothing, and any other overlay stops
    the program (the developer boot's loads: item 5). A program can ask to be told of each load
    (`port_overlay_set_hook`).
-5. **The developer boot's map.** `final-mutiny-boot` (below, "The developer boot") has its own map,
+5. **The whole game's map.** `final-mutiny` (below, "The developer boot") has its own map,
    `port/game_vars_boot.tsv`, written into the build folder's `boot_vars/`. It also has overlay 1 (the front end, in
    slot 1 at 0x800D9960) and overlays 2 (the logos, the intro and the title), 3 (the menus) and 5 (the Smackdown Mall
    and create-a-wrestler), one of them at a time in slot 2 at 0x80106760, which share N64 memory with overlay 4: the
@@ -186,7 +187,7 @@ ROM has them, because overlay 5 reads them byte by byte.
 ## A match in a window
 
 ```
-./build/debug/final-mutiny --dev-match
+./build/debug/final-mutiny-match --dev-match
 ```
 
 plays a whole match with the game's own code: The Rock, whom you play on controller 1 (the keyboard or the first game
@@ -259,7 +260,7 @@ A build without LibUltraShip (`-DFM_BUILD_HELLO=OFF`) has no window; the match t
 ## A match without a window
 
 ```
-./build/debug/final-mutiny --dev-match --headless
+./build/debug/final-mutiny-match --dev-match --headless
 ```
 
 plays the same match, frame by frame, but draws nothing and waits for no clock, so a match of eight minutes takes a few
@@ -347,8 +348,8 @@ the file before the next frame starts, so the log of a run that crashed ends wit
 the run, so the logs of a Debug, an asan and a Clang build of the same code are the same file.
 
 ```
-./build/debug/final-mutiny --dev-match --headless --match-log build/a.log
-./build/asan/final-mutiny --dev-match --headless --match-log build/b.log
+./build/debug/final-mutiny-match --dev-match --headless --match-log build/a.log
+./build/asan/final-mutiny-match --dev-match --headless --match-log build/b.log
 python3 tools/match_log.py build/a.log build/b.log
 ```
 
@@ -487,8 +488,8 @@ things must be the same on both sides:
 
    ```
    mkdir -p build/frames
-   ./build/debug/final-mutiny --dev-match --headless --no-idle-randoms --men-log build/port.men
-   ./build/debug/final-mutiny --dev-match --no-idle-randoms --stop-after 301 --capture build/frames \
+   ./build/debug/final-mutiny-match --dev-match --headless --no-idle-randoms --men-log build/port.men
+   ./build/debug/final-mutiny-match --dev-match --no-idle-randoms --stop-after 301 --capture build/frames \
        --capture-frames 1,100,300
    ```
 
@@ -567,21 +568,59 @@ a time of its own, on displays of several refresh rates, `frame_chain` chains ma
 captures made-up lists, among them broken ones that it must refuse: one that leads into a segment that is not set, and
 one that never ends.
 
+## The player's launch
+
+`final-mutiny` started with no developer option is the game as a player starts it, by double-clicking it or from a
+terminal: from a natural boot, in its window at the N64's speed, with its sound, until the window is closed. It is the
+developer boot ([below](#the-developer-boot)) with no frame limit, no progress lines, the game's controllers from the
+window, and its save file. It runs from the game's archive, `nomercy.o2r`, which it writes itself, once, from the
+player's ROM (`src/first_launch.h`, `src/first_launch.cpp`; done Turnbuckle Dive's way):
+
+1. **The folder.** The port keeps its files in LibUltraShip's app folder: the folder that holds the program, or
+   `$SHIP_HOME` on Linux when it is set. The archive, the save file `final-mutiny.flash`, the settings
+   `final-mutiny.cfg.json`, LibUltraShip's log `logs/final-mutiny.log` and the error log `final-mutiny-errors.log` are
+   all there. For a build from source that is `build/debug`.
+2. **A ROM given** (the first argument, or `$FM_ROM`): it is loaded and checked. The archive is written from it when
+   the folder has none, or one that cannot be used (written in another format, from another ROM, or damaged), and the
+   game then runs from the archive.
+3. **No ROM given:** the archive in the folder, when it can be used. Otherwise the program looks for the ROM under any
+   name ending in `.z64`, `.n64` or `.v64` (of the ROM's 32 MiB) in the folder, in the program's folder and in the
+   current folder, then, in a build made beside the decompilation, at its `baserom.z64`; the first that is the
+   supported ROM is used as in 2. With none, it says where to put the ROM and ends with exit code 1.
+4. **A folder it cannot write to** (or a full disk): the game runs from the ROM this time, and the program says why.
+5. **Messages.** Started without a terminal, a player could not read what the program prints, so the problems of the
+   player's launch (no ROM, a ROM that is not the supported one, an archive it could not write, no screen to open the
+   window on) also show in a message box, unless `--headless` is given.
+
+The archive is written once and takes a few seconds; the program says so before it starts. From then on the program
+needs no ROM. The developer modes (`--dev-boot`, and `final-mutiny-match`) keep reading the ROM itself.
+
+For the tests, `--headless --frames N` runs the player's game without its window for N frames and ends with
+`Stopped after N frames (--frames)`; `--frames N` alone stops it after N frames in its window. `--headless` without
+`--frames` is refused, so that a run without a window always ends. The test `first_launch`
+(`tests/first_launch/check.py`) runs the player's launch in a folder of its own: with no ROM anywhere
+(`$FM_NO_DECOMP_ROM` leaves the decompilation's `baserom.z64` out of the search, for the test only), the first launch
+with the ROM given, the next without it, an archive with one byte damaged, one cut short with the ROM in the folder
+under another name, archives of another format and from another ROM, a folder it cannot write to, a ROM that is not
+the supported one, and the game in its window, which must write its save file, log and settings into the folder.
+
 ## The developer boot
 
-`final-mutiny-boot --dev-boot FRAMES` starts the game as the N64 does, from its main loop (`func_80026888`), and stops
-after FRAMES frames. It is a program of its own, built beside `final-mutiny` (`cmake/boot.cmake`), because it links
-other game files and variables: the decompilation's set `boot`, the whole game (the main program, overlay 1, the front
-end, overlay 2, the logos, the intro and the title, overlay 3, the menus, overlay 4, the match, and overlay 5, the
-Smackdown Mall and create-a-wrestler) and its map `port/game_vars_boot.tsv`. The decompilation's smaller sets
+`final-mutiny --dev-boot FRAMES` starts the game as the N64 does, from its main loop (`func_80026888`), and stops
+after FRAMES frames. It is the game's own program, the one a player starts ([The player's launch](#the-players-launch)),
+with a developer option; the developer match is a program of its own, `final-mutiny-match`, built beside it, because
+the two link other game files and variables. `final-mutiny` (`cmake/boot.cmake`) links the decompilation's set `boot`,
+the whole game (the main program, overlay 1, the front end, overlay 2, the logos, the intro and the title, overlay 3,
+the menus, overlay 4, the match, and overlay 5, the Smackdown Mall and create-a-wrestler) and its map
+`port/game_vars_boot.tsv`. The decompilation's smaller sets
 `devboot` (up to the title) and `menus` (without overlay 5) are no longer built here; their tables stay in the
 decompilation for its own checks. The match program and its tests stay as they were. Done Turnbuckle Dive's way (its `--dev-boot`).
 
 ```
-./build/debug/final-mutiny-boot --dev-boot 0                  # in a window, until it is closed
-./build/debug/final-mutiny-boot --dev-boot 3000 --headless    # 3,000 frames without a window, as fast as it goes
-./build/debug/final-mutiny-boot --dev-boot 5200 --headless --pad-script tests/dev_boot/route1.pads
-                                                               # through the menus into a match (route 1)
+./build/debug/final-mutiny --dev-boot 0                  # in a window, until it is closed
+./build/debug/final-mutiny --dev-boot 3000 --headless    # 3,000 frames without a window, as fast as it goes
+./build/debug/final-mutiny --dev-boot 5200 --headless --pad-script tests/dev_boot/route1.pads
+                                                          # through the menus into a match (route 1)
 ```
 
 What it does (`src/dev/dev_boot.c`):
@@ -681,7 +720,7 @@ stand-in, `port_fatal` or sanitizer line in the error log; its controls plant a 
 soak runs are the same command with more frames:
 
 ```
-python3 tests/dev_boot/soak.py soak build/soak ./build/asan/final-mutiny-boot --dev-boot 10000 --headless \
+python3 tests/dev_boot/soak.py soak build/soak ./build/asan/final-mutiny --dev-boot 10000 --headless \
     --random-pads 1
 ```
 
@@ -754,7 +793,7 @@ from the ROM and stay outside this repository):
   lines up with the recording's sample for sample: every 5 seconds of it is alike the original's (0.98 at the least,
   0.999 on average) and as loud (within 0.1 dB). `ctest -R music_replay` does this when `FM_SOUND_RECORDING` names such
   a recording (skipped otherwise); its control `music_replay_detects_pitch` writes one pitch off and must fail.
-- `final-mutiny-boot --dev-boot ... --sound-log FILE` logs the game's calls and answers on the PC with their frames, and
+- `final-mutiny --dev-boot ... --sound-log FILE` logs the game's calls and answers on the PC with their frames, and
   `tools/sound_compare.py DIR --game FILE` compares them with the recording's frame by frame from overlay 3's load (the
   original's frame + 670, as `tests/dev_boot/route.py` counts them). Along route 1 the calls and answers are the
   original's but at the two overlay loads (the versus screen, the match), where Project64's player ticks on while the
@@ -807,13 +846,81 @@ first resources that differ. The manifest lists hashes of game data, so it stays
 ignores. `RES_DIGEST`, like the ROM's own SHA-1 in `src/rom.h`, is a fingerprint, not game data. Change it only to what
 `res_digest.py` prints, never to what the test prints.
 
+## The game's archive
+
+LibUltraShip ports run from `.o2r` archives: zip files of named files, which LibUltraShip opens and reads by path. The
+port writes the game's archive, `nomercy.o2r`, itself, from your ROM: it already checks the ROM, has the game's own
+unpacker (`func_80003D64`) and links libzip, the library LibUltraShip reads `.o2r` files with. Once the archive is
+written, the game runs from it without the ROM. Only builds with game code and LibUltraShip have it.
+
+Both programs take two options for it:
+
+```
+./build/debug/final-mutiny --extract build/nomercy.o2r                             # write it from the ROM, then stop
+./build/debug/final-mutiny --archive build/nomercy.o2r --dev-boot 600 --headless   # run from it
+```
+
+`--archive FILE` goes with every other option (`--dev-boot`, `--dev-match`, `--res`, `--sound-dump`), and takes the
+place of the ROM. The archive is made from your ROM, so like the ROM it never goes into a repository: keep it in a build
+folder, which git ignores. Writing it takes about 3 seconds; it is about 27 MB, against the ROM's 32 MiB.
+
+**What the archive holds** (`src/archive.h`):
+
+| File in the archive | What it holds |
+| :-- | :-- |
+| `nomercy/res/XXXX` | One resource, as the game's loader has it once unpacked, in the N64's byte order. `XXXX` is its id in hex. 4,118 of the 19,458 resources are stored in the ROM more than once, byte for byte, so the archive keeps the 15,340 different ones once each. |
+| `nomercy/res/index` | Six bytes per resource id: the id whose file holds its bytes (2 bytes), then the first 4 bytes the ROM has at the resource's start. |
+| `nomercy/rom/low` | The ROM before the resources (0 to 0x1BD150): the game's code, its overlays and its data, which the port fills the game's variables and the overlays from. |
+| `nomercy/rom/high` | The ROM from the resource table on (0x16C31D8 to the end): the table, the sound banks and the rest. |
+| `nomercy/extract.txt` | The archive's format number (`format 1`) and the SHA-1 of the ROM it was written from. |
+
+It has no LibUltraShip `version` file: LibUltraShip accepts an archive that has one only through the full resource
+manager of a running game, and `extract.txt` says more.
+
+**How it is written** (`archive_write` in `src/archive_write.c`): it refuses any ROM but the supported one; it finds the
+resources stored more than once (a hash of each resource's stored bytes, and the bytes compared when two hashes match;
+the first copy owns the file); it writes `extract.txt`, the two ROM ranges, one file per owning resource (a packed one
+unpacked with the game's `func_80003D64`) and the index; and it writes to `nomercy.o2r.part` first and then renames it,
+so an archive is never left half-written.
+
+**How the game reads it** (`archive_open` in `src/archive_read.cpp`): it first reads every file of the archive once
+through libzip, which checks each file's CRC-32, so that an archive damaged on the disk is refused rather than giving
+the game wrong bytes (LibUltraShip's own reads do not report such damage). It then mounts the archive with a
+LibUltraShip `ResourceManager` of its own, checks `extract.txt` (format 1, the supported ROM), the sizes of the ROM
+ranges and the index, and builds the 32 MiB *ROM image* the game reads as if it ran from the ROM: the two ROM ranges,
+each resource's first 4 bytes, and the whole of every resource stored unpacked. The rest stays zero, so the image is
+marked *sparse* (`rom->sparse`). From then on the game's loader `func_80003C94` asks the port for each resource first
+(`port_res_read`, declared in the decompilation's `include/port.h`), and the port copies the resource's file from the
+archive, which must have exactly the size the resource table gives. A packed resource's heap block is still taken and
+given back, so the game's heap sees the same traffic as from the ROM. Everything else reads the image as before: the
+overlays, the game's variables, the sound banks.
+
+Some of the game's code reads resource bytes without the loader, and the image keeps those bytes. A log of every ROM
+read over all the developer boot's and developer match's tests showed these, and no other:
+
+- `func_80003AB0` reads each packed resource's first 4 bytes, its unpacked size.
+- `func_800119A4` reads the first 4 bytes of each animation, resources 0x2DD9 to 0x4473, all stored unpacked.
+- The animation streams (`func_80011340`) read those animations 0x62 bytes at a time, through the cartridge's DMA.
+
+Any other read of a packed resource's bytes stops the program, with a message that names the ROM address
+(`port_rom_read` in `src/rom.c`), so a reader found later cannot get zeros without anyone noticing.
+
+**How it is checked**: `archive_check` (`tests/archive_check/main.c`) writes the archive into the build folder, opens
+it, compares the image with the ROM wherever the image holds ROM bytes, loads all 19,458 resources with the game's
+loader from the archive and from the ROM and compares a SHA-1 of each run, and deletes the archive. Its controls must
+each be reported: one byte of a resource's file changed (`archive_check_changed-byte`), one byte of the archive's file
+damaged on the disk (`_damaged`), a stamp from another ROM (`_other-rom`) or of another format (`_other-format`), a
+resource's file missing (`_missing-file`), and a read inside a packed resource in the image (`_read-inside`). The tests `archive_extract`, `archive_dev_boot_route` and
+`archive_dev_match*` write the archive with `--extract`, run route 1 of the developer boot from it with the same
+checks as from the ROM, and play a match from it that must write the same match log as from the ROM.
+
 ## Stepping through the game's code
 
 A Debug build compiles the game's files without optimisation and with full debug information, so a debugger steps
 through the decompilation's C as through the port's own.
 
 ```
-./build/debug/final-mutiny --res 0x1EF
+./build/debug/final-mutiny-match --res 0x1EF
 ```
 
 loads only resource 0x1EF (ids in decimal or in hex), and prints its size and first bytes. With a breakpoint in the
@@ -823,7 +930,7 @@ resource" asks for the id and does the same.
 ## Finding a fault in a match
 
 Four tools help. All work with and without a window. The examples use the match without one,
-`final-mutiny --dev-match --headless`.
+`final-mutiny-match --dev-match --headless`.
 
 **1. The crash report** (`src/crash_report.c`). When the program crashes, when `port_fatal` stops it, or when its
 watchdog finds that the game hangs, it says on stderr what happened and where the game was:
@@ -846,7 +953,7 @@ result. It stops at the first one, names the file and line, and then prints the 
 
 ```
 cmake --preset asan && cmake --build --preset asan
-./build/asan/final-mutiny --dev-match --headless
+./build/asan/final-mutiny-match --dev-match --headless
 ```
 
 It does not see every wrong read. GCC guards only the 32 to 63 bytes behind a variable, and Clang more behind a large
@@ -861,7 +968,7 @@ each load as it happens uses `res_log_watch` (`src/res_log.h`).
 
 ```
 gdb -ex 'source tools/gdb/man.py' -ex 'break port_set_frame if frame == 1234' -ex run \
-    --args ./build/debug/final-mutiny --dev-match --headless
+    --args ./build/debug/final-mutiny-match --dev-match --headless
 ```
 
 `man` prints the four wrestlers, one line each, and `man 1` one of them. `man task->unk2C` prints the one that a

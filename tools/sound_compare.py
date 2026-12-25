@@ -6,8 +6,8 @@ answers 'r', libmus's synthesizer calls 's', the audio buffers 'b', each with th
 audio.raw. The port writes its own side:
 - music_replay DIR DIR/port_calls.txt plays the recording's game calls on the port's player, each between the same two
   ticks; the player's answers and synthesizer calls must then be the original's, line for line;
-- final-mutiny-boot ... --sound-log FILE logs the game's calls and answers on the PC, each with its frame; with --game
-  FILE the game's calls are compared frame by frame (the PC's frame less FRAME_OFFSET, as tests/dev_boot/route.py
+- final-mutiny --dev-boot ... --sound-log FILE logs the game's calls and answers on the PC, each with its frame; with
+  --game FILE the game's calls are compared frame by frame (the PC's frame less FRAME_OFFSET, as tests/dev_boot/route.py
   counts them), which shows that the game asks the same and is answered the same at the same frames;
 - port_audio.raw (16-bit stereo in the PC's order, 28800 Hz, raw or WAV), when the port makes sound (music_replay
   --sound WAV makes it in the recording's own audio frames, so the two line up sample for sample): the two lined up,

@@ -1,5 +1,5 @@
 # The flash save's byte order under the game's own code (tests/save_order/main.c says what it checks). It links the
-# boot's game files and variables as final-mutiny-boot does (cmake/boot.cmake), with its own main. CMakeLists.txt
+# boot's game files and variables as final-mutiny does (cmake/boot.cmake), with its own main. CMakeLists.txt
 # includes this file when the boot is built. It needs the ROM, so CTest reports it as skipped without one (exit 77).
 add_library(save_order_game OBJECT tests/save_order/save_order_game.c)
 fm_game_code(save_order_game)

@@ -241,28 +241,41 @@ if(FM_GAME_CODE)
     include(cmake/match.cmake)
 endif()
 if(TARGET fm_match)
-    # The developer boot, final-mutiny-boot (src/dev/dev_boot.c): it takes the match's game files and more.
+    # The whole game, final-mutiny (src/dev/dev_boot.c): it takes the match's game files and more.
     include(cmake/boot.cmake)
 endif()
 
-add_executable(final-mutiny src/main.c)
-target_link_libraries(final-mutiny PRIVATE fm_core)
-fm_strict(final-mutiny)
-target_compile_definitions(final-mutiny PRIVATE FM_VERSION="${PROJECT_VERSION}")
-# The program file keeps the names of its functions, the game's too, for the crash report (src/crash_report.c).
-set_target_properties(final-mutiny PROPERTIES ENABLE_EXPORTS ON)
-if(TARGET fm_match)
-    # With the match's game files, the program also plays matches without the menus (src/dev/dev_match.c). The game's
-    # ROM loader is among those files, so it must not link fm_resources as well, only the code that calls the loader.
-    target_sources(final-mutiny PRIVATE src/resources.c src/dev/dev_match.c src/dev/dev_memory.c src/dev/dev_pads.c
-                                        src/dev/frame_capture.c src/dev/match_log.c src/dev/match_setup.c
-                                        src/dev/men_log.c)
-    target_link_libraries(final-mutiny PRIVATE fm_match)
-    target_compile_definitions(final-mutiny PRIVATE FM_GAME_CODE FM_MATCH)
-elseif(FM_GAME_CODE)
-    # With game code, the program runs the game's ROM loader after the ROM check (src/main.c).
-    target_link_libraries(final-mutiny PRIVATE fm_resources)
-    target_compile_definitions(final-mutiny PRIVATE FM_GAME_CODE)
+# The developer program, final-mutiny-match, built when there is game code: the game's ROM loader on single resources
+# (--res) and, with the match's game files, matches without the menus (--dev-match).
+if(FM_GAME_CODE)
+    add_executable(final-mutiny-match src/main.c)
+    target_link_libraries(final-mutiny-match PRIVATE fm_core)
+    fm_strict(final-mutiny-match)
+    target_compile_definitions(final-mutiny-match PRIVATE FM_VERSION="${PROJECT_VERSION}")
+    # The program file keeps the names of its functions, the game's too, for the crash report (src/crash_report.c).
+    set_target_properties(final-mutiny-match PROPERTIES ENABLE_EXPORTS ON)
+    if(TARGET fm_match)
+        # The match's game files (src/dev/dev_match.c). The game's ROM loader is among those files, so it must not link
+        # fm_resources as well, only the code that calls the loader.
+        target_sources(final-mutiny-match PRIVATE src/resources.c src/dev/dev_match.c src/dev/dev_memory.c
+                                                  src/dev/dev_pads.c src/dev/frame_capture.c src/dev/match_log.c
+                                                  src/dev/match_setup.c src/dev/men_log.c)
+        target_link_libraries(final-mutiny-match PRIVATE fm_match)
+        target_compile_definitions(final-mutiny-match PRIVATE FM_GAME_CODE FM_MATCH)
+    else()
+        # Without the match, the program runs the game's ROM loader after the ROM check (src/main.c).
+        target_link_libraries(final-mutiny-match PRIVATE fm_resources)
+        target_compile_definitions(final-mutiny-match PRIVATE FM_GAME_CODE)
+    endif()
+endif()
+
+# Where the whole game cannot be built (no game code, as on CI), final-mutiny only checks the ROM.
+if(NOT TARGET final-mutiny)
+    add_executable(final-mutiny src/main.c)
+    target_link_libraries(final-mutiny PRIVATE fm_core)
+    fm_strict(final-mutiny)
+    target_compile_definitions(final-mutiny PRIVATE FM_VERSION="${PROJECT_VERSION}")
+    set_target_properties(final-mutiny PROPERTIES ENABLE_EXPORTS ON)
 endif()
 
 include(CTest)
@@ -465,12 +478,13 @@ if(BUILD_TESTING)
     include(tests/dev_boot/tests.cmake)
 
     # The flash save's bytes in the N64's order, under the boot's game files.
-    if(TARGET final-mutiny-boot)
+    if(TARGET fm_boot_game)
         include(tests/save_order/tests.cmake)
     endif()
 
     # The program itself, started with a ROM that does not exist: it must start and say so. CI runs it, with no ROM.
-    add_test(NAME rom_missing COMMAND final-mutiny ${CMAKE_BINARY_DIR}/no-rom-here.z64)
+    # --headless: the player's launch would also show the message in a message box, which nobody would close here.
+    add_test(NAME rom_missing COMMAND final-mutiny ${CMAKE_BINARY_DIR}/no-rom-here.z64 --headless)
     set_tests_properties(rom_missing PROPERTIES PASS_REGULAR_EXPRESSION "no-rom-here\\.z64: file not found")
 
     if(FM_GAME_CODE)
@@ -561,14 +575,43 @@ if(FM_BUILD_HELLO)
     configure_file(lib/SDL_GameControllerDB/LICENSE ${CMAKE_BINARY_DIR}/gamecontrollerdb.LICENSE.txt COPYONLY)
 
     if(TARGET fm_match)
-        # The program plays its matches in a window too.
-        target_link_libraries(final-mutiny PRIVATE fm_window)
-        target_compile_definitions(final-mutiny PRIVATE FM_WINDOW)
+        # The developer match plays in a window too.
+        target_link_libraries(final-mutiny-match PRIVATE fm_window)
+        target_compile_definitions(final-mutiny-match PRIVATE FM_WINDOW)
     endif()
-    if(TARGET final-mutiny-boot)
-        # And the developer boot runs in one.
-        target_link_libraries(final-mutiny-boot PRIVATE fm_window)
-        target_compile_definitions(final-mutiny-boot PRIVATE FM_WINDOW)
+    if(TARGET fm_boot_game)
+        # And the whole game runs in one. With no developer option it is the player's launch (src/first_launch.h): the
+        # game from its archive, which the first launch writes from the player's ROM.
+        target_sources(final-mutiny PRIVATE src/first_launch.cpp)
+        target_link_libraries(final-mutiny PRIVATE fm_window)
+        target_compile_definitions(final-mutiny PRIVATE FM_WINDOW FM_PLAYER_LAUNCH)
+        if(BUILD_TESTING AND Python3_FOUND)
+            # The player's launch (tests/first_launch/check.py says what it checks): no ROM, the first launch, the next,
+            # archives that cannot be used, a folder that cannot be written to, a ROM that is not the supported one, and
+            # the game in its window with its files in its folder. Skipped (77) without the ROM or off Linux.
+            add_test(NAME first_launch
+                     COMMAND ${Python3_EXECUTABLE} -B ${PROJECT_SOURCE_DIR}/tests/first_launch/check.py
+                             $<TARGET_FILE:final-mutiny> ${CMAKE_BINARY_DIR}/first_launch_home
+                             ${FM_DECOMP_DIR}/baserom.z64)
+            set_tests_properties(first_launch PROPERTIES SKIP_RETURN_CODE 77 TIMEOUT 900)
+        endif()
+    endif()
+
+    if(FM_GAME_CODE)
+        # The game's archive (src/archive.h): --extract writes it from the ROM with libzip, the library LibUltraShip
+        # reads .o2r files with, and the game's LZSS; --archive runs from it, read through LibUltraShip. The programs
+        # with the game's loader take the two options: final-mutiny-match, and final-mutiny when it is the whole game
+        # (where the boot cannot be built, final-mutiny only checks the ROM and has no game code to unpack with).
+        find_package(libzip REQUIRED)
+        set(fm_archive_programs final-mutiny-match)
+        if(TARGET fm_boot_game)
+            list(APPEND fm_archive_programs final-mutiny)
+        endif()
+        foreach(program ${fm_archive_programs})
+            target_sources(${program} PRIVATE src/archive_write.c src/archive_read.cpp)
+            target_link_libraries(${program} PRIVATE libultraship libzip::zip)
+            target_compile_definitions(${program} PRIVATE FM_ARCHIVE)
+        endforeach()
     endif()
 
     add_executable(hello hello/main.cpp)
@@ -694,6 +737,63 @@ if(FM_BUILD_HELLO)
             else()
                 message(STATUS "viewer_check: not added (no Python 3, which computes its reference, was found)")
             endif()
+        endif()
+    endif()
+endif()
+
+if(FM_BUILD_HELLO AND FM_GAME_CODE)
+    # The game's archive against the ROM (tests/archive_check/main.c says what it checks). It needs the ROM, and CTest
+    # reports it as skipped without one (exit code 77). Each control damages the archive, or reads what it does not
+    # hold, and the check must report it.
+    add_executable(archive_check tests/archive_check/main.c src/archive_write.c src/archive_read.cpp)
+    target_link_libraries(archive_check PRIVATE fm_resources libultraship libzip::zip)
+    fm_strict(archive_check)
+    if(BUILD_TESTING)
+        add_test(NAME archive_check COMMAND archive_check)
+        set_tests_properties(archive_check PROPERTIES SKIP_RETURN_CODE 77)
+        fm_control(archive_check changed-byte "FAIL: the resources loaded from the archive differ")
+        fm_control(archive_check damaged "FAIL: opening the archive: .* is damaged")
+        fm_control(archive_check other-rom "FAIL: opening the archive: .* was written from another ROM")
+        fm_control(archive_check other-format "FAIL: opening the archive: .* was written in another format")
+        fm_control(archive_check missing-file "FAIL: opening the archive: .*nomercy/res/[0-9A-F]+ is missing")
+        fm_control(archive_check read-inside "inside the resources' data, which the game's archive keeps as files")
+        set_tests_properties(archive_check archive_check_changed-byte archive_check_damaged archive_check_other-rom
+                             archive_check_other-format archive_check_missing-file archive_check_read-inside
+                             PROPERTIES RESOURCE_LOCK archive_check)
+
+        # The programs from the archive: --extract writes it into a folder of the build (the fixture's first tests);
+        # route 1 of the developer boot (tests/dev_boot/route.py) then runs from it with the same checks as from the
+        # ROM, and a short match of the developer match from it must write the same match log as from the ROM. The last
+        # test deletes the archive and the logs, since they hold the game's data.
+        if(TARGET fm_boot_game AND Python3_FOUND)
+            set(archive_dir ${CMAKE_BINARY_DIR}/archive_tests)
+            set(archive_file ${archive_dir}/nomercy.o2r)
+            set(archive_match ${PROJECT_SOURCE_DIR}/tests/dev_match/twice.txt --matches 1)
+            add_test(NAME archive_folder COMMAND ${CMAKE_COMMAND} -E make_directory ${archive_dir})
+            add_test(NAME archive_extract COMMAND final-mutiny --extract ${archive_file})
+            add_test(NAME archive_dev_boot_route COMMAND ${Python3_EXECUTABLE} -B
+                     ${PROJECT_SOURCE_DIR}/tests/dev_boot/route.py route1 ${archive_dir}/route
+                     $<TARGET_FILE:final-mutiny> --archive ${archive_file} --dev-boot 5460 --headless)
+            add_test(NAME archive_dev_match COMMAND final-mutiny-match --archive ${archive_file} --dev-match --headless
+                     --match-file ${archive_match} --match-log ${archive_dir}/match_archive.log)
+            add_test(NAME archive_dev_match_rom COMMAND final-mutiny-match --dev-match --headless
+                     --match-file ${archive_match} --match-log ${archive_dir}/match_rom.log)
+            add_test(NAME archive_dev_match_same COMMAND ${Python3_EXECUTABLE} -B
+                     ${PROJECT_SOURCE_DIR}/tools/match_log.py
+                     ${archive_dir}/match_rom.log ${archive_dir}/match_archive.log)
+            add_test(NAME archive_delete COMMAND ${CMAKE_COMMAND} -E rm -rf ${archive_dir})
+            set_tests_properties(archive_folder PROPERTIES FIXTURES_SETUP archive_folder)
+            set_tests_properties(archive_extract PROPERTIES
+                                 FIXTURES_REQUIRED archive_folder FIXTURES_SETUP archive_file SKIP_RETURN_CODE 77)
+            set_tests_properties(archive_dev_boot_route PROPERTIES
+                                 FIXTURES_REQUIRED archive_file SKIP_RETURN_CODE 77 TIMEOUT 600)
+            set_tests_properties(archive_dev_match PROPERTIES
+                                 FIXTURES_REQUIRED archive_file FIXTURES_SETUP archive_logs SKIP_RETURN_CODE 77)
+            set_tests_properties(archive_dev_match_rom PROPERTIES
+                                 FIXTURES_REQUIRED archive_file FIXTURES_SETUP archive_logs SKIP_RETURN_CODE 77)
+            set_tests_properties(archive_dev_match_same PROPERTIES
+                                 FIXTURES_REQUIRED "archive_file;archive_logs" SKIP_RETURN_CODE 77)
+            set_tests_properties(archive_delete PROPERTIES FIXTURES_CLEANUP archive_file)
         endif()
     endif()
 endif()

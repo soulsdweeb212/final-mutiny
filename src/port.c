@@ -14,6 +14,7 @@
 static volatile uint32_t g_res_loaded;
 static volatile uint32_t g_res_last;
 static volatile uint32_t g_frame;
+static int (*g_res_source)(uint32_t id, void *buf, int32_t size);
 
 /* stdout is flushed first so that everything the program printed before stays in order with the message. abort()
  * rather than exit(): under a debugger the program stops right here, and the call stack shows which game function
@@ -49,6 +50,17 @@ void port_res_loaded(uint32_t id, void *buf, int32_t size) {
     }
     res_convert(id, buf, size);
     res_log_add(g_frame, id);
+}
+
+void port_res_source(int (*source)(uint32_t id, void *buf, int32_t size)) {
+    g_res_source = source;
+}
+
+int32_t port_res_read(uint32_t id, void *buf, int32_t size) {
+    if (g_res_source == NULL) {
+        return 0;
+    }
+    return g_res_source(id, buf, size) != 0;
 }
 
 uint32_t port_res_loaded_count(void) {

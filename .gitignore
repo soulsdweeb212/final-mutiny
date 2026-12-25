@@ -5,6 +5,8 @@
 *.rom
 *.o2r
 *.otr
+*.flash
+*.fla
 generated/
 
 # Build output
@@ -29,7 +31,7 @@ logs/
 # The viewer's screenshots and check references hold the game's data from your ROM
 *.png
 viewer_ref*.json
-# So do the display lists of captured frames (final-mutiny --capture) and the men's logs (--men-log)
+# So do the display lists of captured frames (--capture) and the men's logs (--men-log)
 dl_[0-9]*.txt
 *.men
 

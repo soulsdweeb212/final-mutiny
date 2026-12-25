@@ -1,14 +1,21 @@
-/* Final Mutiny. The program finds the player's ROM, checks it, and prints what it found; in a build with
- * game code (docs/GAME_CODE.md) it then loads the game's resources with the game's own loader, or with --dev-match
- * plays matches without the menus (src/dev/dev_match.c).
- * The same file makes final-mutiny-boot (FM_BOOT), the developer boot: with --dev-boot FRAMES it starts the game from
- * its main loop, as the N64 does (src/dev/dev_boot.c). The two programs link different game files and variables (the
- * decompilation's sets "match" and "devboot"), so each one runs only its own mode.
- * Usage: USAGE, below. --res loads only resource ID and prints its first bytes.
- * Exit codes: 0 the supported ROM, and the matches passed their checks (the boot drew its frames); 1 no ROM found, not
- * an N64 ROM, wrong arguments, or a match or a boot that failed; 2 an N64 ROM, but not the supported one; 77
- * --dev-match or --dev-boot without a ROM, or without a screen or OpenGL for its window, which CTest reports as a
- * skipped test.
+/* Final Mutiny. This file makes two programs, which link different game files and variables (the decompilation's sets
+ * "boot" and "match"), so each one runs only its own modes:
+ * - final-mutiny (FM_BOOT), the game. Started with no developer option, it is the player's launch: the game from its
+ *   archive, which the first launch writes from the player's ROM (src/first_launch.h), from a natural boot in a window
+ *   until the window is closed. With --dev-boot FRAMES it is the developer boot, the same game from the ROM for FRAMES
+ *   frames (src/dev/dev_boot.c).
+ * - final-mutiny-match (built with game code, docs/GAME_CODE.md), the developer program: it finds the player's ROM,
+ *   checks it and prints what it found, then loads the game's resources with the game's own loader (--res: only
+ *   resource ID, and prints its first bytes), or with --dev-match plays matches without the menus
+ *   (src/dev/dev_match.c).
+ * A build without game code (CI) makes only final-mutiny, from this file without FM_BOOT: it checks the ROM.
+ * Usage: USAGE, below. --extract FILE writes the game's archive (src/archive.h) from the ROM and stops; --archive
+ * FILE takes the ROM image and the resources from that archive instead of the ROM, with any other option.
+ * Exit codes: 0 the supported ROM, and the matches passed their checks (the boot drew its frames, the game ran until
+ * its window was closed); 1 no ROM found, not an N64 ROM, an archive that cannot be opened or written, wrong arguments,
+ * or a match, a boot or the game that failed; 2 an N64 ROM, but not the supported one; 77 --dev-match, --dev-boot or
+ * --extract without a ROM (or --archive naming no file), or a match or a boot without a screen or OpenGL for its
+ * window, which CTest reports as a skipped test.
  * Adapted from Turnbuckle Dive's src/main.c (MIT, Copyright (c) 2026 soulsdweeb212). */
 #include <ctype.h>
 #include <stdio.h>
@@ -22,6 +29,12 @@
 #include "dev/dev_match.h"
 #include "game.h"
 #include "rom.h"
+#ifdef FM_ARCHIVE
+#include "archive.h"
+#endif
+#ifdef FM_PLAYER_LAUNCH
+#include "first_launch.h"
+#endif
 #ifdef FM_GAME_CODE
 #include "resources.h"
 #endif
@@ -34,18 +47,23 @@
 #endif
 
 static const char USAGE[] =
-    "Usage: final-mutiny [--res ID] [ROM]\n"
-    "       final-mutiny --sound-dump FOLDER [ROM]\n"
-    "       final-mutiny --dev-match [--headless] [--seed N] [--matches N] [--match-file FILE] [--random-pads SEED]\n"
-    "                    [--frame-cap N] [--stop-after N] [--no-idle-randoms] [--full-speed]\n"
-    "                    [--match-log FILE] [--men-log FILE] [--res-log FILE]\n"
-    "                    [--players N] [--pad-script FILE] [--pad-bot SEED] [--record-pads FILE] [--replay-pads FILE]\n"
-    "                    [--capture FOLDER --capture-frames N,N-N,...] [--sound-wav FILE] [ROM]\n"
-    "       final-mutiny-boot --dev-boot FRAMES [--headless] [--full-speed] [--no-idle-randoms] [--res-log FILE]\n"
+    "Usage: final-mutiny [--headless --frames N] [ROM]\n"
+    "       final-mutiny --extract FILE [ROM]\n"
+    "       final-mutiny[-match] --archive FILE [any other option, in place of the ROM]\n"
+    "       final-mutiny --dev-boot FRAMES [--headless] [--full-speed] [--no-idle-randoms] [--res-log FILE]\n"
     "                    [--error-log FILE] [--save-file FILE] [--seed-log FILE] [--hand-over FILE]\n"
     "                    [--seed-at-menus SEED] [--sound-log FILE]\n"
     "                    [--pad-script FILE] [--record-pads FILE] [--replay-pads FILE] [--random-pads SEED]\n"
-    "                    [--capture FOLDER --capture-frames N,N-N,...] [--sound-wav FILE] [ROM]\n";
+    "                    [--capture FOLDER --capture-frames N,N-N,...] [--sound-wav FILE] [ROM]\n"
+    "       final-mutiny-match [--res ID] [ROM]\n"
+    "       final-mutiny-match --sound-dump FOLDER [ROM]\n"
+    "       final-mutiny-match --dev-match [--headless] [--seed N] [--matches N] [--match-file FILE]\n"
+    "                    [--random-pads SEED] [--frame-cap N] [--stop-after N] [--no-idle-randoms] [--full-speed]\n"
+    "                    [--match-log FILE] [--men-log FILE] [--res-log FILE]\n"
+    "                    [--players N] [--pad-script FILE] [--pad-bot SEED] [--record-pads FILE] [--replay-pads FILE]\n"
+    "                    [--capture FOLDER --capture-frames N,N-N,...] [--sound-wav FILE] [ROM]\n"
+    "With no developer option, final-mutiny starts the game in its window, from its archive, which the first launch\n"
+    "writes from the ROM; --headless runs it without the window for N frames (--frames N), for the tests.\n";
 
 /* Reads a resource id written in hex with 0x (0x4C02) or in decimal (19458). Returns 0 if the text is not one. */
 static uint32_t parse_res_id(const char *text) {
@@ -67,6 +85,18 @@ static uint32_t parse_res_id(const char *text) {
     }
     return (uint32_t)value;
 }
+
+#ifdef FM_ARCHIVE
+static int file_exists(const char *path) {
+    FILE *f = fopen(path, "rb");
+
+    if (f == NULL) {
+        return 0;
+    }
+    fclose(f);
+    return 1;
+}
+#endif
 
 #if defined(FM_GAME_CODE) && !defined(FM_BOOT)
 /* Runs the game's own ROM loader, compiled from the decompilation, on the checked ROM: with res_id 0 it loads every
@@ -144,14 +174,10 @@ static int option_number(int argc, char **argv, int *i, uint32_t least, uint32_t
 
 /* Reads one option of the developer match at argv[*i] and moves *i to its last word. Returns 1, 0 if argv[*i] is no
  * such option, or -1 if something is wrong with it. */
-static int match_option(int argc, char **argv, int *i, DevMatchOptions *match, int *headless, int *players) {
+static int match_option(int argc, char **argv, int *i, DevMatchOptions *match, int *players) {
     const char *option = argv[*i];
     const char **text = NULL;
 
-    if (strcmp(option, "--headless") == 0) {
-        *headless = 1;
-        return 1;
-    }
     if (strcmp(option, "--full-speed") == 0) {
         match->full_speed = 1;
         return 1;
@@ -278,6 +304,8 @@ int main(int argc, char **argv) {
     const char *sound_dump_dir = NULL; /* --sound-dump FOLDER */
     const char *sound_wav = NULL;      /* --sound-wav FILE */
     const char *sound_log = NULL; /* --sound-log FILE */
+    const char *archive_arg = NULL; /* --archive FILE: the game's archive instead of the ROM */
+    const char *extract_arg = NULL; /* --extract FILE: write the game's archive from the ROM and stop */
     int has_menus_seed = 0;       /* --seed-at-menus SEED */
     uint32_t menus_seed = 0;
     DevMatchOptions match;
@@ -286,6 +314,8 @@ int main(int argc, char **argv) {
     int dev_boot = 0;
     uint32_t boot_frames = 0;
     int headless = 0;
+    uint32_t play_frames = 0; /* --frames N: the player's game stops after N frames, for the tests */
+    int play = 0;             /* the player's launch: final-mutiny with no developer option */
     int players = 0; /* --players was given */
     int match_options = 0;
     int result = 0;
@@ -298,7 +328,7 @@ int main(int argc, char **argv) {
     crash_report_install();
     memset(&match, 0, sizeof(match));
     for (i = 1; i < argc; i++) {
-        int got = match_option(argc, argv, &i, &match, &headless, &players);
+        int got = match_option(argc, argv, &i, &match, &players);
 
         if (got < 0) {
             return 1;
@@ -307,7 +337,18 @@ int main(int argc, char **argv) {
             match_options = 1;
             continue;
         }
-        if (strcmp(argv[i], "--res") == 0 && i + 1 < argc) {
+        if (strcmp(argv[i], "--archive") == 0 && i + 1 < argc) {
+            archive_arg = argv[++i];
+        } else if (strcmp(argv[i], "--extract") == 0 && i + 1 < argc) {
+            extract_arg = argv[++i];
+        } else if (strcmp(argv[i], "--headless") == 0) {
+            /* In every program and mode: the player's launch takes it too, for the tests (rom_missing). */
+            headless = 1;
+        } else if (strcmp(argv[i], "--frames") == 0) {
+            if (!option_number(argc, argv, &i, 1, &play_frames)) {
+                return 1;
+            }
+        } else if (strcmp(argv[i], "--res") == 0 && i + 1 < argc) {
             res_id = parse_res_id(argv[++i]);
             if (res_id == 0) {
                 fprintf(stderr, "--res %s: a resource id is 1 to %u, in decimal or in hex such as 0x4C02\n", argv[i],
@@ -319,7 +360,7 @@ int main(int argc, char **argv) {
             return 1;
 #endif
 #ifdef FM_BOOT
-            fprintf(stderr, "--res: final-mutiny loads single resources; this program is the developer boot\n");
+            fprintf(stderr, "--res: final-mutiny-match loads single resources; this program is the game\n");
             return 1;
 #endif
         } else if (strcmp(argv[i], "--error-log") == 0 && i + 1 < argc) {
@@ -362,14 +403,28 @@ int main(int argc, char **argv) {
         ((dev_match || dev_boot) && res_id != 0) ||
         (sound_dump_dir != NULL && (dev_match || dev_boot || res_id != 0)) ||
         (sound_wav != NULL && !dev_match && !dev_boot) ||
-        (dev_match && dev_boot)) {
+        (dev_match && dev_boot) ||
+        (play_frames != 0 && (dev_match || dev_boot || res_id != 0 || sound_dump_dir != NULL)) ||
+        (extract_arg != NULL && (archive_arg != NULL || dev_match || dev_boot || res_id != 0 ||
+                                 sound_dump_dir != NULL)) ||
+        (archive_arg != NULL && rom_arg != NULL)) {
         fputs(USAGE, stderr);
         return 1;
     }
+#ifndef FM_ARCHIVE
+    if (archive_arg != NULL || extract_arg != NULL) {
+        fprintf(stderr, "%s: this build has no game archive (it needs game code and LibUltraShip; docs/GAME_CODE.md)\n",
+                archive_arg != NULL ? "--archive" : "--extract");
+        return 1;
+    }
+#endif
     if (dev_boot) {
-#ifndef FM_BOOT
-        fprintf(stderr, "--dev-boot: this program has the match's game files only; final-mutiny-boot, built beside it, "
+#if !defined(FM_BOOT) && defined(FM_GAME_CODE)
+        fprintf(stderr, "--dev-boot: this program has the match's game files only; final-mutiny, built beside it, "
                         "runs the boot (docs/GAME_CODE.md)\n");
+        return 1;
+#elif !defined(FM_BOOT)
+        fprintf(stderr, "--dev-boot: this build has no game code (docs/GAME_CODE.md says how to build it)\n");
         return 1;
 #endif
 #ifndef FM_WINDOW
@@ -396,7 +451,8 @@ int main(int argc, char **argv) {
     }
     if (dev_match) {
 #ifdef FM_BOOT
-        fprintf(stderr, "--dev-match: this program is the developer boot; final-mutiny plays the developer match\n");
+        fprintf(stderr, "--dev-match: this program is the game; final-mutiny-match, built beside it, plays the "
+                        "developer match (docs/GAME_CODE.md)\n");
         return 1;
 #endif
 #ifndef FM_MATCH
@@ -427,31 +483,119 @@ int main(int argc, char **argv) {
             return 1;
         }
     }
-    path = rom_find(rom_arg);
+#ifdef FM_BOOT
+    play = !dev_boot && sound_dump_dir == NULL && extract_arg == NULL;
+#else
+    if (play_frames != 0) {
+        fprintf(stderr, "--frames: for the game, which final-mutiny starts with no developer option\n");
+        return 1;
+    }
+#endif
+    if (play) {
+#ifndef FM_WINDOW
+        if (!headless) {
+            fprintf(stderr, "The game: this build has no window (it was configured without FM_BUILD_HELLO); "
+                            "--headless --frames N runs it without one\n");
+            return 1;
+        }
+#endif
+        memset(&boot, 0, sizeof(boot));
+        boot.frames = play_frames;
+        boot.window = !headless;
+        boot.play = 1;
+    }
 
     printf("Final Mutiny %s\n", FM_VERSION);
-    status = rom_load(path, &rom);
+#ifdef FM_ARCHIVE
+    /* --archive: the ROM image comes from the game's archive (src/archive.h), and the game's loader takes each resource
+     * from the archive's files. */
+    if (archive_arg != NULL) {
+        char why[512];
+
+        if (archive_open(archive_arg, &rom, why, sizeof(why)) != 0) {
+            fflush(stdout);
+            fprintf(stderr, "Archive: %s\n", why);
+            return (dev_match || dev_boot) && !file_exists(archive_arg) ? 77 : 1;
+        }
+        path = archive_arg;
+        status = ROM_OK;
+    } else
+#endif
+#ifdef FM_PLAYER_LAUNCH
+    if (play) {
+        /* The player's launch: the game's archive, written from the ROM on the first launch (src/first_launch.h). The
+         * developer modes read the ROM itself. */
+        first_launch_boxes(!headless);
+        status = first_launch_open(rom_arg, &rom, &path);
+        if (path == NULL) {
+            return 1; /* no ROM given and none found; first_launch_open said where to put it */
+        }
+    } else
+#endif
+    {
+        path = rom_find(rom_arg);
+        status = rom_load(path, &rom);
+    }
     if (status != ROM_OK && status != ROM_WRONG_HASH) {
+#ifdef FM_PLAYER_LAUNCH
+        if (play) {
+            char text[1024];
+
+            snprintf(text, sizeof(text), "ROM %s: %s. Pass the path to your ROM as the first argument, or put it in "
+                     "the program's folder.", path, rom_status_text(status));
+            first_launch_tell(text);
+            return 1;
+        }
+#endif
         /* stdout is buffered when it is not a terminal; flush it so messages keep their order. */
         fflush(stdout);
         fprintf(stderr, "ROM %s: %s\n", path, rom_status_text(status));
         fprintf(stderr, "Pass the path to your ROM as the first argument, or set FM_ROM.\n");
-        return (dev_match || dev_boot) && status == ROM_NOT_FOUND ? 77 : 1;
+        return (dev_match || dev_boot || extract_arg != NULL) && status == ROM_NOT_FOUND ? 77 : 1;
     }
-    printf("ROM:    %s\n", path);
+    printf("%s %s\n", rom.sparse ? "Archive:" : "ROM:    ", path);
     printf("Size:   %zu bytes (%zu MiB)\n", rom.size, rom.size >> 20);
     printf("Order:  %s\n", rom_order_text(rom.order));
     printf("Name:   %s\n", rom.name);
     printf("SHA-1:  %s\n", rom.sha1);
     if (status == ROM_WRONG_HASH) {
+#ifdef FM_PLAYER_LAUNCH
+        if (play) {
+            char text[1024];
+
+            snprintf(text, sizeof(text), "%s is not the supported ROM of No Mercy: its SHA-1 is %s, and the supported "
+                     "ROM's is %s.", path, rom.sha1, FM_ROM_SHA1);
+            first_launch_tell(text);
+            rom_free(&rom);
+            return 2;
+        }
+#endif
         fflush(stdout);
         fprintf(stderr, "This ROM is not supported. Expected SHA-1 %s.\n", FM_ROM_SHA1);
         rom_free(&rom);
         return 2;
     }
-    printf("Status: supported ROM\n");
+    printf("Status: supported ROM%s\n", rom.sparse ? ", from the game's archive" : "");
+#ifdef FM_ARCHIVE
+    if (extract_arg != NULL) {
+        char why[512];
+        const int written = archive_write(&rom, extract_arg, why, sizeof(why));
+
+        if (written != 0) {
+            fflush(stdout);
+            fprintf(stderr, "Archive %s: %s\n", extract_arg, why);
+        } else {
+            printf("Archive: wrote %s\n", extract_arg);
+        }
+        rom_free(&rom);
+        return written != 0;
+    }
+#endif
     /* The game's sound into a WAV file as it is made (src/audio/sound.h), when the run plays any. */
     if (sound_wav != NULL && sound_capture_start(sound_wav) != 0) {
+#ifdef FM_ARCHIVE
+        archive_close();
+#endif
         rom_free(&rom);
         return 1;
     }
@@ -461,9 +605,20 @@ int main(int argc, char **argv) {
 #ifdef FM_MATCH
         result = dev_match_run(&rom, &match);
 #endif
-    } else if (dev_boot) {
+    } else if (play && headless && play_frames == 0) {
+        /* After the ROM check, which rom_missing runs with --headless alone. */
+        fflush(stdout);
+        fprintf(stderr, "--headless runs the game without its window for the tests: --frames N says when it stops\n");
+        result = 1;
+    } else if (dev_boot || play) {
 #ifdef FM_BOOT
         result = dev_boot_run(&rom, &boot);
+#endif
+#ifdef FM_PLAYER_LAUNCH
+        if (play && result == 77) {
+            first_launch_tell("The game cannot start: there is no screen to open its window on, or no OpenGL for it.");
+            result = 1;
+        }
 #endif
     } else {
 #if defined(FM_GAME_CODE) && !defined(FM_BOOT)
@@ -472,6 +627,9 @@ int main(int argc, char **argv) {
     }
     sound_capture_stop();
     sound_end();
+#ifdef FM_ARCHIVE
+    archive_close();
+#endif
     rom_free(&rom);
     return result;
 }

@@ -140,8 +140,8 @@ GameSavesFile game_saves_use_file(const char *path);
  * file could not be written (after saying so on stderr and the error log), else 1, also when there is nothing to do. */
 int game_saves_flush(void);
 
-/* For the tests (final-mutiny-boot --fault save-write): the next write of the save file stops the program with
- * port_fatal when half the chip is in the ".new" file, as a crash in the middle of a write would. */
+/* For the tests (final-mutiny --dev-boot FRAMES --fault save-write): the next write of the save file stops the program
+ * with port_fatal when half the chip is in the ".new" file, as a crash in the middle of a write would. */
 void game_saves_plant_write_fault(void);
 
 /* ---- For the game ----

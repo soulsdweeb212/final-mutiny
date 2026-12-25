@@ -1,4 +1,4 @@
-/* The developer match: final-mutiny --dev-match. It runs the game's own main loop (func_80026888) and its match
+/* The developer match: final-mutiny-match --dev-match. It runs the game's own main loop (func_80026888) and its match
  * (overlay 4), both compiled from the decompilation, without the menus: in a window at the N64's speed
  * (src/dev/match_window.cpp), or with --headless without a window and at full speed. The match is the same in both.
  *

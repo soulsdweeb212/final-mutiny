@@ -1,4 +1,4 @@
-/* The developer boot: final-mutiny-boot --dev-boot FRAMES. It starts the game as the N64 does, from its main loop
+/* The developer boot: final-mutiny --dev-boot FRAMES. It starts the game as the N64 does, from its main loop
  * (func_80026888), with the game's own code for the main program and all five overlays compiled from the
  * decompilation, and stops after FRAMES frames: in a window at the N64's speed (src/dev/match_window.cpp), or with
  * --headless without one and at full speed.
@@ -40,6 +40,10 @@
  *    --seed-at-menus SEED sets the seed when overlay 3 first loads, to the recording's seed there: before it the
  *    logos and the intro run ahead in Project64 (the PC reaches the menus 670 frames later), so the numbers drawn
  *    before the menus differ, while from the menus on both take the same frames.
+ *
+ * 7. The player's game (final-mutiny with no developer option, options->play) is the same run, in a window with no
+ *    frame limit, without the progress lines; its error log is final-mutiny-errors.log in the program's folder, beside
+ *    the save file, and when that cannot be written the game runs without one.
  *
  * Adapted in part from Turnbuckle Dive's src/dev/dev_boot.c (MIT, Copyright (c) 2026 soulsdweeb212). */
 #define _GNU_SOURCE /* sched_setaffinity */
@@ -191,12 +195,16 @@ static void on_frame(void) {
     g.frames++;
     game_saves_flush();
     port_set_frame(g.frames + 1); /* the one that the game makes next */
-    if (g.frames % PROGRESS_EVERY == 0) {
+    if (!g.options->play && g.frames % PROGRESS_EVERY == 0) {
         printf("dev-boot: frame %u\n", g.frames);
         fflush(stdout);
     }
     if (g.options->frames != 0 && g.frames == g.options->frames) {
-        printf("dev-boot: passed after %u frames\n", g.frames);
+        if (g.options->play) {
+            printf("Stopped after %u frames (--frames)\n", g.frames);
+        } else {
+            printf("dev-boot: passed after %u frames\n", g.frames);
+        }
         fflush(stdout);
         game_sdk_stop(); /* in a hook: the run ends when it returns */
     }
@@ -338,11 +346,36 @@ static void stay_on_one_core(void) {
 #endif
 }
 
-/* Opens the error log: options->error_log, else DEV_BOOT_ERROR_LOG in the capture folder or the current folder.
- * Returns 0 to go on, else the exit code. */
+/* The player's error log: PLAY_ERROR_LOG in the program's folder. The game runs without one when it cannot be written
+ * there, as in a folder the player cannot write to. */
+static void open_play_error_log(void) {
+    char path[1024];
+
+#ifdef FM_WINDOW
+    if (!match_window_app_path(PLAY_ERROR_LOG, path, sizeof(path))) {
+        printf("The error log: the path of %s in the program's folder is too long; the game runs without it\n",
+               PLAY_ERROR_LOG);
+        return;
+    }
+#else
+    snprintf(path, sizeof(path), "%s", PLAY_ERROR_LOG);
+#endif
+    if (!error_log_open(path)) {
+        printf("The error log %s cannot be written (%s); the game runs without it\n", path, log_file_error());
+        return;
+    }
+    printf("Error log: %s\n", path);
+}
+
+/* Opens the error log: options->error_log, else DEV_BOOT_ERROR_LOG in the capture folder or the current folder; for
+ * the player's game, open_play_error_log. Returns 0 to go on, else the exit code. */
 static int open_error_log(const DevBootOptions *options) {
     char path[1024];
 
+    if (options->play && options->error_log == NULL) {
+        open_play_error_log();
+        return 0;
+    }
     if (options->error_log != NULL) {
         snprintf(path, sizeof(path), "%s", options->error_log);
     } else if (options->capture != NULL) {
@@ -507,8 +540,10 @@ int dev_boot_run(const Rom *rom, const DevBootOptions *options) {
     port_overlay_set_hook(on_overlay);
     game_sdk_set_hooks(&hooks);
     game_sdk_set_idle_random(options->no_idle_random ? NULL : func_80036110);
-    printf("dev-boot: the boot, %u frames%s\n", options->frames, options->frames == 0 ? " (no limit)" : "");
-    fflush(stdout);
+    if (!options->play) {
+        printf("dev-boot: the boot, %u frames%s\n", options->frames, options->frames == 0 ? " (no limit)" : "");
+        fflush(stdout);
+    }
     if (!options->window) {
         stay_on_one_core();
     }

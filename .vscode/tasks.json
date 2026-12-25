@@ -57,10 +57,18 @@
             "problemMatcher": []
         },
         {
+            "label": "Show: the game",
+            "detail": "The game as a player starts it, from its archive. F1 shows the menu bar, with Quit.",
+            "type": "shell",
+            "command": "./build/debug/final-mutiny",
+            "dependsOn": "Build (debug)",
+            "problemMatcher": []
+        },
+        {
             "label": "Show: a match",
             "detail": "The Rock against Steve Austin, both played by the computer. F1 shows the menu bar, with Quit.",
             "type": "shell",
-            "command": "./build/debug/final-mutiny --dev-match",
+            "command": "./build/debug/final-mutiny-match --dev-match",
             "dependsOn": "Build (debug)",
             "problemMatcher": []
         },

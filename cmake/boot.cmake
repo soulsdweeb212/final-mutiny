@@ -1,4 +1,4 @@
-# The developer boot, final-mutiny-boot (src/dev/dev_boot.c): the game from its main loop, with the main program and
+# The whole game, final-mutiny (src/dev/dev_boot.c): the game from its main loop, with the main program and
 # all five overlays: the logos, the intro and the title (overlay 2), the menus (overlay 3), the match (overlay 4) and
 # the Smackdown Mall with create-a-wrestler (overlay 5), beside overlay 1, the front end.
 # CMakeLists.txt includes this file after cmake/match.cmake, when the match is built: the boot's game files are the
@@ -72,20 +72,20 @@ add_library(fm_boot_vars OBJECT ${fm_boot_vars_dir}/game_vars.c ${fm_boot_vars_d
 target_include_directories(fm_boot_vars PRIVATE src)
 fm_strict(fm_boot_vars)
 
-# The program: src/main.c with FM_BOOT, which runs --dev-boot. Its own objects come before every library, so the link
-# takes the variables from fm_boot_vars and never looks for them elsewhere.
-add_executable(final-mutiny-boot src/main.c src/dev/dev_boot.c src/dev/dev_pads.c src/dev/frame_capture.c
+# The program: src/main.c with FM_BOOT, which runs the player's launch and --dev-boot. Its own objects come before every
+# library, so the link takes the variables from fm_boot_vars and never looks for them elsewhere.
+add_executable(final-mutiny src/main.c src/dev/dev_boot.c src/dev/dev_pads.c src/dev/frame_capture.c
     src/dev/hand_over.c
     $<TARGET_OBJECTS:fm_match_game> $<TARGET_OBJECTS:fm_boot_game>
     $<TARGET_OBJECTS:fm_boot_vars>)
-fm_strict(final-mutiny-boot)
-target_compile_definitions(final-mutiny-boot PRIVATE FM_VERSION="${PROJECT_VERSION}" FM_GAME_CODE FM_BOOT)
-set_target_properties(final-mutiny-boot PROPERTIES ENABLE_EXPORTS ON) # the names of its functions, for crash reports
+fm_strict(final-mutiny)
+target_compile_definitions(final-mutiny PRIVATE FM_VERSION="${PROJECT_VERSION}" FM_GAME_CODE FM_BOOT)
+set_target_properties(final-mutiny PROPERTIES ENABLE_EXPORTS ON) # the names of its functions, for crash reports
 file(STRINGS ${fm_boot_vars_dir}/game_vars_link.txt fm_boot_vars_link ENCODING UTF-8)
 if(WIN32 AND NOT MINGW)
     list(TRANSFORM fm_boot_vars_link PREPEND "LINKER:/ALTERNATENAME:")
 else()
     list(TRANSFORM fm_boot_vars_link PREPEND "LINKER:--defsym=")
 endif()
-target_link_options(final-mutiny-boot PRIVATE ${fm_boot_vars_link})
-target_link_libraries(final-mutiny-boot PRIVATE fm_core $<$<PLATFORM_ID:Linux>:m>)
+target_link_options(final-mutiny PRIVATE ${fm_boot_vars_link})
+target_link_libraries(final-mutiny PRIVATE fm_core $<$<PLATFORM_ID:Linux>:m>)

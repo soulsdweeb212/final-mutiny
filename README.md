@@ -9,17 +9,17 @@ It is not an emulator. An emulator pretends to be the Nintendo 64 and runs the c
 takes the game's own C code from the decompilation ([wwf-no-mercy](https://github.com/soulsdweeb212/wwf-no-mercy)),
 compiles it for the PC, and runs it there directly.
 
-**Status:** groundwork. There are no menus yet. The program finds your ROM, checks it, and runs whole matches of the
-game's own code in a window at the N64's speed, where you play The Rock with a game pad or the keyboard against the
-computer; there is no sound yet. Two more
-programs open a window: a test program, `hello`, draws a test picture, and the asset viewer, `viewer`, draws a model, an
-effect sprite and a picture from your ROM with the game's own code.
+**Status:** the whole game runs from a natural boot, with its sound and saves, in a window at the N64's speed. On its
+first start `final-mutiny` writes the game's archive from your ROM, and from then on starts from the archive. Three
+more programs: the developer program `final-mutiny-match` plays matches without the menus, a test program, `hello`,
+draws a test picture, and the asset viewer, `viewer`, draws a model, an effect sprite and a picture from your ROM with
+the game's own code.
 
 ## No game data included
 
 This repository contains no ROM data, graphics, models, sounds or music from the game, and it never will. To use it
-you must supply your own legally obtained copy of the game's ROM; the port reads it at run time, on your machine. Do
-not open issues or pull requests that contain game data.
+you must supply your own legally obtained copy of the game's ROM; on its first start the port writes the game's archive
+(`nomercy.o2r`) from it, on your machine. Do not open issues or pull requests that contain game data.
 
 Final Mutiny is a fan project. It is not affiliated with or endorsed by THQ, AKI Corporation, Nintendo, WWE or any
 other rights holder of the game. All trademarks belong to their owners.
@@ -110,6 +110,7 @@ the tests:
 | `slots`, `slots_...` | The table of handles, the 4-byte numbers that stand for addresses in some of the game's records. Four wrong uses must stop the program. | no |
 | `game_vars_fill`, `game_vars_fill_...`, `game_vars_tool` | How the game's variables are defined and filled, on a small made-up example. Each planted mistake must be reported. | no |
 | `rom_missing` | The program, started with a ROM path that does not exist, says "file not found". | no |
+| `first_launch` | Only with game code. The player's launch, in a folder of its own: with no ROM anywhere it says where to put one; the first start with the ROM writes the game's archive and boots the game from it; the next start, without the ROM, boots from the archive; an archive with one byte damaged, one cut short, one of another format and one from another ROM are written again; in a folder it cannot write to the game runs from the ROM and the program says why; a ROM that is not the supported one is refused; and in its window the game keeps its save file, log and settings in its folder ([docs/GAME_CODE.md](docs/GAME_CODE.md#the-players-launch)). | yes; listed as skipped without it |
 | `pad_ports`, `pad_ports_...` | The game pads and the keyboard on the four controllers, with SDL's virtual pads, so no real pad is needed: each pad gets a controller of its own; every key and pad button of the default layouts gives the game its button; a settings file of an older build gets these defaults once, and the user's own changes after that are kept; each controller's rumble reaches its own pad, and the game's Rumble Pak starts and stops it. The `window` ones open a window out of sight and are listed as skipped where none can open. Planted mistakes must be reported. | no |
 | `opengl_check` | How the program finds out whether OpenGL can draw: OpenGL versions from 3.0 up are accepted and older ones refused with the reason, and SDL's dummy screen, which has no OpenGL, gives a reason too. | no |
 | `rom_loader` | Only with game code. The game's own loader loads all 19458 resources of your ROM, and they equal what a second, separate reader finds (one checksum over them all); also from `.n64` and `.v64` copies made in memory. The game's heap gives back every block it takes. | yes; listed as skipped without it |
@@ -124,7 +125,7 @@ the tests:
 | `pads_...` | Only with game code. Players and their pads: a match played by the pad bot to its decision, recorded and replayed to the same log; a pad file of plain inputs with one byte changed changes the log from that frame on; a second match from the same seed goes as the first; pad scripts pause the match and start it again; `--players` gives the game its players ([docs/GAME_CODE.md](docs/GAME_CODE.md#pad-files-and-pad-scripts)). | yes; listed as skipped without it, except those that check the command |
 | `dev_match_pipe`, `dev_match_keeps_files`, `dev_match_no_name` | Only with game code, except the last one. The matches can come through a pipe, and an option that writes a log leaves every file alone that is not an older log of its own, also after a mistake in the command. | yes, except the last one; listed as skipped without it |
 | `dev_match_window_...` | Only with game code. The match in its window, drawn out of sight: the same match as without one, at the N64's speed, on all processor cores; closing, holding and capturing it ([docs/GAME_CODE.md](docs/GAME_CODE.md#tests)). Listed as skipped where no window can open, without a screen or without OpenGL. | yes; listed as skipped without it |
-| `dev_boot`, `dev_boot_menus`, `dev_boot_route`, `dev_boot_route_detects_missing_press`, `dev_boot_route_detects_other_wrestlers`, `dev_boot_route_detects_late_song`, `dev_boot_route2`, `dev_boot_route2_detects_missing_press`, `dev_boot_route3`, `dev_boot_route3_detects_other_screen`, `dev_boot_championship`, `dev_boot_survival`, `dev_boot_round_trip`, `dev_boot_create_wrestler`, `dev_boot_mall_edit`, `dev_boot_mall_shop`, `dev_boot_mall_data` (each with a `..._detects_missing_press`), `dev_boot_demo`, `dev_boot_demo_detects_idle_randoms`, `dev_boot_soak`, `dev_boot_soak_detects_fatal`, `dev_boot_soak_detects_crash`, `dev_boot_other_program`, `dev_boot_match_option` | Only with game code, except `dev_boot_other_program`. The developer boot runs 3,000 frames from the game's boot without a window; on without a button pressed through the menus' title (overlay 3) into the attract demo; along route 1 (`tests/dev_boot/route1.pads`) through the menus and the versus screen into a match; along route 2 (`route2.pads`) into the Smackdown Mall (overlay 5); and along route 3 (`route3.pads`) on through Superstar Options to Clone a Superstar; Single Play's Championship (`championship.pads`) and Survival (`survival.pads`) into their first match; the round trip (`round_trip.pads`): route 1's match ended from the pause menu, the menus again and a second match; and create-a-wrestler into a match (`create_wrestler.pads`): a wrestler made with the editor's default choices and saved, then picked for both sides of an Exhibition match; and the Mall's Edit a Superstar, Shop and Data into their first screens (`mall_edit.pads`, `mall_shop.pads`, `mall_data.pads`): each overlay at the original's frame, and from the menus' load on the original's random seed at every frame and the original's resources, each at its frame, against Project64's recording of the same presses, and nothing wrong in the error log; the attract demo against the original's recording (also what the menus hand over to the match); and 3,000 frames with random buttons on all four controllers, with nothing wrong in the error log. The controls drop one press, pick other wrestlers, open another screen, check a song at Project64's frame, keep the random number of each frame or plant a stop or a crash (not with the sanitizers), and the check must fail. Each program refuses the other's mode ([docs/GAME_CODE.md](docs/GAME_CODE.md#the-developer-boot)). | yes; listed as skipped without it |
+| `dev_boot`, `dev_boot_menus`, `dev_boot_route`, `dev_boot_route_detects_missing_press`, `dev_boot_route_detects_other_wrestlers`, `dev_boot_route_detects_late_song`, `dev_boot_route2`, `dev_boot_route2_detects_missing_press`, `dev_boot_route3`, `dev_boot_route3_detects_other_screen`, `dev_boot_championship`, `dev_boot_survival`, `dev_boot_round_trip`, `dev_boot_create_wrestler`, `dev_boot_mall_edit`, `dev_boot_mall_shop`, `dev_boot_mall_data` (each with a `..._detects_missing_press`), `dev_boot_demo`, `dev_boot_demo_detects_idle_randoms`, `dev_boot_soak`, `dev_boot_soak_detects_fatal`, `dev_boot_soak_detects_crash`, `dev_boot_other_program`, `dev_match_other_program`, `dev_boot_match_option`, `dev_boot_not_built` | Only with game code, except `dev_boot_not_built`, which only a build without it has. The developer boot runs 3,000 frames from the game's boot without a window; on without a button pressed through the menus' title (overlay 3) into the attract demo; along route 1 (`tests/dev_boot/route1.pads`) through the menus and the versus screen into a match; along route 2 (`route2.pads`) into the Smackdown Mall (overlay 5); and along route 3 (`route3.pads`) on through Superstar Options to Clone a Superstar; Single Play's Championship (`championship.pads`) and Survival (`survival.pads`) into their first match; the round trip (`round_trip.pads`): route 1's match ended from the pause menu, the menus again and a second match; and create-a-wrestler into a match (`create_wrestler.pads`): a wrestler made with the editor's default choices and saved, then picked for both sides of an Exhibition match; and the Mall's Edit a Superstar, Shop and Data into their first screens (`mall_edit.pads`, `mall_shop.pads`, `mall_data.pads`): each overlay at the original's frame, and from the menus' load on the original's random seed at every frame and the original's resources, each at its frame, against Project64's recording of the same presses, and nothing wrong in the error log; the attract demo against the original's recording (also what the menus hand over to the match); and 3,000 frames with random buttons on all four controllers, with nothing wrong in the error log. The controls drop one press, pick other wrestlers, open another screen, check a song at Project64's frame, keep the random number of each frame or plant a stop or a crash (not with the sanitizers), and the check must fail. Each program refuses the other's mode ([docs/GAME_CODE.md](docs/GAME_CODE.md#the-developer-boot)). | yes; listed as skipped without it |
 | `dev_boot_save_missing`, `dev_boot_save_damaged`, `dev_boot_save_round-trip`, `dev_boot_save_project64`, `dev_boot_save_atomic`, each with its control | Only with game code. The save file of the developer boot ([docs/GAME_CODE.md](docs/GAME_CODE.md#the-save-file)): with no file the game's new save is written to it in the N64's byte order; a damaged file is refused and left as it was; a wrestler made and saved is in the match of a second run with the same file; a Project64 `.fla` is read in, with a copy kept; a write stopped half way leaves the old file whole. The controls (no `--save-file`, a file of the right size, no save in the second run, a file not turned round, no planted stop) must fail the check. | yes; listed as skipped without it |
 | `dev_boot_multi_NAME`, `dev_boot_multi_NAME_detects_missing_press` | Only with game code. Multi Play's other match kinds, each along its pad script `tests/dev_boot/NAME.pads` into its match: `tag`, `triple_threat`, `handicap`, `cage`, `royal_rumble`, `pay_per_view`, `king_of_the_ring`, `guest_referee`, `ladder` and `ironman`, checked as route 1 is. Each control leaves out the first press down, and the check must fail ([docs/GAME_CODE.md](docs/GAME_CODE.md#the-developer-boot)). | yes; listed as skipped without it |
 | `retrace_clock`, `retrace_clock_...`, `frame_chain`, `frame_chain_...`, `frame_capture` | The clock that gives the match its speed, on displays of several refresh rates; one picture's drawing commands from the several lists of a frame; and the capture of a frame's lists, which must refuse broken ones. Planted mistakes must be reported. | no |
@@ -132,30 +133,54 @@ the tests:
 | `viewer_check` | Only with game code. The asset viewer draws a corner of the ring from two sides, an effect sprite and a picture with the game's own code, reads each back and compares it with that reference ([docs/VIEWER.md](docs/VIEWER.md)). | yes; listed as skipped without it |
 | `viewer_wrong_reference`, `viewer_check_detects_change` | Only with game code. The same check against a reference that is wrong on purpose must fail. | yes; listed as skipped without it |
 | `viewer_screenshot_keeps_file` | Only with game code. The viewer must not write a screenshot over a file that is no picture. | yes; listed as skipped without it |
+| `archive_check`, `archive_check_...` | Only with game code. The game's archive ([docs/GAME_CODE.md](docs/GAME_CODE.md#the-games-archive)), written from your ROM, gives the game's own loader the same 19458 resources as the ROM, and the same ROM bytes outside them. A changed byte in a resource's file, a byte of the archive damaged on the disk, a stamp from another ROM or of another format, a missing file and a read of what the archive does not hold must each be reported. The archive is deleted afterwards. | yes; listed as skipped without it |
+| `archive_extract`, `archive_dev_boot_route`, `archive_dev_match`, `archive_dev_match_rom`, `archive_dev_match_same` (with `archive_folder` and `archive_delete`) | Only with game code. `--extract` writes the archive into the build folder; route 1 of the developer boot runs from it with the same checks as from the ROM, and a short match from it writes the same log as from the ROM. The archive is deleted afterwards. | yes; listed as skipped without it |
 
-### Step 5: run
+### Step 5: play
 
 ```
 ./build/debug/final-mutiny
 ```
 
-The program prints the ROM's size, byte order, internal name and checksum, and whether it is the supported one. It looks
-for the ROM in this order: the first argument (`./build/debug/final-mutiny /path/to/yourgame.z64`), the `FM_ROM`
-environment variable, `baserom.z64` in the current folder, then `baserom.z64` in the decompilation's folder.
+On its first start the program finds your ROM in `source/baserom.z64`, checks it, and writes the game's *archive*,
+`nomercy.o2r`, into `build/debug`. From then on it starts from the archive and no longer needs the ROM
+([docs/GAME_CODE.md](docs/GAME_CODE.md#the-players-launch)). It keeps all its files in that folder: the archive, its
+settings, the save file and its logs. A ROM somewhere else can be given as the first argument
+(`./build/debug/final-mutiny /path/to/yourgame.z64`) or with the `FM_ROM` environment variable; a copy of the program
+on its own also looks for the ROM, under any name ending in `.z64`, `.n64` or `.v64`, in its folder and in the current
+folder.
 
-With game code, it then loads every resource of the ROM with the game's own loader and prints how many there are;
-`--res ID` loads only resource ID (1 to 19458, or in hex such as `0x1EF`) and prints its first bytes.
+The game starts from its boot, as the N64 does: the logos, the intro, the title and the menus, with its music and
+sound effects. Without a button pressed the title waits about a minute, then shows the menus' title with PRESS START
+and later the attract demo, a match. You play on controller 1 with the keyboard or a game pad: Start is the space bar
+and A is H. F1 shows a menu bar with the settings, the controls and Quit at its right end. Close the window to end it.
 
-With game code, it can also play a match of the game. In a window, at the N64's speed:
+The game's saves (the options, created wrestlers and the rest) are kept in `final-mutiny.flash` beside the program,
+the cartridge's flash in the N64's byte order. A Project64 save (`WWF No Mercy.fla`) can be used as the save file as
+it is ([docs/GAME_CODE.md](docs/GAME_CODE.md#the-save-file)). Delete the file to start from no save.
+
+The program ends with exit code 0 when the window is closed, 1 when no ROM is found or the file is not an N64 ROM, and
+2 for an N64 ROM that is not the supported one; started without a terminal, it shows these problems in a message box.
+
+### The developer programs
+
+`final-mutiny-match`, built beside it with game code, finds the ROM, checks it, and prints its size, byte order,
+internal name and checksum, and whether it is the supported one. It looks for the ROM in this order: the first
+argument, the `FM_ROM` environment variable, `baserom.z64` in the current folder, then `baserom.z64` in the
+decompilation's folder. It then loads every resource of the ROM with the game's own loader and prints how many there
+are; `--res ID` loads only resource ID (1 to 19458, or in hex such as `0x1EF`) and prints its first bytes. A build
+without game code makes only `final-mutiny`, which then only checks the ROM.
+
+`final-mutiny-match` can also play a match of the game without the menus. In a window, at the N64's speed:
 
 ```
-./build/debug/final-mutiny --dev-match
+./build/debug/final-mutiny-match --dev-match
 ```
 
-F1 shows a menu bar with Quit at its right end. Without a window, as fast as the computer can:
+Without a window, as fast as the computer can:
 
 ```
-./build/debug/final-mutiny --dev-match --headless
+./build/debug/final-mutiny-match --dev-match --headless
 ```
 
 runs The Rock against Steve Austin, both played by the computer, from the start to the end in a few seconds, checks the
@@ -163,40 +188,31 @@ run and says how it went. In the window you play The Rock on controller 1 (the k
 the computer's Steve Austin; without a window the computer plays both. Options choose other matches, who plays
 (`--players N`, 0 to 4), a pad script or the pad bot that presses the buttons, a recording of every button press to
 replay later (`--record-pads`, `--replay-pads`), several matches from one seed (`--matches N`) and a log of every frame;
-[docs/GAME_CODE.md](docs/GAME_CODE.md#a-match-in-a-window) lists them.
+[docs/GAME_CODE.md](docs/GAME_CODE.md#a-match-in-a-window) lists them. It ends with exit code 0 for the supported ROM,
+1 when no ROM is found, the file is not an N64 ROM, the arguments are wrong, or a match fails a check, and 2 for an N64
+ROM that is not the supported one. `--dev-match` without a ROM, or without a screen or OpenGL for its window, ends
+with 77, which CTest reports as a skipped test.
 
-It ends with exit code 0 for the supported ROM, 1 when no ROM is found, the file is not an N64 ROM, the arguments are
-wrong, or a match fails a check, and 2 for an N64 ROM that is not the supported one. `--dev-match` without a ROM, or
-without a screen or OpenGL for its window, ends with 77, which CTest reports as a skipped test.
-
-The developer boot, a second program built beside it, starts the game from its boot, as the N64 does: the logos, the
-intro, the title and the menus into a match or into the Smackdown Mall and create-a-wrestler, in a window until it is
-closed, or without one for a number of frames:
+The developer boot is the game's own program with `--dev-boot FRAMES`: the game from its boot, read from the ROM
+rather than the archive, in a window until it is closed (`--dev-boot 0`), or without one for a number of frames:
 
 ```
-./build/debug/final-mutiny-boot --dev-boot 0
-./build/debug/final-mutiny-boot --dev-boot 3000 --headless
+./build/debug/final-mutiny --dev-boot 0
+./build/debug/final-mutiny --dev-boot 3000 --headless
 ```
 
-Without a button pressed the title waits about a minute, then shows the menus' title with PRESS START and later the
-attract demo, a match. Press Start (the space bar) and A (H) to go into the menus; a pad script can press the buttons
-for you, as `tests/dev_boot/route1.pads` does from the title through Exhibition into a match, and
-`tests/dev_boot/route2.pads` into the Smackdown Mall (R, R to Commissioner, A on Smackdown Mall):
+A pad script can press the buttons for you, as `tests/dev_boot/route1.pads` does from the title through Exhibition
+into a match, and `tests/dev_boot/route2.pads` into the Smackdown Mall (R, R to Commissioner, A on Smackdown Mall):
 
 ```
-./build/debug/final-mutiny-boot --dev-boot 5200 --headless --pad-script tests/dev_boot/route1.pads
-./build/debug/final-mutiny-boot --dev-boot 0 --pad-script tests/dev_boot/route2.pads
+./build/debug/final-mutiny --dev-boot 5200 --headless --pad-script tests/dev_boot/route1.pads
+./build/debug/final-mutiny --dev-boot 0 --pad-script tests/dev_boot/route2.pads
 ```
 
 `--error-log FILE` names the error log, a plain text file of what went wrong or was skipped, each line with its frame
 (each overlay load, a stop with its reason, a crash's report); without it the boot writes `dev_boot_errors.log` in the
-current folder. [docs/GAME_CODE.md](docs/GAME_CODE.md#the-developer-boot) lists its options.
-
-In a window the game's saves (the options, created wrestlers and the rest) are kept in `final-mutiny.flash` beside the
-program (`build/debug` for a build from source), the cartridge's flash in the N64's byte order; a run without a window
-or with a pad script uses none, unless `--save-file FILE` names one. A Project64 save (`WWF No Mercy.fla`) can be used
-as the save file as it is ([docs/GAME_CODE.md](docs/GAME_CODE.md#the-save-file)). Delete the file to start from no
-save.
+current folder. A run without a window or with a pad script uses no save file, unless `--save-file FILE` names one.
+[docs/GAME_CODE.md](docs/GAME_CODE.md#the-developer-boot) lists its options.
 
 ### The test window: hello
 
@@ -254,8 +270,9 @@ A *preset* is a named set of build settings, kept in `CMakePresets.json`. Each o
 ### Debugging in an editor
 
 **VS Code** (connected to WSL): open the `final-mutiny` folder and install the C/C++ and CMake Tools extensions it
-suggests. In the Run and Debug view, pick "Debug Final Mutiny", "Debug hello window" or "Debug asset viewer" and press
-F5: VS Code builds that program and starts it under the debugger. The first time, CMake Tools asks for a configure
+suggests. In the Run and Debug view, pick "Debug Final Mutiny" (the game, as a player starts it), "Debug Final Mutiny:
+one resource", "Debug hello window" or "Debug asset viewer" and press F5: VS Code builds that program and starts it
+under the debugger. The first time, CMake Tools asks for a configure
 preset: pick Debug. F7 only builds.
 
 **The tests and their windows in VS Code.** Terminal, Run Task... lists them (`.vscode/tasks.json`); each builds first:
@@ -265,6 +282,7 @@ preset: pick Debug. F7 only builds.
 | Test: everything, with the test windows | Every test. Small windows open, draw and close by themselves. "Tasks: Run Test Task" in the Command Palette starts it too. |
 | Test: everything, no windows | The same tests, drawn out of sight. |
 | Test: only the drawing (viewer) | Compares what the viewer draws with a reference, pixel by pixel. |
+| Show: the game | The game as a player starts it, in its window. |
 | Show: a match | A match of the game between two computer players, in its window. |
 | Show: ring corner post (model), effect sprite, picture, hello window | One window that stays open. In the viewer, F1 shows the menu bar, with Quit at its right end. |
 

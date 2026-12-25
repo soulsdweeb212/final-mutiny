@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
-"""Compares two match logs, which final-mutiny --dev-match --match-log FILE writes (src/dev/match_log.c says what is in
-them), and names the first frame where they differ.
+"""Compares two match logs, which final-mutiny-match --dev-match --match-log FILE writes (src/dev/match_log.c says what
+is in them), and names the first frame where they differ.
 
     python3 tools/match_log.py A B              all matches of A with those of B
     python3 tools/match_log.py A B --match N M  only match N of A with match M of B; A and B may be the same file
@@ -87,7 +87,7 @@ def compare(what, a, b, wanted):
 
 
 def main():
-    parser = argparse.ArgumentParser(description='Compares two match logs of final-mutiny --dev-match.')
+    parser = argparse.ArgumentParser(description='Compares two match logs of final-mutiny-match --dev-match.')
     parser.add_argument('a', metavar='A')
     parser.add_argument('b', metavar='B')
     parser.add_argument('--match', nargs=2, type=int, metavar=('N', 'M'), help='match N of A with match M of B')

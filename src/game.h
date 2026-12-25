@@ -4,7 +4,7 @@
  *
  * The decompilation's include/port.h and include/port_decls.h declare the same for the game's side. Port code includes
  * this file instead, because those need the game's own headers. src/game_check.c includes both, so a build with game
- * code stops with an error if the two ever declare something differently. C only.
+ * code stops with an error if the two ever declare something differently. C, and C++ inside extern "C".
  * Adapted from Turnbuckle Dive's src/game.h (MIT, Copyright (c) 2026 soulsdweeb212). */
 #ifndef FM_GAME_H
 #define FM_GAME_H
@@ -16,6 +16,13 @@
 #define FM_PRINTF_FORMAT __attribute__((format(printf, 1, 2)))
 #else
 #define FM_PRINTF_FORMAT
+#endif
+
+/* A function that never returns: C11's keyword, or C++'s attribute for the C++ files that include this one. */
+#ifdef __cplusplus
+#define FM_NORETURN [[noreturn]]
+#else
+#define FM_NORETURN _Noreturn
 #endif
 
 /* Resource ids run from 1 to GAME_RES_COUNT (RES_COUNT in port.h). */
@@ -40,6 +47,10 @@ void func_80003BD0(void *out, uint16_t id);
 /* Loads resource id into dst, which must hold its size: a compressed resource is unpacked by the game's LZSS unpacker
  * func_80003D64, any other is copied. Returns the resource's GameResDesc. */
 GameResDesc func_80003C94(uint16_t id, void *dst);
+/* The game's LZSS unpacker: packed is a resource's packed bytes as the ROM has them, a big-endian u32 of the unpacked
+ * size followed by the packed stream; out receives that many bytes. The writer of the game's archive calls it
+ * (src/archive_write.c). */
+void func_80003D64(int *packed, uint8_t *out);
 /* Frees a block of the game's heap (func_800007D4); NULL is ignored. */
 void func_8000093C(void *block);
 
@@ -47,11 +58,17 @@ void func_8000093C(void *block);
 
 /* Prints the message and stops the program; the game's PC code calls it where the N64 would hang or crash
  * (src/port.c). */
-_Noreturn void port_fatal(const char *fmt, ...) FM_PRINTF_FORMAT;
+FM_NORETURN void port_fatal(const char *fmt, ...) FM_PRINTF_FORMAT;
 /* Copies size bytes of the ROM, starting at ROM address src, to dst (src/rom.c). */
 void port_rom_read(void *dst, uint32_t src, uint32_t size);
 /* func_80003C94 calls this once a whole resource is in RAM (src/port.c). */
 void port_res_loaded(uint32_t id, void *buf, int32_t size);
+/* func_80003C94 calls this first: when a source is set (port_res_source), the source gives resource id's size bytes
+ * and this returns 1; otherwise it returns 0 and the loader reads the ROM (src/port.c). */
+int32_t port_res_read(uint32_t id, void *buf, int32_t size);
+/* Sets where port_res_read takes resources from: the game's archive (archive_open, src/archive.h) sets it, and NULL
+ * goes back to the ROM. A source returns 1 when it gave the bytes; it stops the program when it cannot. */
+void port_res_source(int (*source)(uint32_t id, void *buf, int32_t size));
 /* The game's heap on PC (src/game_heap.c), which the game's func_800007D4 and func_8000093C call. */
 void *port_heap_alloc(uint32_t bytes);
 void port_heap_free(void *block);
