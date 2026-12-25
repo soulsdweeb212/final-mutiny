@@ -33,25 +33,11 @@ if(NOT fm_boot_vars_result EQUAL 0)
 endif()
 
 # The game files of the boot, as cmake/match.cmake lists the match's.
-set(fm_boot_list ${fm_boot_vars_dir}/boot_files.txt)
-set(fm_boot_depends ${fm_boot_vars_dir}/boot_depends.txt)
-execute_process(
-    COMMAND ${Python3_EXECUTABLE} -B ${FM_DECOMP_DIR}/tools/port_filelist.py --decomp ${FM_DECOMP_DIR} --set boot
-            --output ${fm_boot_list} --depends ${fm_boot_depends}
-    WORKING_DIRECTORY ${FM_DECOMP_DIR}
-    RESULT_VARIABLE fm_boot_result
-    OUTPUT_QUIET
-    ERROR_VARIABLE fm_boot_error)
-if(NOT fm_boot_result EQUAL 0)
-    set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS
-        ${FM_DECOMP_DIR}/build.json ${FM_DECOMP_DIR}/tools/port_filelist.py)
-    message(WARNING "Boot: not built. The decompilation's tools/port_filelist.py could not list its files:\n"
-                    "${fm_boot_error}")
+fm_game_files(boot fm_boot_files fm_boot_list)
+if(NOT fm_boot_files)
+    message(STATUS "Boot: not built (no list of its game files)")
     return()
 endif()
-file(STRINGS ${fm_boot_list} fm_boot_files ENCODING UTF-8)
-file(STRINGS ${fm_boot_depends} fm_boot_watch ENCODING UTF-8)
-set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS ${fm_boot_watch})
 list(TRANSFORM fm_boot_files PREPEND ${FM_DECOMP_DIR}/)
 # The files that the match does not have; the others are already compiled, in fm_match_game.
 set(fm_boot_only ${fm_boot_files})

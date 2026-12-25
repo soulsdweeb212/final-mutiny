@@ -1,7 +1,8 @@
 # Continuous integration (CI): after every push and for every pull request, GitHub builds Final Mutiny on a Linux
-# machine and on a Windows machine, runs the tests, and opens hello's window to check its picture. The results are on
-# the repository's Actions tab. docs/CI.md explains in plain words how this works, what every step does, how to run the
-# same steps on your own computer, and how to add to it.
+# machine and on a Windows machine, runs the tests, and opens hello's window to check its picture. A second Linux job
+# builds it with the game's code from the decompilation and runs its tests. The results are on the repository's Actions
+# tab. docs/CI.md explains in plain words how this works, what every step does, how to run the same steps on your own
+# computer, and how to add to it.
 #
 # Each job uses the same CMake presets as a local build (CMakePresets.json), so "what CI does" and "what you type" are
 # the same commands. CI never has a ROM: the tests that need one are skipped.
@@ -73,6 +74,57 @@ jobs:
         env:
           SDL_AUDIO_DRIVER: dummy
         run: timeout 120 xvfb-run --auto-servernum --server-args="-screen 0 1280x1024x24" ./hello --check --frames 30
+
+  linux-game:
+    name: Linux (GCC), with the game's code
+    # The same build as the job above, with the decompilation's port-groundwork branch cloned beside this repository as
+    # "source", as CMake expects (docs/GAME_CODE.md): final-mutiny is then the whole game and final-mutiny-match the
+    # developer match, and every test that needs no ROM runs. The runner has no ROM, so the lists of game files come
+    # from the decompilation's port/game_files_match.txt and port/game_files_boot.txt, and the tests that need the ROM
+    # are skipped. This is what a release builds (release.yml).
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    steps:
+      - name: Get the code, with the LibUltraShip submodule
+        uses: actions/checkout@v7
+        with:
+          path: final-mutiny
+          submodules: recursive
+
+      - name: Get the decompilation (branch port-groundwork) beside it
+        uses: actions/checkout@v7
+        with:
+          repository: soulsdweeb212/wwf-no-mercy
+          ref: port-groundwork
+          path: source
+
+      - name: Install the tools and libraries
+        # The same list as the job above (keep them the same), with its apt retries.
+        timeout-minutes: 10
+        run: |
+          printf 'Acquire::Retries "5";\nAcquire::http::Timeout "30";\nAcquire::https::Timeout "30";\n' |
+            sudo tee /etc/apt/apt.conf.d/80-retries > /dev/null
+          sudo apt-get update --error-on=any
+          sudo apt-get install -y git build-essential gdb cmake ninja-build pkg-config libpng-dev libglew-dev libgl-dev libegl-dev libgles-dev libzip-dev zipcmp zipmerge ziptool nlohmann-json3-dev libtinyxml2-dev libspdlog-dev libx11-dev libxext-dev libxrandr-dev libxcursor-dev libxfixes-dev libxi-dev libxss-dev libxtst-dev libxkbcommon-dev libwayland-dev libdecor-0-dev libpulse-dev libasound2-dev libudev-dev libdbus-1-dev
+
+      - name: Configure (preset "debug"), and check that it compiles the whole game
+        # The line grepped for is the one release.yml checks too.
+        working-directory: final-mutiny
+        run: |
+          cmake --preset debug | tee configure.log
+          grep -q "final-mutiny is the player's program, with the whole game" configure.log ||
+            { echo "Configure left out the game's code; see its 'Game code:' lines above"; exit 1; }
+
+      - name: Build
+        working-directory: final-mutiny
+        run: cmake --build --preset debug
+
+      - name: Run the tests
+        # Those that need the ROM are skipped here.
+        working-directory: final-mutiny
+        env:
+          SDL_AUDIO_DRIVER: dummy
+        run: ctest --preset debug
 
   windows:
     name: Windows (clang-cl)

@@ -1,0 +1,17 @@
+#!/bin/sh
+# Final Mutiny's AppImage launcher (docs/CI.md, "Releases"). An AppImage runs from a read-only folder, so the program's
+# own files (the game's archive nomercy.o2r, the save, settings, logs) go in $SHIP_HOME instead: the folder that holds
+# the AppImage when it can be written to, so that the ROM and those files sit beside it, or else
+# ${XDG_DATA_HOME:-~/.local/share}/final-mutiny. A $SHIP_HOME already set is kept. Adapted from Turnbuckle Dive's
+# packaging/AppRun (MIT, Copyright (c) 2026 soulsdweeb212).
+HERE="$(dirname "$(readlink -f "$0")")"
+if [ -z "$SHIP_HOME" ]; then
+    if [ -n "$APPIMAGE" ] && [ -w "$(dirname "$APPIMAGE")" ]; then
+        SHIP_HOME="$(dirname "$APPIMAGE")"
+    else
+        SHIP_HOME="${XDG_DATA_HOME:-$HOME/.local/share}/final-mutiny"
+        mkdir -p "$SHIP_HOME"
+    fi
+    export SHIP_HOME
+fi
+exec "$HERE/usr/bin/final-mutiny" "$@"

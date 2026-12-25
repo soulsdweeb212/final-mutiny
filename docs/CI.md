@@ -1,10 +1,10 @@
 # Continuous integration (CI)
 
-Every time anyone pushes to GitHub (any branch) or opens a pull request, GitHub builds Final Mutiny on two machines it
-lends us, one running Ubuntu Linux and one running Windows. On each it runs the tests and opens hello's window to check
-its picture. This is called continuous integration, or CI. It catches mistakes that only show up on the other system,
-and it proves that the code in the repository builds from nothing, without anything that happens to be installed on
-your own computer.
+Every time anyone pushes to GitHub (any branch) or opens a pull request, GitHub builds Final Mutiny on machines it lends
+us, running Ubuntu Linux and Windows. On each it runs the tests and opens hello's window to check its picture, and a
+second Linux machine builds it with the game's code from the decompilation, as a release does, and runs its tests. This
+is called continuous integration, or CI. It catches mistakes that only show up on the other system, and it proves that
+the code in the repository builds from nothing, without anything that happens to be installed on your own computer.
 
 Everything CI does is in [.github/workflows/ci.yml](../.github/workflows/ci.yml), and every step there has a comment.
 CI uses the same CMake presets as a build on your own computer (see [CMakePresets.json](../CMakePresets.json)), so the
@@ -29,7 +29,8 @@ out like an outline: what is indented under a line belongs to that line. The ind
 of ours, and it is thrown away when the job ends. So if the project builds there, it does not depend on anything that
 happens to be installed on one person's computer.
 
-**Jobs and steps.** The file has two *jobs*, `linux` and `windows`. They run at the same time, each on its own runner.
+**Jobs and steps.** The file has three *jobs*, `linux`, `linux-game` and `windows`. They run at the same time, each on
+its own runner.
 A job is a list of *steps* that run in order, top to bottom. A step is one of two kinds:
 
 - `run:` types a command into the runner's terminal (bash on Linux, PowerShell on Windows), for example
@@ -50,10 +51,10 @@ command whose exit code matters has a step of its own, or is checked by the step
 
 1. You push a commit (from VS Code, or with `git push`).
 2. GitHub reads `.github/workflows/ci.yml` and sees that `push` is one of its triggers.
-3. It starts two fresh runners, one Linux and one Windows.
+3. It starts three fresh runners, two Linux and one Windows.
 4. On each, the steps run in order: get the code, install the tools, configure, build, run the tests, check hello's
    picture.
-5. Each job ends green or red. The commit gets a green tick only if both are green, and the README badge shows the
+5. Each job ends green or red. The commit gets a green tick only if all are green, and the README badge shows the
    result of the latest run on `main`.
 
 **The cache.** Because runners are thrown away, anything built in one run is lost. The Windows job therefore saves
@@ -66,8 +67,8 @@ No ROM or file from the game may ever be in the repository, so none can reach CI
 ## Reading the results
 
 - The badge at the top of the README says "passing" (green) or "failing" (red) for the latest run on `main`.
-- On GitHub, the **Actions** tab lists every run. Click a run, then a job ("Linux (GCC)" or "Windows (clang-cl)"),
-  then a step to see what it printed.
+- On GitHub, the **Actions** tab lists every run. Click a run, then a job ("Linux (GCC)", "Linux (GCC), with the
+  game's code" or "Windows (clang-cl)"), then a step to see what it printed.
 - **Run workflow** (on the Actions tab, after choosing "CI" on the left) starts a run by hand.
 - From a terminal, GitHub's `gh` tool (`sudo apt install gh`, then `gh auth login` once) shows the same:
   `gh run list` lists the latest runs with their numbers, `gh run watch` follows one live, and
@@ -106,6 +107,30 @@ The steps below have the same names as on GitHub.
    `gSPForceMatrix` and `gSPModifyVertex`, and the colours of eight squares: textures read through IA16 and RGBA16
    palettes, and textures tagged IA4 and IA8 drawn with palettes on and off (the comment at the top of
    `hello/main.cpp` describes the picture). The runner has no sound card, so SDL's `dummy` sound driver is used.
+
+**Linux (GCC), with the game's code**, on Ubuntu 24.04: what a release builds, without the ROM.
+
+1. *Get the code, with the LibUltraShip submodule*, into the folder `final-mutiny`.
+2. *Get the decompilation (branch port-groundwork) beside it*, into the folder `source`, where CMake looks for it
+   ([GAME_CODE.md](GAME_CODE.md)). wwf-no-mercy is a public repository, so this needs no key.
+3. *Install the tools and libraries*: the same list as the first job, without the virtual screen.
+4. *Configure (preset "debug"), and check that it compiles the whole game*: configure prints
+   `Game code: compiled from ...`, then, since a clone of the decompilation has no data from the ROM, that the lists of
+   game files are the decompilation's kept ones (`port/game_files_match.txt` and `port/game_files_boot.txt`, below),
+   and at last `Game code: final-mutiny is the player's program, with the whole game (N game files)`. The step fails
+   when that last line is missing.
+5. *Build*: `final-mutiny`, the whole game, and `final-mutiny-match`, the developer match, among the rest.
+6. *Run the tests*: every test that needs no ROM, those of the first job and those that need game code but no ROM;
+   the tests that need the ROM are listed as skipped.
+
+**The decompilation's kept lists.** The game files a program compiles are worked out by the decompilation's
+`tools/port_filelist.py`, from data that the decompilation's own build extracts from the ROM. A clone has no such data,
+so the decompilation also keeps the lists it last worked out, and the call check's tables of function addresses
+(`port/call_tables_boot.txt`); its `docs/port.md` ("The kept lists, for a machine with no ROM") says when to write them
+again. Where the tool can run (your computer, with the ROM), configure compiles what the tool works out now and warns
+when a kept list differs, and the tests `game_files_kept_match` and `game_files_kept_boot` fail then: a list out of
+date would make CI and the releases build another program. Write the list again and commit it in the decompilation
+before pushing.
 
 **Windows (clang-cl)**, on Windows Server 2022 with Visual Studio 2022:
 
@@ -262,9 +287,91 @@ git push -u origin ci-change
    [![CI](https://github.com/OWNER/REPOSITORY/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/OWNER/REPOSITORY/actions/workflows/ci.yml)
    ```
 
+## Releases
+
+A release is what a player downloads from the repository's Releases page: the player's program, `final-mutiny`, built
+with the whole game's code, in one Linux file (an AppImage) that also runs on a Steam Deck, and nothing of the game's
+data. The player brings their own ROM; on its first launch the program writes the game's archive `nomercy.o2r` from it
+([GAME_CODE.md](GAME_CODE.md)), and from then on runs from that.
+
+The recipe is [.github/workflows/release.yml](../.github/workflows/release.yml). It runs when a tag whose name starts
+with `v` is pushed. First, on a Linux runner of its own, it runs the call check over the game files `final-mutiny`
+compiles (the decompilation's `tools/port_calls.py`, its `docs/port.md` says how it works): a call that would crash or
+pass a wrong value on a PC, and that the decompilation's `port/calls_allow.txt` does not list, stops the release
+before the AppImage is made. The runner has no ROM, so the checker reads the tables of function addresses in the
+game's data from the decompilation's `port/call_tables_boot.txt`. Then, on another Linux runner, it:
+
+1. gets this repository and, beside it in `source`, the decompilation's `port-groundwork` branch, as CI's
+   "Linux (GCC), with the game's code" does;
+2. checks that the tag is the program's version: tag `v0.0.1` needs `VERSION 0.0.1` in `CMakeLists.txt`;
+3. configures with the `relwithdebinfo` preset and stops if the whole game's code was left out (the line
+   `Game code: final-mutiny is the player's program, with the whole game` is missing). There is no ROM on the runner,
+   so the lists of game files are the decompilation's kept ones;
+4. builds, runs the tests (those that need the ROM are skipped), and starts the program once with no ROM, which must
+   say "No ROM found" and end with code 1;
+5. packs the program into an AppImage (`tools/make_appimage.sh`, below) and writes its SHA-256 checksum;
+6. creates the release, marked as a pre-release, with the AppImage, its checksum and notes that say how to use it on
+   Linux and on a Steam Deck and which commits of both repositories it was built from.
+
+"Run workflow" on the Actions tab (choose "Release" on the left) runs everything but step 6 and keeps the AppImage with
+the run (under Artifacts) without publishing anything, which is how to try the recipe before a real release.
+
+**To make a release:** set the new version in `CMakeLists.txt` (`project(final-mutiny VERSION ...)`), commit and push
+it, then tag that commit and push the tag:
+
+```
+git tag v0.0.2
+git push origin v0.0.2
+```
+
+The release is built from the newest commit of the decompilation's `port-groundwork` branch at that moment, so push
+the decompilation first, with its kept lists up to date.
+
+**What is in the AppImage.** `tools/make_appimage.sh BUILD_DIR OUTPUT` copies `final-mutiny` (without its debug
+information), `f3d.o2r` (LibUltraShip's shaders, which hold no game data) and the game pad list `gamecontrollerdb.txt`
+with its licence into a folder laid out as a small Linux system, and runs linuxdeploy, a tool that copies in the
+libraries the program needs that a system may lack (libzip, tinyxml2, spdlog, fmt, bzip2 and OpenSSL's libcrypto) and
+packs the folder into one file. The script downloads linuxdeploy once, at a fixed version, into `tools/.cache`. Beside
+the program goes `THIRD-PARTY-NOTICES.txt` (`tools/third_party_notices.py`), which says:
+
+- under which terms the release is passed on. Final Mutiny's own code is under the MIT licence, but the program also
+  holds the game's code, compiled from the decompilation, which is under the GNU General Public License version 3. So
+  the program as a whole is distributed under the GPL-3.0's terms, and the file gives that licence's text;
+- where its whole source is: the two repositories, at the commits it was built from. The script stops when either
+  folder has changes that are not in its commit, since the file would then name the wrong source;
+- the licence of every library built into the program (SDL3, ImGui, LibUltraShip and the libraries it fetches, the
+  fonts they embed) or carried in the AppImage (each with its Debian package's copyright file). A notice it cannot find
+  stops the script, so no release goes out without one.
+
+The AppImage holds no game data: list its files with `./FinalMutiny-....AppImage --appimage-extract` (it writes them
+into `squashfs-root`).
+
+**Where the program keeps its files.** The AppImage's launcher, `packaging/AppRun`, decides it: an AppImage runs from
+a read-only folder, so it sets `$SHIP_HOME` to the folder that holds the AppImage when that can be written to (the
+player puts the ROM there too), or else to `~/.local/share/final-mutiny`. The archive, the save
+(`final-mutiny.flash`), the settings and the logs go there, so they stay when a newer AppImage replaces the old one in
+the same folder; nothing goes into the current folder, which Steam chooses. The program itself follows the same rule
+when it is started without the launcher (`src/first_launch.cpp`), and tells the player when the files went to
+`~/.local/share/final-mutiny`. `packaging/` also holds the desktop entry and the icon, a picture of the port's own
+(`packaging/make_icon.py` draws it; the game's pictures are never used).
+
+**Which Linux it runs on.** The release is built on Ubuntu 24.04, so the AppImage needs glibc 2.39 or newer: SteamOS
+3.7 and later (the Steam Deck; SteamOS 3.8, stable since June 2026, has glibc 2.41), Ubuntu 24.04, Fedora 40, Debian 13,
+Arch and later. (The program and its libraries ask for GLIBC_2.38 and GLIBCXX_3.4.32 at most; the runner's 2.39 is the
+safe statement.) Do not move the release to a newer runner without checking the Steam Deck's glibc first: Ubuntu
+26.04 has 2.43, which the Deck cannot start. linuxdeploy packs AppImage's static runtime, which needs no libfuse.so.2,
+only a `fusermount` or `fusermount3` program (SteamOS has one for its Flatpak apps); where FUSE is missing,
+`APPIMAGE_EXTRACT_AND_RUN=1` runs the AppImage by unpacking it first.
+
+**Windows.** A release has no Windows zip yet. The game's C has not been built with clang-cl, the compiler CI uses on
+Windows (`CMakeLists.txt` leaves the game's code out wherever the compiler takes Visual Studio's options), so a Windows
+build would only check the ROM. The Windows job comes with the Windows build of the game's code, done Turnbuckle
+Dive's way.
+
 ## Keeping CI working
 
-- The list of `apt` packages is in two places, README.md and ci.yml. Change both together.
+- The list of `apt` packages is in four places, README.md, ci.yml's two Linux jobs and release.yml. Change them
+  together.
 - The machines are named in ci.yml (`ubuntu-24.04`, `windows-2022`). GitHub retires old ones after a few years; then
   the name is changed to a newer one (for example `windows-2025`).
 - The actions CI uses have versions in ci.yml (`actions/checkout@v7`, `actions/cache/...@v6`,

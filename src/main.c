@@ -526,6 +526,9 @@ int main(int argc, char **argv) {
         /* The player's launch: the game's archive, written from the ROM on the first launch (src/first_launch.h). The
          * developer modes read the ROM itself. */
         first_launch_boxes(!headless);
+        if (!first_launch_choose_folder()) {
+            return 1; /* first_launch_choose_folder has told the player */
+        }
         status = first_launch_open(rom_arg, &rom, &path);
         if (path == NULL) {
             return 1; /* no ROM given and none found; first_launch_open said where to put it */
@@ -618,6 +621,10 @@ int main(int argc, char **argv) {
         if (play && result == 77) {
             first_launch_tell("The game cannot start: there is no screen to open its window on, or no OpenGL for it.");
             result = 1;
+        } else if (play && play_frames == 0 && result != 0) {
+            /* Without --frames (the tests' limit), the player's game fails only where its window cannot start. */
+            first_launch_tell("The game cannot start: its window could not be opened. The log logs/final-mutiny.log in "
+                              "the game's folder says why.");
         }
 #endif
     } else {

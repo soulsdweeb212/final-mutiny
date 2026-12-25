@@ -25,6 +25,9 @@
  * evidence for each).
  * The save file's reading and writing adapted from Turnbuckle Dive's src/game_sdk.c (MIT, Copyright (c) 2026
  * soulsdweeb212). */
+#ifndef _WIN32
+#define _POSIX_C_SOURCE 200809L /* fileno, fsync */
+#endif
 #include <errno.h>
 #include <stdarg.h>
 #include <stdint.h>
@@ -35,6 +38,12 @@
 #include "error_log.h"
 #include "game.h"
 #include "game_sdk.h"
+
+#ifdef _WIN32
+#include <io.h>
+#else
+#include <unistd.h>
+#endif
 
 /* ---- The flash chip ---- */
 
@@ -293,6 +302,20 @@ static char *keep_project64_copy(const char *path, const uint8_t *bytes, size_t 
 
 static int write_save_file(void);
 
+/* Sends what out holds to the disk before the new file takes the old one's place, so that a machine that loses its
+ * power just after (a handheld whose battery runs out) keeps one whole save file, old or new. Returns 0 if it could
+ * not. */
+static int send_to_disk(FILE *out) {
+    if (fflush(out) != 0) {
+        return 0;
+    }
+#ifdef _WIN32
+    return _commit(_fileno(out)) == 0;
+#else
+    return fsync(fileno(out)) == 0;
+#endif
+}
+
 /* The chip from a Project64 file of size bytes: its words turned round, and the pages after the file's end erased.
  * The original is copied first, and the save file is then written at once in the N64's order, so that the next start
  * reads it as it is (else each start would keep another copy). */
@@ -399,7 +422,7 @@ static int write_save_file(void) {
         fclose(out);
         port_fatal("planted by --fault save-write: the program stops with half the flash written to %s", temporary);
     }
-    written = out != NULL && fwrite(g_flash, 1, FLASH_BYTES, out) == FLASH_BYTES;
+    written = out != NULL && fwrite(g_flash, 1, FLASH_BYTES, out) == FLASH_BYTES && send_to_disk(out);
     if (out != NULL && fclose(out) != 0) {
         written = 0;
     }

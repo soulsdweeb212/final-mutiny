@@ -28,22 +28,28 @@ The build compiles the game's files in place from that folder; this repository k
 
 Without game code, `final-mutiny` only checks the ROM, and the tests that need game code are not built.
 
-With game code, a second line is about the match program:
+With game code, the next lines are about the game files of the match program and of the whole game
+(`cmake/game_files.cmake`):
 
 | Configure prints | Why |
 | :-- | :-- |
-| `Match: compiled from 1280 game files` | The number of files that the decompilation's `tools/port_filelist.py` lists. |
-| a warning, `Match: not built. ...` | That tool could not list them, and its message follows. It reads data that the decompilation's `build.py` extracts from the ROM, so run that once. The other programs are built all the same. |
+| `Match: compiled from 1280 game files` | The number of files that the decompilation's `tools/port_filelist.py` lists for the match. |
+| `Boot: compiled from 2999 game files, ...` | The same for the whole game, `final-mutiny`. |
+| `Game code: the set match's files are port/game_files_match.txt, not checked ...` (and the same for `boot`) | The tool cannot run, because the decompilation's `build.py` has never extracted the ROM's data (a clone without the ROM, as on CI and for a release): the build compiles the lists the decompilation keeps. |
+| a warning, `Game code: .../port/game_files_match.txt is missing or out of date ...` | The tool ran, and its list differs from the kept one, which CI and the releases would compile. The build compiles the tool's list; write the kept one again as the warning says, and commit it in the decompilation. The tests `game_files_kept_match` and `game_files_kept_boot` fail until then. |
+| a warning, `Game code: no list of the set match's files ...` | The tool could not list the files and the decompilation keeps no list; its message follows. Run the decompilation's `build.py` once. The programs that need the list are left out. |
+| `Game code: final-mutiny is the player's program, with the whole game (2999 game files)` | `final-mutiny` is the whole game in a window. CI's job with the game's code and the releases check for this line. |
 
 ## What is compiled so far
 
-Two libraries hold game files. `fm_game` has the few that the asset viewer runs. `fm_match`
-(`cmake/match.cmake`) has all 1,280 that a match needs: those that a match reaches from its start, and all of overlay
-4. CMake gets that list from the decompilation each time it configures, and configures again when a file that the list
-depends on changes. `final-mutiny-match` links `fm_match` and plays matches with it, without the menus, in a window or
-without one ([below](#a-match-in-a-window)). A program links one of the two libraries, not both, because some files are
-in each; where `fm_match` cannot be built, `final-mutiny-match` links `fm_game` and has no match. The game itself,
-`final-mutiny`, links the match's files and the rest of the game's (`cmake/boot.cmake`, [below](#the-developer-boot)).
+Two libraries hold game files. `fm_game` has the few that the asset viewer runs. `fm_match` (`cmake/match.cmake`) has
+all 1,280 that a match needs: those that a match reaches from its start, and all of overlay 4. CMake gets that list from
+the decompilation each time it configures (or, without the ROM's data, takes the list the decompilation keeps), and
+configures again when a file that the list depends on changes. `final-mutiny-match` links `fm_match` and plays matches
+with it, without the menus, in a window or without one ([below](#a-match-in-a-window)). A program links one of the two
+libraries, not both, because some files are in each; where `fm_match` cannot be built, `final-mutiny-match` links
+`fm_game` and has no match. The game itself, `final-mutiny`, links the match's files and the rest of the game's
+(`cmake/boot.cmake`, [below](#the-developer-boot)).
 
 `fm_game` holds the game's ROM loader and heap, seven files of the decompilation's `src/main`:
 
@@ -578,8 +584,11 @@ player's ROM (`src/first_launch.h`, `src/first_launch.cpp`; done Turnbuckle Dive
 
 1. **The folder.** The port keeps its files in LibUltraShip's app folder: the folder that holds the program, or
    `$SHIP_HOME` on Linux when it is set. The archive, the save file `final-mutiny.flash`, the settings
-   `final-mutiny.cfg.json`, LibUltraShip's log `logs/final-mutiny.log` and the error log `final-mutiny-errors.log` are
-   all there. For a build from source that is `build/debug`.
+   `final-mutiny.cfg.json`, ImGui's `imgui.ini`, LibUltraShip's log `logs/final-mutiny.log` and the error log
+   `final-mutiny-errors.log` are all there, never in the current folder. For a build from source that is
+   `build/debug`. On Linux, when `$SHIP_HOME` is not set and the program's folder cannot be written to, the program sets
+   it to `~/.local/share/final-mutiny` (`$XDG_DATA_HOME/final-mutiny` when that is set), as the AppImage's launcher
+   `packaging/AppRun` does, and says so (`first_launch_choose_folder`).
 2. **A ROM given** (the first argument, or `$FM_ROM`): it is loaded and checked. The archive is written from it when
    the folder has none, or one that cannot be used (written in another format, from another ROM, or damaged), and the
    game then runs from the archive.
@@ -587,10 +596,13 @@ player's ROM (`src/first_launch.h`, `src/first_launch.cpp`; done Turnbuckle Dive
    name ending in `.z64`, `.n64` or `.v64` (of the ROM's 32 MiB) in the folder, in the program's folder and in the
    current folder, then, in a build made beside the decompilation, at its `baserom.z64`; the first that is the
    supported ROM is used as in 2. With none, it says where to put the ROM and ends with exit code 1.
-4. **A folder it cannot write to** (or a full disk): the game runs from the ROM this time, and the program says why.
+4. **A folder it cannot write to:** when the chosen folder cannot be written to either (`$SHIP_HOME` naming such a
+   folder), the program says so and stops with exit code 1 before it reads the ROM. When the archive alone cannot be
+   written (a full disk), the game runs from the ROM this time, and the program says why.
 5. **Messages.** Started without a terminal, a player could not read what the program prints, so the problems of the
-   player's launch (no ROM, a ROM that is not the supported one, an archive it could not write, no screen to open the
-   window on) also show in a message box, unless `--headless` is given.
+   player's launch (no ROM, a ROM that is not the supported one, an archive it could not write, a folder it cannot
+   write to or one it chose instead, no screen to open the window on, a window that could not be opened) also show in a
+   message box, unless `--headless` is given.
 
 The archive is written once and takes a few seconds; the program says so before it starts. From then on the program
 needs no ROM. The developer modes (`--dev-boot`, and `final-mutiny-match`) keep reading the ROM itself.
@@ -601,8 +613,12 @@ For the tests, `--headless --frames N` runs the player's game without its window
 (`tests/first_launch/check.py`) runs the player's launch in a folder of its own: with no ROM anywhere
 (`$FM_NO_DECOMP_ROM` leaves the decompilation's `baserom.z64` out of the search, for the test only), the first launch
 with the ROM given, the next without it, an archive with one byte damaged, one cut short with the ROM in the folder
-under another name, archives of another format and from another ROM, a folder it cannot write to, a ROM that is not
-the supported one, and the game in its window, which must write its save file, log and settings into the folder.
+under another name, archives of another format and from another ROM, a `$SHIP_HOME` it cannot write to, a ROM that is
+not the supported one, and the game in its window, which must write every file into the folder; then a new version in
+the same folder (the save kept), Steam's "Exit game" (SIGTERM: the save whole), the program started from another
+current folder with no `$SHIP_HOME`, and a program folder that cannot be written to (the files in
+`~/.local/share/final-mutiny`). Its controls `first_launch_sigterm-unhandled`, `first_launch_dev-boot` and
+`first_launch_ship-home` plant a fault that the last three steps must find.
 
 ## The developer boot
 

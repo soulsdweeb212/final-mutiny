@@ -1,0 +1,198 @@
+# Releases: when a version tag (v0.0.1, ...) is pushed, GitHub builds the player's program, final-mutiny, with the whole
+# game's code for Linux (an AppImage, which also runs on a Steam Deck) and publishes it on the repository's Releases
+# page as a pre-release. docs/CI.md ("Releases") explains in plain words what is in a release, how to make one, and why
+# no game data is in it. "Run workflow" on the Actions tab builds the AppImage without publishing it.
+#
+# The game's code comes from the decompilation's port-groundwork branch, cloned beside this repository as "source", as
+# CMake expects (docs/GAME_CODE.md). No ROM is used: the lists of game files come from the decompilation's
+# port/game_files_match.txt and port/game_files_boot.txt, and the program writes the game's archive from the player's
+# own ROM on its first launch.
+#
+# The Windows zip is not made yet: it comes with the Windows build of the game's code (docs/CI.md says why).
+#
+# Adapted from Turnbuckle Dive's .github/workflows/release.yml (MIT, Copyright (c) 2026 soulsdweeb212).
+
+name: Release
+
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  calls:
+    name: Check the game's calls
+    # The call check (the decompilation's docs/port.md, "Checking the calls between game files"): the decompilation's
+    # tools/port_calls.py compares every call in the game files of the whole game (the set "boot", which final-mutiny
+    # compiles) with the function it reaches, as the N64, Linux and 64-bit Windows pass the arguments, and fails when
+    # one would crash or pass a wrong value on a PC that port/calls_allow.txt does not list. Its answer is the same on
+    # any machine, so it runs once, here, and the build waits for it: such a call stops the release before the AppImage
+    # is made. The runner has no ROM, so the checker reads the tables of function addresses in the game's data, through
+    # which some calls reach their functions, from the decompilation's port/call_tables_boot.txt.
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - name: Get the decompilation (branch port-groundwork)
+        uses: actions/checkout@v7
+        with:
+          repository: soulsdweeb212/wwf-no-mercy
+          ref: port-groundwork
+          path: source
+
+      - name: Install clang, which reads the game's C for the check
+        # Ubuntu 24.04's clang 18, with which the checker was written; the apt retries are ci.yml's.
+        timeout-minutes: 10
+        run: |
+          printf 'Acquire::Retries "5";\nAcquire::http::Timeout "30";\nAcquire::https::Timeout "30";\n' |
+            sudo tee /etc/apt/apt.conf.d/80-retries > /dev/null
+          sudo apt-get update --error-on=any
+          sudo apt-get install -y clang
+          clang --version
+
+      - name: Check every call of the game files final-mutiny compiles
+        working-directory: source
+        run: >-
+          python3 -B tools/port_calls.py --set boot --files-from port/game_files_boot.txt
+          --allow port/calls_allow.txt --jobs 4
+
+  linux:
+    name: Linux AppImage
+    # The AppImage runs on Linux systems with the C library of this Ubuntu (glibc 2.39) or newer. A Steam Deck on
+    # SteamOS 3.8 (stable since June 2026) has glibc 2.41, 3.7 2.40 or 2.41, so it runs there; a newer runner (Ubuntu
+    # 26.04 has glibc 2.43) would make an AppImage that the Deck cannot start.
+    needs: calls
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    outputs:
+      decomp: ${{ steps.decomp.outputs.commit }}
+    steps:
+      - name: Get the code, with the LibUltraShip submodule
+        uses: actions/checkout@v7
+        with:
+          path: final-mutiny
+          submodules: recursive
+
+      - name: Get the decompilation (branch port-groundwork) beside it
+        uses: actions/checkout@v7
+        with:
+          repository: soulsdweeb212/wwf-no-mercy
+          ref: port-groundwork
+          path: source
+
+      - name: Note the decompilation's commit, for the release notes
+        id: decomp
+        run: echo "commit=$(git -C source rev-parse --short HEAD)" >> "$GITHUB_OUTPUT"
+
+      - name: Check that the tag is the program's version
+        # A tag v1.2.3 must match project(final-mutiny VERSION 1.2.3) in CMakeLists.txt, which the program shows.
+        if: startsWith(github.ref, 'refs/tags/')
+        working-directory: final-mutiny
+        run: |
+          version=$(sed -n 's/^ *VERSION \([0-9.]*\)$/\1/p' CMakeLists.txt | head -1)
+          if [ "v$version" != "$GITHUB_REF_NAME" ]; then
+            echo "The tag $GITHUB_REF_NAME is not the program's version v$version (CMakeLists.txt)"; exit 1
+          fi
+
+      - name: Install the tools and libraries
+        # The same list as ci.yml's Linux jobs (keep them the same), with their apt retries; file is for linuxdeploy.
+        timeout-minutes: 10
+        run: |
+          printf 'Acquire::Retries "5";\nAcquire::http::Timeout "30";\nAcquire::https::Timeout "30";\n' |
+            sudo tee /etc/apt/apt.conf.d/80-retries > /dev/null
+          sudo apt-get update --error-on=any
+          sudo apt-get install -y git build-essential gdb cmake ninja-build pkg-config libpng-dev libglew-dev libgl-dev libegl-dev libgles-dev libzip-dev zipcmp zipmerge ziptool nlohmann-json3-dev libtinyxml2-dev libspdlog-dev libx11-dev libxext-dev libxrandr-dev libxcursor-dev libxfixes-dev libxi-dev libxss-dev libxtst-dev libxkbcommon-dev libwayland-dev libdecor-0-dev libpulse-dev libasound2-dev libudev-dev libdbus-1-dev
+          sudo apt-get install -y file
+
+      - name: Configure (preset "relwithdebinfo"), and check that it compiles the whole game
+        working-directory: final-mutiny
+        run: |
+          cmake --preset relwithdebinfo | tee configure.log
+          grep -q "final-mutiny is the player's program, with the whole game" configure.log ||
+            { echo "Configure left out the game's code; see its 'Game code:' lines above"; exit 1; }
+
+      - name: Build
+        working-directory: final-mutiny
+        run: cmake --build --preset relwithdebinfo
+
+      - name: Run the tests
+        # Those that need the ROM are skipped here.
+        working-directory: final-mutiny
+        run: ctest --preset relwithdebinfo
+
+      - name: Check that the program starts and asks for the ROM
+        # With no ROM anywhere it must say where to put one and end with code 1 (--headless: no message box).
+        working-directory: final-mutiny
+        run: |
+          home=$(mktemp -d)
+          set +e
+          SHIP_HOME="$home" timeout 60 build/relwithdebinfo/final-mutiny --headless --frames 10 2> err.txt
+          code=$?
+          set -e
+          cat err.txt
+          [ "$code" = 1 ] && grep -q "No ROM found" err.txt
+
+      - name: Pack the AppImage
+        working-directory: final-mutiny
+        run: |
+          name="FinalMutiny-${GITHUB_REF_NAME//\//-}-x86_64.AppImage"
+          tools/make_appimage.sh build/relwithdebinfo "$GITHUB_WORKSPACE/$name"
+          cd "$GITHUB_WORKSPACE" && sha256sum "$name" > "$name.sha256"
+
+      - name: Keep the AppImage with the run
+        uses: actions/upload-artifact@v4
+        with:
+          name: linux-appimage
+          path: |
+            FinalMutiny-*.AppImage
+            FinalMutiny-*.AppImage.sha256
+          if-no-files-found: error
+
+  publish:
+    name: Publish the release
+    if: startsWith(github.ref, 'refs/tags/')
+    needs: linux
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - name: Get the files the build made
+        uses: actions/download-artifact@v4
+        with:
+          merge-multiple: true
+
+      - name: Create the release, marked as a pre-release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          DECOMP: ${{ needs.linux.outputs.decomp }}
+        run: |
+          cat > notes.md <<EOF
+          A native PC port of WWF No Mercy (Nintendo 64), built with LibUltraShip. **No game data is included:** you
+          need your own ROM of the game (SHA-1 \`91cee3d096f4a76644d8b35b9aead6448909abd1\`).
+
+          **Linux:** download the AppImage, make it executable (\`chmod +x\`), put your ROM (any name ending in .z64,
+          .n64 or .v64) in the same folder, and run it. The first launch writes the game's archive \`nomercy.o2r\` from
+          the ROM, in that folder; keep the ROM there, as a newer version may need it to write the archive again. The
+          save (\`final-mutiny.flash\`), settings and logs are kept there too, so keep them when you put a newer
+          AppImage in the folder. If that folder cannot be written to, they go in \`~/.local/share/final-mutiny\`
+          instead, and the program says so.
+
+          **Steam Deck:** in Desktop Mode, put the AppImage and your ROM in a folder of their own (for example
+          \`~/Games/FinalMutiny\`), make the AppImage executable (right-click, Properties, Permissions, "Is
+          executable"), and add it to Steam with "Add a Non-Steam Game" (leave its compatibility tool unset). Start it
+          from Game Mode: the first start writes \`nomercy.o2r\` beside it from your ROM, then the game fills the screen
+          (4:3, black bars at the sides). The Deck's own controls play controller 1, no keyboard needed; quit with the
+          Steam button, "Exit game". Your save is kept when the game quits that way.
+
+          The AppImage needs a Linux system with glibc 2.39 or newer (SteamOS 3.7 and later, Ubuntu 24.04, Fedora 40,
+          Debian 13, Arch). THIRD-PARTY-NOTICES.txt inside it gives the licences: the program as a whole is under the
+          GPL-3.0, and its source is in the two repositories at the commits below. To read it, run the AppImage with
+          \`--appimage-extract usr/bin/THIRD-PARTY-NOTICES.txt\`, which writes it into \`squashfs-root\`.
+
+          Built from final-mutiny ${GITHUB_SHA::7} and the decompilation's port-groundwork ${DECOMP}.
+          EOF
+          gh release create "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --prerelease \
+            --title "Final Mutiny $GITHUB_REF_NAME" --notes-file notes.md \
+            FinalMutiny-*.AppImage FinalMutiny-*.AppImage.sha256

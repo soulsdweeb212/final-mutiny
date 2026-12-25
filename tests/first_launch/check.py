@@ -15,59 +15,152 @@ decompilation's baserom.z64, and without $FM_ROM unless it says so.
    runs from it.
 6. An archive of another format, the ROM given: written again.
 7. An archive written from another ROM, the ROM given in $FM_ROM: written again.
-8. A folder the program cannot write to, the ROM given: the game runs from the ROM this time, and the program says why.
+8. $SHIP_HOME a folder the program cannot write to, the ROM given: the program says so and stops with exit code 1
+   before it reads the ROM, and writes nothing.
 9. A file that is an N64 ROM but not the supported one, given: the program says so and ends with exit code 2.
 10. The player's game in its window (SDL's offscreen driver, no sound device) for SAVE_FRAMES frames, from the
-    archive: the game's save file, its log and its settings are written into the folder. Skipped where no window can
-    open.
-At the end the folders are deleted, archives and all: an archive holds the game's data and is never kept.
+    archive: every file it writes (PLAYER_FILES: the archive, the save file with the game's header page, the error
+    log, the settings, ImGui's settings, LibUltraShip's log) is in the folder.
+11. A new version put in the same folder (the archive's stamp names another format), with the ROM left beside it: the
+    archive is written again, and the save file is read and kept byte for byte.
+12. Steam's "Exit game": the game in its window with no frame limit gets SIGTERM once it has made its new save; SDL
+    turns it into a request to quit, so the window closes, the run ends with exit code 0 and the save file is whole
+    (no FILE.new left).
+13. No $SHIP_HOME, the program (linked with its f3d.o2r and game pad list into a folder of its own, as a player
+    installs it) started from another current folder: every file beside the program, none in the current folder.
+14. The same program folder made read-only, $HOME a folder of the test's: every file in ~/.local/share/final-mutiny
+    (the AppImage launcher's rule, packaging/AppRun), the program says so, and nothing is written into the program's
+    folder or the current folder.
+10 to 14 are skipped where no window can open. At the end the folders are deleted, archives and all: an archive holds
+the game's data and is never kept.
 
-The folder is given to the program in $SHIP_HOME, which LibUltraShip reads on Linux only, so on other systems the test
-is skipped; it is skipped too (exit code 77) when there is no ROM, as on CI.
+The folder is given to the program in $SHIP_HOME (but in 13 and 14), which LibUltraShip reads on Linux only, so on
+other systems the test is skipped; it is skipped too (exit code 77) when there is no ROM, as on CI.
 
-Usage: check.py PROGRAM FOLDER ROM   ($FM_ROM, when it is set, is the ROM instead)
+Each of 12, 13 and 14 has a control, CONTROL below, which runs that step alone with a fault planted (the function's
+comment says which); the check must fail it ("FAIL: ...").
+
+Usage: check.py PROGRAM FOLDER ROM [CONTROL]   ($FM_ROM, when it is set, is the ROM instead)
 Adapted from Turnbuckle Dive's tests/first_launch/check.py (MIT, Copyright (c) 2026 soulsdweeb212).
 """
 import os
 import re
 import shutil
+import signal
 import stat
 import struct
 import subprocess
 import sys
+import tempfile
+import time
 import zipfile
 
 SKIP = 77
 ARCHIVE = "nomercy.o2r"
 STAMP = "nomercy/extract.txt"
 FROM_ARCHIVE = "Status: supported ROM, from the game's archive"
-FROM_ROM = "Status: supported ROM\n"
 WRITING = "Writing the game's archive"
 UNUSABLE = "The game's archive cannot be used"
 FRAMES = 300
 BOOTED = f"Stopped after {FRAMES} frames (--frames)"
 SAVE_FRAMES = 600  # the game makes its new save within these frames of the boot (tests/dev_boot/save_file.py)
 SAVE_FILE = "final-mutiny.flash"
+SAVE_WAIT_SECONDS = 120
 FLASH_BYTES = 0x20000
+PAGE_BYTES = 0x80
+HEADER_NUMBER = 0x4000
+HEADER_MAGIC = 0x80721
+# Every file the player's game in its window writes, all in its folder.
+PLAYER_FILES = (ARCHIVE, SAVE_FILE, "final-mutiny-errors.log", "final-mutiny.cfg.json", "imgui.ini",
+                os.path.join("logs", "final-mutiny.log"))
+NOT_WRITABLE = "cannot be written to, so the game keeps its archive, your save, its settings and its logs in"
 NO_WINDOW = "The game cannot start: there is no screen"
 
 
-def run(program, folder, args, rom_variable=None, window=False):
-    env = dict(os.environ, SHIP_HOME=folder, FM_NO_DECOMP_ROM="1")
-    env.pop("FM_ROM", None)
+def launch_env(folder, rom_variable=None, window=False, home=None):
+    """The environment of a launch: $SHIP_HOME is folder, or not set when folder is None (the program then chooses its
+    folder itself); home, when given, is $HOME, with no $XDG_DATA_HOME."""
+    env = dict(os.environ, FM_NO_DECOMP_ROM="1")
+    for name in ("FM_ROM", "SHIP_HOME"):
+        env.pop(name, None)
+    if folder is not None:
+        env["SHIP_HOME"] = folder
+    if home is not None:
+        env["HOME"] = home
+        env.pop("XDG_DATA_HOME", None)
     if rom_variable is not None:
         env["FM_ROM"] = rom_variable
     if window:
         # Out of sight, with no sound device; the graphics driver keeps a few blocks to the end (as the window tests).
         env.update(SDL_VIDEO_DRIVER="offscreen", SDL_AUDIO_DRIVER="dummy", ASAN_OPTIONS="detect_leaks=0")
+    return env
+
+
+def run(program, folder, args, rom_variable=None, window=False, cwd=None, home=None):
+    env = launch_env(folder, rom_variable, window, home)
+    if window:
         frames = ["--frames", str(SAVE_FRAMES)]
     else:
         frames = ["--headless", "--frames", str(FRAMES)]
-    done = subprocess.run([program] + args + frames, cwd=folder, env=env,
+    done = subprocess.run([program] + args + frames, cwd=cwd or folder, env=env,
                           stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, timeout=600)
     # The program's output goes into the test's, where CTest finds any sanitizer report (the asan preset).
     print(done.stdout)
     return done.returncode, done.stdout
+
+
+def stop_like_steam(program, folder, extra_env):
+    """The player's game in its window with no frame limit, stopped as Steam's "Exit game" stops it: SIGTERM once the
+    game has made its new save. Returns the exit code and the output, or None when no save came."""
+    env = dict(launch_env(folder, window=True), **extra_env)
+    save = os.path.join(folder, SAVE_FILE)
+    # The output goes to a file: a pipe that nobody reads while the game runs could fill and hold the game still.
+    with tempfile.TemporaryFile("w+") as output:
+        game = subprocess.Popen([program], cwd=folder, env=env, stdout=output, stderr=subprocess.STDOUT, text=True)
+        waited = 0.0
+        while not os.path.isfile(save) and game.poll() is None and waited < SAVE_WAIT_SECONDS:
+            time.sleep(0.5)
+            waited += 0.5
+        made = os.path.isfile(save)
+        if made:
+            game.send_signal(signal.SIGTERM)
+        else:
+            game.kill()
+        game.wait(timeout=120)
+        output.seek(0)
+        out = output.read()
+    print(out)
+    return (game.returncode, out) if made else None
+
+
+def has_header_page(path):
+    """Whether the save file holds the game's header page in the N64's order (tests/dev_boot/save_file.py)."""
+    with open(path, "rb") as f:
+        chip = f.read()
+    for page in range(0, len(chip), PAGE_BYTES):
+        number = struct.unpack(">H", chip[page + 2:page + 4])[0]
+        magic = struct.unpack(">I", chip[page + 0x18:page + 0x1C])[0]
+        if number == HEADER_NUMBER and magic == HEADER_MAGIC:
+            return True
+    return False
+
+
+def program_folder(program, folder):
+    """A folder that holds the program as a player installs it, with the files it reads beside it (links where the
+    file system allows them)."""
+    fresh(folder)
+    build = os.path.dirname(program)
+    for name in (os.path.basename(program), "f3d.o2r", "gamecontrollerdb.txt"):
+        source = os.path.join(build, name)
+        try:
+            os.link(source, os.path.join(folder, name))
+        except OSError:
+            shutil.copy2(source, os.path.join(folder, name))
+    return os.path.join(folder, os.path.basename(program))
+
+
+def player_files_in(folder):
+    return all(os.path.isfile(os.path.join(folder, name)) for name in PLAYER_FILES)
 
 
 def check(step, ok):
@@ -109,16 +202,78 @@ def damage_one_byte(archive):
     print(f"damaged: the byte at {place}, inside the packed bytes of {largest.filename}")
 
 
+def check_steam_exit(program, folder, rom, control=None):
+    """12. Steam's "Exit game": SIGTERM, which SDL turns into a request to quit. The window closes, the run ends, and
+    the save is whole. The control "sigterm-unhandled" asks SDL to leave SIGTERM alone (SDL_NO_SIGNAL_HANDLERS), so
+    that SIGTERM ends the program at once, as before SDL had started: the check must fail."""
+    save = os.path.join(folder, SAVE_FILE)
+    extra_env = {"SDL_NO_SIGNAL_HANDLERS": "1"} if control == "sigterm-unhandled" else {}
+    fresh(folder)
+    code, out = run(program, folder, [rom])
+    stopped = stop_like_steam(program, folder, extra_env) if code == 0 else None
+    check("SIGTERM (Steam's Exit game) after the game made its save: the window closes, the run ends with 0, and the "
+          "save is whole",
+          stopped is not None and stopped[0] == 0 and "the window was closed" in stopped[1]
+          and os.path.getsize(save) == FLASH_BYTES and has_header_page(save) and not os.path.exists(save + ".new"))
+
+
+def check_other_folder(program, folder, rom, control=None):
+    """13. Started by Steam from a folder of its choosing, with no $SHIP_HOME: the program's files go beside the
+    program, nothing into the current folder. The control "dev-boot" starts the developer boot instead, which keeps
+    its error log in the current folder: the check must fail."""
+    start = folder + "_start"
+    installed = program_folder(program, folder + "_program")
+    fresh(start)
+    if control == "dev-boot":
+        env = launch_env(None, window=True)
+        done = subprocess.run([installed, "--dev-boot", str(SAVE_FRAMES), rom], cwd=start, env=env,
+                              stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, timeout=600)
+        print(done.stdout)
+        code = done.returncode
+    else:
+        code, out = run(installed, None, [rom], window=True, cwd=start)
+    in_start = os.listdir(start)
+    print(f"in the current folder: {in_start}")
+    check("no $SHIP_HOME, started from another folder: every file beside the program, none in the current folder",
+          code == 0 and player_files_in(os.path.dirname(installed)) and in_start == [])
+
+
+def check_read_only_program(program, folder, rom, control=None):
+    """14. The program in a folder the player cannot write to, with no $SHIP_HOME: its files go to
+    ~/.local/share/final-mutiny, as the AppImage's launcher would choose, and it says so. The control "ship-home"
+    sets $SHIP_HOME to the program's folder, as a launcher that ignored the rule would: the check must fail."""
+    start = folder + "_start"
+    home = folder + "_home"
+    installed = program_folder(program, folder + "_program")
+    program_dir = os.path.dirname(installed)
+    os.chmod(program_dir, stat.S_IRUSR | stat.S_IXUSR)
+    if os.access(program_dir, os.W_OK):
+        print("SKIP: a program folder that cannot be written to (this user can write to any folder)")
+        return
+    fresh(home)
+    fresh(start)
+    data = os.path.join(home, ".local", "share", "final-mutiny")
+    ship_home = program_dir if control == "ship-home" else None
+    code, out = run(installed, ship_home, [rom], window=True, cwd=start, home=home)
+    check("the program in a folder it cannot write to: every file in ~/.local/share/final-mutiny, and it says so",
+          code == 0 and f"{NOT_WRITABLE} {data}" in out and player_files_in(data) and os.listdir(start) == []
+          and len(os.listdir(program_dir)) == 3)
+
+
+CONTROLS = {"sigterm-unhandled": check_steam_exit, "dev-boot": check_other_folder, "ship-home": check_read_only_program}
+
+
 def written_again(code, out, archive, why):
     return (code == 0 and UNUSABLE in out and why in out and WRITING in out and FROM_ARCHIVE in out and BOOTED in out
             and os.path.isfile(archive) and not os.path.exists(archive + ".part"))
 
 
 def main():
-    if len(sys.argv) != 4:
-        print("usage: check.py PROGRAM FOLDER ROM")
+    if len(sys.argv) not in (4, 5) or (len(sys.argv) == 5 and sys.argv[4] not in CONTROLS):
+        print("usage: check.py PROGRAM FOLDER ROM [" + "|".join(CONTROLS) + "]")
         return 2
     program, folder = os.path.abspath(sys.argv[1]), os.path.abspath(sys.argv[2])
+    control = sys.argv[4] if len(sys.argv) == 5 else None
     rom = os.path.abspath(os.environ.get("FM_ROM") or sys.argv[3])
     if not sys.platform.startswith("linux"):
         print("SKIP: LibUltraShip reads SHIP_HOME on Linux only")
@@ -129,6 +284,10 @@ def main():
     archive = os.path.join(folder, ARCHIVE)
     locked = os.path.join(folder + "_locked")
     try:
+        if control is not None:
+            # A control runs its step alone, with what it plants; check() ends the program when the step fails.
+            CONTROLS[control](program, folder, rom, control)
+            return 0
         fresh(folder)
         code, out = run(program, folder, [])
         check("no ROM anywhere: the program says where to put it, ends with 1 and writes nothing",
@@ -171,9 +330,9 @@ def main():
             print("SKIP: a folder that cannot be written to (this user can write to any folder)")
         else:
             code, out = run(program, locked, [rom])
-            check("a folder that cannot be written to: the game runs from the ROM and the program says why",
-                  code == 0 and "could not be written" in out and "runs from the ROM this time" in out
-                  and FROM_ROM in out and BOOTED in out and not os.path.exists(os.path.join(locked, ARCHIVE)))
+            check("$SHIP_HOME a folder that cannot be written to: the program says so and stops, before the ROM",
+                  code == 1 and f"cannot write to its folder {locked}" in out and "ROM:" not in out
+                  and os.listdir(locked) == [])
 
         other = os.path.join(folder, "other.z64")
         with open(other, "wb") as f:
@@ -189,16 +348,36 @@ def main():
             save = os.path.join(folder, SAVE_FILE)
             check("the game in its window: from the archive, its save, log and settings in the folder",
                   code == 0 and FROM_ARCHIVE in out and f"Stopped after {SAVE_FRAMES} frames (--frames)" in out
-                  and os.path.isfile(save) and os.path.getsize(save) == FLASH_BYTES
-                  and os.path.isfile(os.path.join(folder, "logs", "final-mutiny.log"))
-                  and os.path.isfile(os.path.join(folder, "final-mutiny.cfg.json")))
+                  and os.path.isfile(save) and os.path.getsize(save) == FLASH_BYTES and has_header_page(save)
+                  and player_files_in(folder))
+            with open(save, "rb") as f:
+                saved = f.read()
+
+            # A new version of the program, put in the same folder: its archive format differs, so the archive is
+            # written again from the ROM the player left beside it, and the save is read and kept.
+            change_stamp(archive, lambda text: re.sub(r"format \d+", "format 9999", text))
+            beside = os.path.join(folder, "No Mercy.z64")
+            os.symlink(rom, beside)
+            code, out = run(program, folder, [], window=True)
+            os.remove(beside)
+            with open(save, "rb") as f:
+                kept = f.read() == saved
+            check("a new version in the same folder: the archive is written again, the save is read and kept",
+                  code == 0 and WRITING in out and FROM_ARCHIVE in out and f"save: read {save}" in out and kept)
+
+            check_steam_exit(program, folder, rom)
+            check_other_folder(program, folder, rom)
+            check_read_only_program(program, folder, rom)
     finally:
-        if os.path.isdir(locked):
-            os.chmod(locked, stat.S_IRWXU)
-        shutil.rmtree(locked, ignore_errors=True)
-        shutil.rmtree(folder, ignore_errors=True)
+        for left in (locked, folder + "_program"):
+            if os.path.isdir(left):
+                os.chmod(left, stat.S_IRWXU)
+        for left in (locked, folder, folder + "_program", folder + "_start", folder + "_home"):
+            shutil.rmtree(left, ignore_errors=True)
     print("PASS: the player's launch writes the game's archive once, starts from it after, writes it again when it "
-          "cannot be used, runs from the ROM when it cannot be written, and keeps its files in its folder")
+          "cannot be used or a new version needs it, stops when its folder cannot be written, keeps every file in its "
+          "folder (beside the program, or ~/.local/share/final-mutiny when that cannot be written) and its save across "
+          "versions and Steam's SIGTERM")
     return 0
 
 

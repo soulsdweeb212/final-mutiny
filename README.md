@@ -24,6 +24,26 @@ you must supply your own legally obtained copy of the game's ROM; on its first s
 Final Mutiny is a fan project. It is not affiliated with or endorsed by THQ, AKI Corporation, Nintendo, WWE or any
 other rights holder of the game. All trademarks belong to their owners.
 
+## Playing on Linux or a Steam Deck
+
+Releases are on the repository's [Releases page](https://github.com/soulsdweeb212/final-mutiny/releases): one file,
+`FinalMutiny-vX.Y.Z-x86_64.AppImage`, for Linux systems with glibc 2.39 or newer (SteamOS 3.7 and later, Ubuntu 24.04,
+Fedora 40, Debian 13, Arch). There is no Windows release yet.
+
+**Linux:** put the AppImage and your ROM (any name ending in `.z64`, `.n64` or `.v64`) in a folder of their own, make
+the AppImage executable (`chmod +x FinalMutiny-*.AppImage`) and start it. The first start writes the game's archive,
+`nomercy.o2r`, from the ROM into that folder; keep the ROM there, as a newer version may need it to write the archive
+again. The save (`final-mutiny.flash`), the settings and the logs are kept in the same folder, so keep them when you
+put a newer AppImage there. If the folder cannot be written to, they go in `~/.local/share/final-mutiny`, and the
+program says so.
+
+**Steam Deck:** do the same in Desktop Mode (for example in `~/Games/FinalMutiny`; Properties, Permissions, "Is
+executable" makes the AppImage executable), then add the AppImage to Steam with "Add a Non-Steam Game", without a
+compatibility tool. In Game Mode the game fills the screen (4:3, black bars at the sides), the Deck's own controls play
+controller 1 with no keyboard, and the Steam button's "Exit game" quits and keeps the save.
+
+[docs/CI.md](docs/CI.md#releases) says what is in a release and how one is made.
+
 ## The supported ROM
 
 Only one version of the game is supported: the North American release, 32 MiB, with the SHA-1 checksum
@@ -296,8 +316,9 @@ toolbar. Visual Studio uses the same presets, and debugs with gdb inside WSL.
 
 ## Continuous integration
 
-After every push, GitHub builds and tests the port on Linux (GCC) and on Windows (clang-cl), and checks hello's
-picture on both. [docs/CI.md](docs/CI.md) explains how it works, what each step does, how to run the same steps on your
+After every push, GitHub builds and tests the port on Linux (GCC) and on Windows (clang-cl), and checks hello's picture
+on both; a second Linux job builds it with the game's code from the decompilation and runs its tests. A version tag
+builds a release. [docs/CI.md](docs/CI.md) explains how it works, what each step does, how to run the same steps on your
 own computer (including a native Windows build), and how to add to it.
 
 ## LibUltraShip and its patches
@@ -341,7 +362,8 @@ The code in this repository is MIT licensed (see [LICENSE](LICENSE)). Parts of i
 Copyright (c) 2026 soulsdweeb212); each such file says so at its top.
 
 The programs are built with LibUltraShip and its Fast3D renderer (MIT), SDL3 (zlib licence), Dear ImGui (MIT) and the
-other libraries LibUltraShip uses, each licensed by its authors; their notices will ship with the releases.
+other libraries LibUltraShip uses, each licensed by its authors; a release carries their notices in
+`THIRD-PARTY-NOTICES.txt` ([docs/CI.md](docs/CI.md#releases)).
 `lib/SDL_GameControllerDB` holds SDL_GameControllerDB's list of game pads (zlib licence, its `LICENSE` beside it), which
 the build copies beside the programs as `gamecontrollerdb.txt` and `gamecontrollerdb.LICENSE.txt`.
 

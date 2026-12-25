@@ -487,6 +487,33 @@ if(BUILD_TESTING)
     add_test(NAME rom_missing COMMAND final-mutiny ${CMAKE_BINARY_DIR}/no-rom-here.z64 --headless)
     set_tests_properties(rom_missing PROPERTIES PASS_REGULAR_EXPRESSION "no-rom-here\\.z64: file not found")
 
+    # The decompilation's kept lists of game files against the lists its tool works out now (cmake/game_files.cmake):
+    # CI and the releases have no ROM and compile the kept lists, so one out of date would give them another program.
+    # Added only where the tool ran. The control compares a kept list with a copy that lacks its first file.
+    get_property(fm_lists_checked GLOBAL PROPERTY FM_GAME_FILES_CHECKED)
+    foreach(entry IN LISTS fm_lists_checked)
+        string(REPLACE "|" ";" entry "${entry}")
+        list(GET entry 0 list_set)
+        list(GET entry 1 kept_list)
+        list(GET entry 2 tool_list)
+        add_test(NAME game_files_kept_${list_set} COMMAND ${CMAKE_COMMAND} -E compare_files ${kept_list} ${tool_list})
+    endforeach()
+    if(fm_lists_checked)
+        list(GET fm_lists_checked 0 entry)
+        string(REPLACE "|" ";" entry "${entry}")
+        list(GET entry 1 kept_list)
+    endif()
+    if(fm_lists_checked AND EXISTS ${kept_list})
+        file(STRINGS ${kept_list} shortened_list ENCODING UTF-8)
+        list(REMOVE_AT shortened_list 0)
+        list(JOIN shortened_list "\n" shortened_text)
+        set(shortened_file ${FM_GAME_FILES_DIR}/kept_list_shortened.txt)
+        file(WRITE ${shortened_file} "${shortened_text}\n")
+        add_test(NAME game_files_kept_detects_change
+                 COMMAND ${CMAKE_COMMAND} -E compare_files ${kept_list} ${shortened_file})
+        set_tests_properties(game_files_kept_detects_change PROPERTIES WILL_FAIL ON)
+    endif()
+
     if(FM_GAME_CODE)
         # The game's ROM loader on the user's ROM (tests/rom_loader/main.c says what it checks). It needs the ROM, so
         # it is built only with game code, and CTest reports it as skipped when it finds no ROM (exit code 77).
@@ -585,15 +612,30 @@ if(FM_BUILD_HELLO)
         target_sources(final-mutiny PRIVATE src/first_launch.cpp)
         target_link_libraries(final-mutiny PRIVATE fm_window)
         target_compile_definitions(final-mutiny PRIVATE FM_WINDOW FM_PLAYER_LAUNCH)
+        # The release job greps this line (.github/workflows/release.yml), to be sure its program is the whole game.
+        message(STATUS "Game code: final-mutiny is the player's program, with the whole game (${fm_boot_count} game "
+                       "files)")
         if(BUILD_TESTING AND Python3_FOUND)
             # The player's launch (tests/first_launch/check.py says what it checks): no ROM, the first launch, the next,
             # archives that cannot be used, a folder that cannot be written to, a ROM that is not the supported one, and
-            # the game in its window with its files in its folder. Skipped (77) without the ROM or off Linux.
+            # the game in its window with every file in its folder, a new version, Steam's SIGTERM, another current
+            # folder and a read-only program folder. Skipped (77) without the ROM or off Linux. Each control plants a
+            # fault that its step must find.
+            set(first_launch_check ${Python3_EXECUTABLE} -B ${PROJECT_SOURCE_DIR}/tests/first_launch/check.py
+                                   $<TARGET_FILE:final-mutiny>)
             add_test(NAME first_launch
-                     COMMAND ${Python3_EXECUTABLE} -B ${PROJECT_SOURCE_DIR}/tests/first_launch/check.py
-                             $<TARGET_FILE:final-mutiny> ${CMAKE_BINARY_DIR}/first_launch_home
-                             ${FM_DECOMP_DIR}/baserom.z64)
+                     COMMAND ${first_launch_check} ${CMAKE_BINARY_DIR}/first_launch_home ${FM_DECOMP_DIR}/baserom.z64)
             set_tests_properties(first_launch PROPERTIES SKIP_RETURN_CODE 77 TIMEOUT 900)
+            foreach(control sigterm-unhandled:SIGTERM dev-boot:no..SHIP_HOME,.started.from ship-home:the.program.in.a)
+                string(REPLACE ":" ";" control ${control})
+                list(GET control 0 name)
+                list(GET control 1 message)
+                add_test(NAME first_launch_${name}
+                         COMMAND ${first_launch_check} ${CMAKE_BINARY_DIR}/first_launch_${name}
+                                 ${FM_DECOMP_DIR}/baserom.z64 ${name})
+                set_tests_properties(first_launch_${name} PROPERTIES SKIP_RETURN_CODE 77 TIMEOUT 600
+                                     PASS_REGULAR_EXPRESSION "FAIL: ${message}")
+            endforeach()
         endif()
     endif()
 

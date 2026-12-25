@@ -3,7 +3,8 @@
  *
  * The port runs from the game's archive (src/archive.h), which it writes itself, once, from the player's ROM, into the
  * folder it keeps its files in: LibUltraShip's app folder (Ship::Context::GetAppDirectoryPath), which is the folder
- * that holds the program, or $SHIP_HOME on Linux. The port's logs, settings and save file are kept there too.
+ * that holds the program, or $SHIP_HOME on Linux (first_launch_choose_folder, below, sets it when the program's folder
+ * cannot be written to). The port's logs, settings and save file are kept there too, never in the current folder.
  *
  * 1. With a ROM given (the first argument, or $FM_ROM): that ROM is loaded and checked. The archive is written from it
  *    when the folder has none, or has one that cannot be used (written in another format, from another ROM, or
@@ -12,8 +13,8 @@
  *    name ending in .z64, .n64 or .v64, in the folder, in the program's folder and in the current folder, then (builds
  *    made beside the decompilation) the decompilation's baserom.z64; the first one that is the supported ROM is used as
  *    in 1. For the tests, $FM_NO_DECOMP_ROM (any value) leaves the decompilation's baserom.z64 out of the search.
- * 3. When the archive cannot be written (a folder the port cannot write to, a full disk), the game runs from the ROM
- *    this time, and the port says why.
+ * 3. When the archive cannot be written (a full disk), the game runs from the ROM this time, and the port says why. A
+ *    folder the port cannot write to at all stops the player's launch first (first_launch_choose_folder).
  *
  * Adapted from Turnbuckle Dive's src/first_launch.h (MIT, Copyright (c) 2026 soulsdweeb212). */
 #ifndef FM_FIRST_LAUNCH_H
@@ -24,6 +25,15 @@
 #ifdef __cplusplus
 extern "C" {
 #endif
+
+/* Chooses the folder for the port's files before anything uses it, and says which it is ("Folder: ..."). On Linux,
+ * when $SHIP_HOME is not set and the program's folder cannot be written to (a program installed where the player
+ * cannot write), it sets $SHIP_HOME to ${XDG_DATA_HOME:-~/.local/share}/final-mutiny, as the AppImage's launcher
+ * (packaging/AppRun) does for the AppImage's folder. Either way it tells the player where the files went: in a message
+ * box (first_launch_tell's way) on the start that writes the archive there, printed on the others. Returns 1, or 0
+ * when the chosen folder cannot be written to either ($SHIP_HOME naming such a folder), after telling the player: the
+ * game cannot keep its archive, save, settings or logs, so the player's launch stops (exit code 1). */
+int first_launch_choose_folder(void);
 
 /* Opens the game's data as above, into rom. rom_arg is the ROM given on the command line, or NULL. Returns:
  * - ROM_OK: rom is the archive's ROM image (rom->sparse is set), or the ROM itself when the archive could not be

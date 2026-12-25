@@ -28,6 +28,11 @@ namespace {
 // The supported ROM's size, 32 MiB; a file of any other size is never it, so the search reads no other file.
 constexpr std::uintmax_t kRomSize = 0x2000000;
 
+#ifdef __linux__
+// The port's folder under the user's data folder, as packaging/AppRun names it.
+constexpr const char* kDataFolderName = "final-mutiny";
+#endif
+
 std::string sShown; // the file first_launch_open shows the player (its *shown)
 bool sBoxes;        // first_launch_boxes: messages are also shown in a message box
 
@@ -153,7 +158,92 @@ void SayArchiveUnusable(const std::string& archive, const char* why) {
     }
 }
 
+// Whether the program can make files in folder: it makes one and removes it again. A folder that is not there yet is
+// made first.
+bool CanWriteIn(const fs::path& folder) {
+    std::error_code ec;
+
+    fs::create_directories(folder, ec);
+    const fs::path probe = folder / ".final-mutiny-write-check";
+    std::FILE* file = std::fopen(probe.string().c_str(), "wb");
+    if (file == nullptr) {
+        return false;
+    }
+    std::fclose(file);
+    fs::remove(probe, ec);
+    return true;
+}
+
+#ifdef __linux__
+// The folder for the port's files when the program's own folder cannot be written: ${XDG_DATA_HOME:-~/.local/share}
+// /final-mutiny, as the AppImage's launcher (packaging/AppRun) chooses it. Empty when there is no home folder.
+fs::path DataFolder() {
+    const char* dataHome = std::getenv("XDG_DATA_HOME");
+    const char* home = std::getenv("HOME");
+
+    // The XDG rule: a relative $XDG_DATA_HOME is ignored.
+    if (dataHome != nullptr && dataHome[0] == '/') {
+        return fs::path(dataHome) / kDataFolderName;
+    }
+    if (home != nullptr && home[0] != '\0') {
+        return fs::path(home) / ".local" / "share" / kDataFolderName;
+    }
+    return {};
+}
+#endif
+
 } // namespace
+
+extern "C" int first_launch_choose_folder(void) {
+    // The folder the player put the program in, when it cannot be written to and the port's files go elsewhere.
+    fs::path unwritable;
+#ifdef __linux__
+    // LibUltraShip's app folder is $SHIP_HOME on Linux, when it is set; else the program's folder.
+    const char* shipHome = std::getenv("SHIP_HOME");
+    const char* appImage = std::getenv("APPIMAGE"); // set by an AppImage's runtime: the AppImage file
+    if (shipHome == nullptr || shipHome[0] == '\0') {
+        const fs::path programFolder = Ship::Context::GetAppBundlePath();
+        const fs::path dataFolder = DataFolder();
+
+        // An empty $SHIP_HOME counts as not set, as in packaging/AppRun; LibUltraShip would take it as the folder "".
+        unsetenv("SHIP_HOME");
+        if (!CanWriteIn(programFolder) && !dataFolder.empty()) {
+            setenv("SHIP_HOME", dataFolder.string().c_str(), 1);
+            unwritable = programFolder;
+        }
+    } else if (appImage != nullptr && appImage[0] != '\0') {
+        // The AppImage's launcher (packaging/AppRun) has made the same choice for the AppImage's folder.
+        const fs::path appImageFolder = fs::path(appImage).parent_path();
+
+        if (!SameFile(appImageFolder, shipHome) && !CanWriteIn(appImageFolder)) {
+            unwritable = appImageFolder;
+        }
+    }
+#endif
+    const fs::path folder = Ship::Context::GetAppDirectoryPath();
+    std::printf("Folder: %s\n", folder.string().c_str());
+    if (!CanWriteIn(folder)) {
+        const std::string text = "Final Mutiny cannot write to its folder " + folder.string() +
+                                 ", so it cannot keep the game's archive, your save, its settings or its logs there. "
+                                 "Move the program to a folder you can write to, or set SHIP_HOME to one.";
+        Tell(text, SDL_MESSAGEBOX_ERROR);
+        return 0;
+    }
+    if (!unwritable.empty()) {
+        const std::string text = "The folder " + unwritable.string() + " cannot be written to, so the game keeps "
+                                 "its archive, your save, its settings and its logs in " + folder.string() + ".";
+        std::error_code ec;
+        const bool firstTime = !fs::exists(folder / FM_ARCHIVE_NAME, ec);
+
+        // Shown once, on the start that writes the archive there; printed on every start.
+        if (firstTime) {
+            Tell(text, SDL_MESSAGEBOX_INFORMATION);
+        } else {
+            std::printf("%s\n", text.c_str());
+        }
+    }
+    return 1;
+}
 
 extern "C" RomStatus first_launch_open(const char* rom_arg, Rom* rom, const char** shown) {
     const fs::path appFolder = Ship::Context::GetAppDirectoryPath();

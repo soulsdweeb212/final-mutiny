@@ -30,6 +30,8 @@ imgui.ini
 logs/
 # The viewer's screenshots and check references hold the game's data from your ROM
 *.png
+# but the AppImage's icon is the port's own picture (packaging/make_icon.py draws it)
+!packaging/final-mutiny.png
 viewer_ref*.json
 # So do the display lists of captured frames (--capture) and the men's logs (--men-log)
 dl_[0-9]*.txt
@@ -50,3 +52,6 @@ CMakeUserPresets.json
 # Python
 __pycache__/
 *.pyc
+
+# Tools that tools/make_appimage.sh downloads
+tools/.cache/

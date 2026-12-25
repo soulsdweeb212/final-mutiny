@@ -30,30 +30,13 @@ fm_strict(fm_game_vars)
 target_link_libraries(fm_game_vars PUBLIC fm_core)
 
 # The game files of a match, compiled in place from the decompilation: those that a match reaches from its start, and
-# all of overlay 4. The decompilation's tools/port_filelist.py works out the list (its docs/port.md says how). It also
-# writes the paths of every file it read, and CMake configures again when one of those changes, so the list always
-# follows the decompilation. The tool reads data that the decompilation's own build extracts from the ROM, so that build
-# must have run once.
-set(fm_match_list ${fm_vars_dir}/match_files.txt)
-set(fm_match_depends ${fm_vars_dir}/match_depends.txt)
-execute_process(
-    COMMAND ${Python3_EXECUTABLE} -B ${FM_DECOMP_DIR}/tools/port_filelist.py --decomp ${FM_DECOMP_DIR} --set match
-            --output ${fm_match_list} --depends ${fm_match_depends}
-    WORKING_DIRECTORY ${FM_DECOMP_DIR}
-    RESULT_VARIABLE fm_match_result
-    OUTPUT_QUIET
-    ERROR_VARIABLE fm_match_error)
-if(NOT fm_match_result EQUAL 0)
-    # The next build configures again, so a run of the decompilation's build is enough to mend it.
-    set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS
-        ${FM_DECOMP_DIR}/build.json ${FM_DECOMP_DIR}/tools/port_filelist.py)
-    message(WARNING "Match: not built. The decompilation's tools/port_filelist.py could not list its files (run the "
-                    "decompilation's build.py once if its build folder is missing):\n${fm_match_error}")
+# all of overlay 4 (cmake/game_files.cmake says where the list comes from).
+include(cmake/game_files.cmake)
+fm_game_files(match fm_match_files fm_match_list)
+if(NOT fm_match_files)
+    message(STATUS "Match: not built (no list of its game files)")
     return()
 endif()
-file(STRINGS ${fm_match_list} fm_match_files ENCODING UTF-8)
-file(STRINGS ${fm_match_depends} fm_match_watch ENCODING UTF-8)
-set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS ${fm_match_watch})
 list(LENGTH fm_match_files fm_match_count)
 list(TRANSFORM fm_match_files PREPEND ${FM_DECOMP_DIR}/)
 message(STATUS "Match: compiled from ${fm_match_count} game files")

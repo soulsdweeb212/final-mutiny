@@ -1,0 +1,8 @@
+[Desktop Entry]
+Type=Application
+Name=Final Mutiny
+Comment=A native PC port; needs your own ROM of the game
+Exec=final-mutiny
+Icon=final-mutiny
+Categories=Game;
+Terminal=false
