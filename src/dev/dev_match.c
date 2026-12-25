@@ -30,7 +30,6 @@
 #include "dev/dev_match.h"
 
 #include <errno.h>
-#include <pthread.h>
 #ifdef __linux__
 #include <sched.h>
 #endif
@@ -57,6 +56,14 @@
 #include "overlay.h"
 #include "res_log.h"
 #include "slots.h"
+
+/* The watchdog's thread, and stay_on_one_core's one core: Windows' own functions there, POSIX threads elsewhere. */
+#ifdef _WIN32
+#define WIN32_LEAN_AND_MEAN
+#include <windows.h>
+#else
+#include <pthread.h>
+#endif
 
 /* ---- The game ---- */
 
@@ -175,7 +182,6 @@ static void fail(const char *what) {
 static atomic_uint g_alive;
 static atomic_int g_in_window; /* 1 while the window has the program, which may take as long as the player likes */
 static atomic_int g_watch_ends;
-static pthread_t g_watchdog;
 
 /* The game has loaded or drawn something, waited for a retrace or read the controllers. */
 static void step(void) {
@@ -186,17 +192,31 @@ static void step(void) {
     }
 }
 
-static void *watch(void *unused) {
+#ifdef _WIN32
+static HANDLE g_watchdog;
+
+static void sleep_a_tenth(void) {
+    Sleep(100);
+}
+#else
+static pthread_t g_watchdog;
+
+static void sleep_a_tenth(void) {
+    const struct timespec pause = { 0, 100000000 };
+
+    nanosleep(&pause, NULL);
+}
+#endif
+
+static void watch(void) {
     unsigned last = atomic_load(&g_alive);
     unsigned still = 0;
     unsigned tick;
 
-    (void)unused;
     for (tick = 1; !atomic_load(&g_watch_ends); tick++) {
-        const struct timespec pause = { 0, 100000000 }; /* a tenth, so that a run ends without a wait */
         unsigned now;
 
-        nanosleep(&pause, NULL);
+        sleep_a_tenth(); /* a tenth, so that a run ends without a wait */
         if (tick % 10 != 0) {
             continue;
         }
@@ -207,8 +227,40 @@ static void *watch(void *unused) {
             crash_report_hang(WATCHDOG_SECONDS);
         }
     }
+}
+
+/* Starts the watchdog's thread (0 if the system gives none), and waits for it to end once g_watch_ends is set. */
+#ifdef _WIN32
+static DWORD WINAPI watchdog_main(LPVOID unused) {
+    (void)unused;
+    watch();
+    return 0;
+}
+
+static int watchdog_start(void) {
+    g_watchdog = CreateThread(NULL, 0, watchdog_main, NULL, 0, NULL);
+    return g_watchdog != NULL;
+}
+
+static void watchdog_join(void) {
+    WaitForSingleObject(g_watchdog, INFINITE);
+    CloseHandle(g_watchdog);
+}
+#else
+static void *watchdog_main(void *unused) {
+    (void)unused;
+    watch();
     return NULL;
 }
+
+static int watchdog_start(void) {
+    return pthread_create(&g_watchdog, NULL, watchdog_main, NULL) == 0;
+}
+
+static void watchdog_join(void) {
+    pthread_join(g_watchdog, NULL);
+}
+#endif
 
 /* ---- The matches ---- */
 
@@ -756,6 +808,12 @@ static void stay_on_one_core(void) {
         CPU_SET(core, &cores);
         sched_setaffinity(0, sizeof(cores), &cores); /* without it the match only takes longer */
     }
+#elif defined(_WIN32)
+    /* Windows: a thread made later does not take its maker's core, so the whole program goes on the one core, the
+     * watchdog too, which wakes only ten times a second. */
+    const DWORD core = GetCurrentProcessorNumber();
+
+    SetProcessAffinityMask(GetCurrentProcess(), (DWORD_PTR)1 << core); /* without it the match only takes longer */
 #endif
 }
 
@@ -840,7 +898,7 @@ int dev_match_run(const Rom *rom, const DevMatchOptions *options) {
     port_overlay_set_hook(on_overlay);
     game_sdk_set_hooks(&hooks);
     game_sdk_set_idle_random(options->no_idle_random ? NULL : func_80036110);
-    if (pthread_create(&g_watchdog, NULL, watch, NULL) != 0) {
+    if (!watchdog_start()) {
         port_fatal("dev-match: the system gives no thread for the watchdog");
     }
 
@@ -853,7 +911,7 @@ int dev_match_run(const Rom *rom, const DevMatchOptions *options) {
     timespec_get(&end, TIME_UTC);
 
     atomic_store(&g_watch_ends, 1);
-    pthread_join(g_watchdog, NULL);
+    watchdog_join();
     game_sdk_set_idle_random(NULL);
     game_sdk_set_hooks(NULL);
     port_overlay_set_hook(NULL);

@@ -2,9 +2,10 @@
 
 Every time anyone pushes to GitHub (any branch) or opens a pull request, GitHub builds Final Mutiny on machines it lends
 us, running Ubuntu Linux and Windows. On each it runs the tests and opens hello's window to check its picture, and a
-second Linux machine builds it with the game's code from the decompilation, as a release does, and runs its tests. This
-is called continuous integration, or CI. It catches mistakes that only show up on the other system, and it proves that
-the code in the repository builds from nothing, without anything that happens to be installed on your own computer.
+second machine of each system builds it with the game's code from the decompilation, as a release does, and runs its
+tests. This is called continuous integration, or CI. It catches mistakes that only show up on the other system, and it
+proves that the code in the repository builds from nothing, without anything that happens to be installed on your own
+computer.
 
 Everything CI does is in [.github/workflows/ci.yml](../.github/workflows/ci.yml), and every step there has a comment.
 CI uses the same CMake presets as a build on your own computer (see [CMakePresets.json](../CMakePresets.json)), so the
@@ -29,8 +30,8 @@ out like an outline: what is indented under a line belongs to that line. The ind
 of ours, and it is thrown away when the job ends. So if the project builds there, it does not depend on anything that
 happens to be installed on one person's computer.
 
-**Jobs and steps.** The file has three *jobs*, `linux`, `linux-game` and `windows`. They run at the same time, each on
-its own runner.
+**Jobs and steps.** The file has four *jobs*, `linux`, `linux-game`, `windows` and `windows-game`. They run at the
+same time, each on its own runner.
 A job is a list of *steps* that run in order, top to bottom. A step is one of two kinds:
 
 - `run:` types a command into the runner's terminal (bash on Linux, PowerShell on Windows), for example
@@ -51,15 +52,15 @@ command whose exit code matters has a step of its own, or is checked by the step
 
 1. You push a commit (from VS Code, or with `git push`).
 2. GitHub reads `.github/workflows/ci.yml` and sees that `push` is one of its triggers.
-3. It starts three fresh runners, two Linux and one Windows.
+3. It starts four fresh runners, two Linux and two Windows.
 4. On each, the steps run in order: get the code, install the tools, configure, build, run the tests, check hello's
    picture.
 5. Each job ends green or red. The commit gets a green tick only if all are green, and the README badge shows the
    result of the latest run on `main`.
 
 **The cache.** Because runners are thrown away, anything built in one run is lost. The Windows job therefore saves
-vcpkg's built libraries in GitHub's storage right after the Configure step and restores them at the start of the next
-run, so they are not built every time.
+vcpkg's built libraries in GitHub's storage right after the Configure step, and both Windows jobs restore them at the
+start of the next run, so they are not built every time.
 
 **Safety.** The workflow needs no passwords or keys, and `permissions: contents: read` means it can only read the code.
 No ROM or file from the game may ever be in the repository, so none can reach CI.
@@ -68,7 +69,8 @@ No ROM or file from the game may ever be in the repository, so none can reach CI
 
 - The badge at the top of the README says "passing" (green) or "failing" (red) for the latest run on `main`.
 - On GitHub, the **Actions** tab lists every run. Click a run, then a job ("Linux (GCC)", "Linux (GCC), with the
-  game's code" or "Windows (clang-cl)"), then a step to see what it printed.
+  game's code", "Windows (clang-cl)" or "Windows (clang-cl), with the game's code"), then a step to see what it
+  printed.
 - **Run workflow** (on the Actions tab, after choosing "CI" on the left) starts a run by hand.
 - From a terminal, GitHub's `gh` tool (`sudo apt install gh`, then `gh auth login` once) shows the same:
   `gh run list` lists the latest runs with their numbers, `gh run watch` follows one live, and
@@ -153,15 +155,28 @@ before pushing.
 11. *Show LibUltraShip's log*, only when a step failed. On Windows, LibUltraShip writes its messages to
    `logs/hello.log` beside hello rather than to the step's output, so this step prints that file.
 
+**Windows (clang-cl), with the game's code**, on Windows Server 2022: what a release builds for Windows, without the
+ROM. Its steps are the Windows job's 1 to 8, with the decompilation's `port-groundwork` branch beside the code in
+`source`, as in "Linux (GCC), with the game's code": configure must print
+`Game code: final-mutiny is the player's program, with the whole game (N game files)`, the build compiles the game's C
+with clang-cl, and the tests that need no ROM run. It restores vcpkg's zips but leaves saving them to the other job.
+A few tests are left out on Windows, where what they look at does not exist: `game_vars` and its controls (they read
+the program's symbols with nm, and a Windows program keeps them in its .pdb), `dev_match_pipe` and
+`dev_match_keeps_files` (a shell, `/dev/stdin`, symbolic links and POSIX file rights), `dev_match_window_no_screen`
+(`SDL_VIDEO_DRIVER=none` does not stop the DirectX 11 window), the gdb tests, and the Linux-only ones that Linux CI
+runs anyway (the crash report's functions, `first_launch`, one core, closing by a signal).
+
 **Why clang-cl.** clang-cl is Clang with Visual Studio's options, libraries and linker, and it comes with Visual Studio
 as the "C++ Clang Compiler for Windows". The game's C, compiled from the decompilation, needs GNU C and Clang's
-options, which Visual Studio's own compiler (cl) does not take. (Builds with game code are Linux-only for now: the
-game's settings are not yet written in the form clang-cl takes them.) CMake uses one compiler family per build,
-so clang-cl compiles everything, LibUltraShip and the port's C++ too, and CI builds what a release will build.
+options, which Visual Studio's own compiler (cl) does not take; clang-cl takes them when each has `/clang:` before it,
+so `fm_game_code()` in `CMakeLists.txt` gives the game's C the same settings on Windows as on Linux. CMake uses one
+compiler family per build, so clang-cl compiles everything, LibUltraShip and the port's C++ too, and CI builds what a
+release will build. With Visual Studio's own cl, configure leaves the game's code out and says so.
 
-**Why RelWithDebInfo.** In a Debug build LibUltraShip moves the program's output to a console window of its own, and
-CI would not see what hello prints. Some of LibUltraShip's errors on Windows open a message box; on CI nobody can close
-it, so such a run ends at the step's time limit.
+**Why RelWithDebInfo.** It is what a release builds. (In a Debug build LibUltraShip moved a program's output to a
+console window of its own, where CI would not see what hello prints; patch 0015 keeps a console program's output where
+it was.) Some of LibUltraShip's errors on Windows open a message box; on CI nobody can close it, so such a run ends at
+the step's time limit.
 
 ## Running the same steps on your own computer
 
@@ -191,10 +206,10 @@ To draw on the CPU as CI's Linux runner does, with no sound device, start hello 
 `GALLIUM_DRIVER=llvmpipe SDL_AUDIO_DRIVER=dummy ./hello --check --frames 30`.
 
 **Windows**: install Visual Studio 2022 with the "Desktop development with C++" workload and, among that workload's
-optional parts, "C++ Clang Compiler for Windows" (that is clang-cl); and Git for Windows. A Windows build needs its own
-clone on the Windows side: a copy inside WSL cannot be built from Windows. Open the "x64 Native Tools Command Prompt for
-VS 2022" (Start menu, Visual Studio 2022 folder; it sets up the 64-bit tools, which the "Developer PowerShell" does not)
-and run:
+optional parts, "C++ Clang Compiler for Windows" (that is clang-cl); Git for Windows; and Python 3, for builds with the
+game's code. A Windows build needs its own clone on the Windows side: a copy inside WSL cannot be built from Windows.
+Open the "x64 Native Tools Command Prompt for VS 2022" (Start menu, Visual Studio 2022 folder; it sets up the 64-bit
+tools, which the "Developer PowerShell" does not) and run:
 
 ```
 git clone --recursive https://github.com/soulsdweeb212/final-mutiny.git C:\src\final-mutiny
@@ -207,7 +222,11 @@ cd build\windows-relwithdebinfo && hello.exe --check --frames 30
 
 The first configure downloads vcpkg into `build\_vcpkg` and builds the libraries, which takes a few minutes. Deleting
 the `build` folder deletes them too. On a PC that has OpenGL, hello draws with it; CI's runner has none, so there it
-draws with DirectX 11.
+draws with DirectX 11. This builds what the first Windows job builds, without the game's code. For the whole game, as
+the second job and the releases build it, clone the decompilation beside the repository first
+(`git clone --branch port-groundwork https://github.com/soulsdweeb212/wwf-no-mercy.git C:\src\source`), and set
+`FM_ROM` to your ROM's path (`set FM_ROM=C:\path\to\your.z64`) to run the tests that need it too. The README's
+"Building on Windows" does the same in Visual Studio.
 
 ## Adding to CI, or setting it up from nothing
 
@@ -290,16 +309,16 @@ git push -u origin ci-change
 ## Releases
 
 A release is what a player downloads from the repository's Releases page: the player's program, `final-mutiny`, built
-with the whole game's code, in one Linux file (an AppImage) that also runs on a Steam Deck, and nothing of the game's
-data. The player brings their own ROM; on its first launch the program writes the game's archive `nomercy.o2r` from it
-([GAME_CODE.md](GAME_CODE.md)), and from then on runs from that.
+with the whole game's code, in one Linux file (an AppImage) that also runs on a Steam Deck and in a zip for Windows,
+and nothing of the game's data. The player brings their own ROM; on its first launch the program writes the game's
+archive `nomercy.o2r` from it ([GAME_CODE.md](GAME_CODE.md)), and from then on runs from that.
 
 The recipe is [.github/workflows/release.yml](../.github/workflows/release.yml). It runs when a tag whose name starts
 with `v` is pushed. First, on a Linux runner of its own, it runs the call check over the game files `final-mutiny`
 compiles (the decompilation's `tools/port_calls.py`, its `docs/port.md` says how it works): a call that would crash or
 pass a wrong value on a PC, and that the decompilation's `port/calls_allow.txt` does not list, stops the release
-before the AppImage is made. The runner has no ROM, so the checker reads the tables of function addresses in the
-game's data from the decompilation's `port/call_tables_boot.txt`. Then, on another Linux runner, it:
+before the AppImage or the zip is made. The runner has no ROM, so the checker reads the tables of function addresses
+in the game's data from the decompilation's `port/call_tables_boot.txt`. Then, on another Linux runner, it:
 
 1. gets this repository and, beside it in `source`, the decompilation's `port-groundwork` branch, as CI's
    "Linux (GCC), with the game's code" does;
@@ -310,11 +329,23 @@ game's data from the decompilation's `port/call_tables_boot.txt`. Then, on anoth
 4. builds, runs the tests (those that need the ROM are skipped), and starts the program once with no ROM, which must
    say "No ROM found" and end with code 1;
 5. packs the program into an AppImage (`tools/make_appimage.sh`, below) and writes its SHA-256 checksum;
-6. creates the release, marked as a pre-release, with the AppImage, its checksum and notes that say how to use it on
-   Linux and on a Steam Deck and which commits of both repositories it was built from.
+6. creates the release, marked as a pre-release, with the AppImage, the Windows zip, their checksums and notes that
+   say how to use them on Windows, on Linux and on a Steam Deck and which commits of both repositories they were built
+   from. This step waits for the Windows job below; a release is published only with both files.
 
-"Run workflow" on the Actions tab (choose "Release" on the left) runs everything but step 6 and keeps the AppImage with
-the run (under Artifacts) without publishing anything, which is how to try the recipe before a real release.
+At the same time, on a Windows runner, the job "Windows zip":
+
+1. gets both repositories as above, and vcpkg's zips as CI's Windows jobs do;
+2. configures with the `windows-relwithdebinfo` preset (clang-cl) and stops if the whole game's code was left out;
+3. builds, runs the tests, and starts `final-mutiny.exe --headless --frames 10` once with no ROM, which must say
+   "No ROM found" and end with code 1;
+4. packs `FinalMutiny-<tag>-windows-x64.zip` (below), checks that it holds exactly its five files, and writes its
+   SHA-256 checksum;
+5. keeps the zip with the run, and `final-mutiny.pdb` beside it, as a separate artifact that is never published.
+
+"Run workflow" on the Actions tab (choose "Release" on the left) runs everything but the last step of the Linux job and
+keeps the AppImage, the zip and the .pdb with the run (under Artifacts) without publishing anything, which is how to
+try the recipe before a real release.
 
 **To make a release:** set the new version in `CMakeLists.txt` (`project(final-mutiny VERSION ...)`), commit and push
 it, then tag that commit and push the tag:
@@ -340,8 +371,9 @@ the program goes `THIRD-PARTY-NOTICES.txt` (`tools/third_party_notices.py`), whi
 - where its whole source is: the two repositories, at the commits it was built from. The script stops when either
   folder has changes that are not in its commit, since the file would then name the wrong source;
 - the licence of every library built into the program (SDL3, ImGui, LibUltraShip and the libraries it fetches, the
-  fonts they embed) or carried in the AppImage (each with its Debian package's copyright file). A notice it cannot find
-  stops the script, so no release goes out without one.
+  fonts they embed) or carried in the AppImage (each with its Debian package's copyright file). On Windows the
+  libraries vcpkg built are all linked into the program, and each comes with the copyright file vcpkg installs beside
+  it. A notice it cannot find stops the script, so no release goes out without one.
 
 The AppImage holds no game data: list its files with `./FinalMutiny-....AppImage --appimage-extract` (it writes them
 into `squashfs-root`).
@@ -365,10 +397,20 @@ safe statement.) Do not move the release to a newer runner without checking the 
 only a `fusermount` or `fusermount3` program (SteamOS has one for its Flatpak apps); where FUSE is missing,
 `APPIMAGE_EXTRACT_AND_RUN=1` runs the AppImage by unpacking it first.
 
-**Windows.** A release has no Windows zip yet. The game's C has not been built with clang-cl, the compiler CI uses on
-Windows (`CMakeLists.txt` leaves the game's code out wherever the compiler takes Visual Studio's options), so a Windows
-build would only check the ROM. The Windows job comes with the Windows build of the game's code, done Turnbuckle
-Dive's way.
+**What is in the Windows zip.** One folder, `FinalMutiny-<tag>-windows-x64`, with five files: `final-mutiny.exe`,
+`f3d.o2r`, `gamecontrollerdb.txt` with its licence `gamecontrollerdb.LICENSE.txt`, and `THIRD-PARTY-NOTICES.txt`
+(as above, from the Windows build). Everything the program needs is linked into the .exe, Visual Studio's C and C++
+libraries too, so a player installs nothing first. It holds no game data; the release step fails if the zip holds any
+other file. On Windows the program keeps its files in its own folder, always (LibUltraShip's rule there; `$SHIP_HOME`
+is not read): the player's ROM goes there, and the archive, the save, the settings and the logs are written there, so
+the folder must be one the player can write to, not Program Files; when it is not, the program says so and stops. The
+program is a console program: started by a double-click, it opens a console window beside the game's window, with its
+messages, and a problem before the game starts (no ROM, the wrong ROM) is also shown in a message box. The .exe is not
+signed, so Windows SmartScreen may warn about an unknown publisher.
+
+**The debug symbols.** `final-mutiny.pdb` (kept with the run, not published) names the functions and source lines of
+that one build. With it, an address from a crash report of a released .exe turns into a line of code
+([GAME_CODE.md](GAME_CODE.md), "Finding a fault in a match", says how).
 
 ## Keeping CI working
 
@@ -378,8 +420,8 @@ Dive's way.
   the name is changed to a newer one (for example `windows-2025`).
 - The actions CI uses have versions in ci.yml (`actions/checkout@v7`, `actions/cache/...@v6`,
   `ilammy/msvc-dev-cmd@v1`), raised when GitHub marks one as outdated.
-- LibUltraShip's CMake fetches the newest vcpkg on the first Windows configure and updates it on later ones, so the
-  library versions on Windows can change with no change in this repository, while Linux builds the SDL3 3.4.12 pinned
-  in `cmake/libultraship.cmake`.
+- LibUltraShip's CMake fetches vcpkg on the first Windows configure, at the commit patch 0014 pins (README.md,
+  "LibUltraShip and its patches"), so the library versions on Windows change only with that commit, while Linux builds
+  the SDL3 3.4.12 pinned in `cmake/libultraship.cmake`.
 - The saved vcpkg zips are listed under Actions, then Caches. Deleting them is safe: the next run builds the libraries
   again.

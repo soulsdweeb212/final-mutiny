@@ -47,9 +47,7 @@ fm_game_code(fm_match_game)
 # it under another type's name, some declare a function without its parameters, and one reads bytes declared as char
 # through a pointer to u8. Whether the two sides of such a call agree on the PC is checked by the decompilation's
 # tools/port_calls.py and tools/port_layouts.py, which look at what the compiler only guesses from the names.
-target_compile_options(fm_match_game PRIVATE
-    -Wno-incompatible-pointer-types -Wno-pointer-sign
-    $<$<C_COMPILER_ID:Clang>:-Wno-deprecated-non-prototype>)
+fm_game_options(fm_match_game ${FM_GAME_QUIET})
 # The functions in the game's tables, and the stand-in for overlay 1's entry, which func_800007AC names for the time
 # overlay 1 is loaded and which this program never calls (src/stand_ins_match.c).
 add_library(fm_match_functions OBJECT ${fm_vars_dir}/game_functions.c src/stand_ins_match.c)

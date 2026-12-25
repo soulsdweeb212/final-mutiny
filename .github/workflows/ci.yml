@@ -1,5 +1,5 @@
 # Continuous integration (CI): after every push and for every pull request, GitHub builds Final Mutiny on a Linux
-# machine and on a Windows machine, runs the tests, and opens hello's window to check its picture. A second Linux job
+# machine and on a Windows machine, runs the tests, and opens hello's window to check its picture. A second job on each
 # builds it with the game's code from the decompilation and runs its tests. The results are on the repository's Actions
 # tab. docs/CI.md explains in plain words how this works, what every step does, how to run the same steps on your own
 # computer, and how to add to it.
@@ -215,3 +215,63 @@ jobs:
         if: failure()
         working-directory: build/windows-relwithdebinfo
         run: if (Test-Path logs/hello.log) { Get-Content logs/hello.log -Tail 200 }
+
+  windows-game:
+    name: Windows (clang-cl), with the game's code
+    # The Windows job above, with the decompilation's port-groundwork branch cloned beside this repository as "source",
+    # as the Linux job with the game's code does: final-mutiny is then the whole game, compiled by clang-cl, and every
+    # test that needs no ROM runs. This is what a release builds for Windows (release.yml).
+    runs-on: windows-2022
+    timeout-minutes: 150
+    steps:
+      - name: Get the code, with the LibUltraShip submodule
+        uses: actions/checkout@v7
+        with:
+          path: final-mutiny
+          submodules: recursive
+
+      - name: Get the decompilation (branch port-groundwork) beside it
+        uses: actions/checkout@v7
+        with:
+          repository: soulsdweeb212/wwf-no-mercy
+          ref: port-groundwork
+          path: source
+
+      - name: Restore the libraries vcpkg built in earlier runs
+        # The same zips as the job above.
+        uses: actions/cache/restore@v6
+        with:
+          path: ~/AppData/Local/vcpkg/archives
+          key: vcpkg-archives-${{ github.run_id }}-${{ github.run_attempt }}
+          restore-keys: vcpkg-archives-
+
+      - name: Set up Visual Studio's tools for 64-bit Windows
+        uses: ilammy/msvc-dev-cmd@v1
+        with:
+          arch: x64
+
+      - name: Configure (preset "windows-relwithdebinfo"), and check that it compiles the whole game
+        # The line looked for is the one release.yml checks too.
+        working-directory: final-mutiny
+        run: |
+          cmake --preset windows-relwithdebinfo | Tee-Object -FilePath configure.log
+          if ($LASTEXITCODE -ne 0) { exit 1 }
+          if (-not (Select-String -Path configure.log -Pattern "final-mutiny is the player's program, with the whole game" -Quiet)) {
+            Write-Output "Configure left out the game's code; see its 'Game code:' lines above"; exit 1
+          }
+
+      - name: Build
+        working-directory: final-mutiny
+        run: cmake --build --preset windows-relwithdebinfo
+
+      - name: Run the tests
+        # Those that need the ROM are skipped here.
+        working-directory: final-mutiny
+        env:
+          SDL_AUDIO_DRIVER: dummy
+        run: ctest --preset windows-relwithdebinfo
+
+      - name: Show LibUltraShip's logs (only when a step failed)
+        if: failure()
+        working-directory: final-mutiny/build/windows-relwithdebinfo
+        run: if (Test-Path logs) { Get-ChildItem logs -Filter *.log | ForEach-Object { Get-Content $_.FullName -Tail 100 } }

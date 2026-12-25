@@ -19,12 +19,12 @@ The build compiles the game's files in place from that folder; this repository k
 
 | Configure prints | Why |
 | :-- | :-- |
-| `Game code: compiled from ...` | The decompilation is there, on a branch with `include/port.h`, and the compiler is GCC or Clang. |
-| `Game code: not built (no decompilation in ...)` | No `include/common.h` in `FM_DECOMP_DIR`. This is the case on CI. |
+| `Game code: compiled from ...` | The decompilation is there, on a branch with `include/port.h`, and the compiler is GCC or Clang (on Windows, clang-cl). |
+| `Game code: not built (no decompilation in ...)` | No `include/common.h` in `FM_DECOMP_DIR`. This is the case in CI's jobs without the game's code. |
 | `Game code: not built (... has no include/port.h ...)` | The decompilation is on a branch without the PC code, such as `main`: check out `port-groundwork`. |
 | `Game code: not built (... has no port/game_vars.tsv ...)` | The branch is older than the map of the game's variables (below): update it. |
 | `Game code: not built (no Python 3 ...)` | A small Python program writes the C of the game's variables. |
-| `Game code: not built (... MSVC's options)` | Visual Studio's compiler, or clang-cl, which CMake also reports as MSVC. The game's settings are not written in their form yet. |
+| `Game code: not built (... Visual Studio's own compiler, cl ...)` | The game's C needs GNU C and Clang's options, which cl does not take. The Windows presets use clang-cl, which does. |
 
 Without game code, `final-mutiny` only checks the ROM, and the tests that need game code are not built.
 
@@ -104,6 +104,18 @@ beside it in `CMakeLists.txt`.
 
 The decompilation's `tools/port_check.py` compiles single files with the same settings before a PC change is
 committed there; the two lists must stay the same.
+
+On Windows the compiler is clang-cl, Clang with Visual Studio's options, libraries, linker and debug information. It
+takes Clang's own options when each has `/clang:` before it, which `fm_game_options()` adds, so the game's C gets the
+same settings and is read the same way as on Linux. Two things differ: a Debug build's debug information is Visual
+Studio's, which has no macros (`-g3` is left out there), and on 64-bit Windows a `long` is 32 bits where Linux's is 64.
+The pointer checks above stop the build wherever a pointer would go through one; what else depends on it is the
+decompilation's to say (its `docs/port.md`). The linker gives the functions their second names with `/ALTERNATENAME`
+there, where GNU ld takes `--defsym`. The port's own C has Windows versions where it uses the system: the game's
+threads (`src/game_sdk.c`), the handles' lock (`src/slots.c`), the developer match's watchdog
+(`src/dev/dev_match.c`), the crash report (`src/crash_report.c`), the logs (`src/log_file.c`) and the step in which a
+finished save file or archive takes the place of the old one (`src/file_replace.c`: `MoveFileEx` there, which, unlike
+Windows' `rename`, replaces a file).
 
 `fm_game` is linked whole (`WHOLE_ARCHIVE`) into every program that uses it, and `fm_match` as object files. So when a
 game file is added, the link names every function or variable it needs that the build does not have yet.
@@ -583,12 +595,13 @@ window, and its save file. It runs from the game's archive, `nomercy.o2r`, which
 player's ROM (`src/first_launch.h`, `src/first_launch.cpp`; done Turnbuckle Dive's way):
 
 1. **The folder.** The port keeps its files in LibUltraShip's app folder: the folder that holds the program, or
-   `$SHIP_HOME` on Linux when it is set. The archive, the save file `final-mutiny.flash`, the settings
-   `final-mutiny.cfg.json`, ImGui's `imgui.ini`, LibUltraShip's log `logs/final-mutiny.log` and the error log
-   `final-mutiny-errors.log` are all there, never in the current folder. For a build from source that is
-   `build/debug`. On Linux, when `$SHIP_HOME` is not set and the program's folder cannot be written to, the program sets
-   it to `~/.local/share/final-mutiny` (`$XDG_DATA_HOME/final-mutiny` when that is set), as the AppImage's launcher
-   `packaging/AppRun` does, and says so (`first_launch_choose_folder`).
+   `$SHIP_HOME` on Linux when it is set (Windows always keeps the program's folder). The archive, the save file
+   `final-mutiny.flash`, the settings `final-mutiny.cfg.json`, ImGui's `imgui.ini`, LibUltraShip's log
+   `logs/final-mutiny.log` and the error log `final-mutiny-errors.log` are all there, never in the current folder. For
+   a build from source that is `build/debug` (`build\windows-debug` on Windows). On Linux, when `$SHIP_HOME` is not set
+   and the program's folder cannot be written to, the program sets it to `~/.local/share/final-mutiny`
+   (`$XDG_DATA_HOME/final-mutiny` when that is set), as the AppImage's launcher `packaging/AppRun` does, and says so
+   (`first_launch_choose_folder`).
 2. **A ROM given** (the first argument, or `$FM_ROM`): it is loaded and checked. The archive is written from it when
    the folder has none, or one that cannot be used (written in another format, from another ROM, or damaged), and the
    game then runs from the archive.
@@ -600,8 +613,9 @@ player's ROM (`src/first_launch.h`, `src/first_launch.cpp`; done Turnbuckle Dive
    the files go to `~/.local/share/final-mutiny`. With none, it says where to put the ROM (beside the AppImage, for
    the AppImage) and ends with exit code 1.
 4. **A folder it cannot write to:** when the chosen folder cannot be written to either (`$SHIP_HOME` naming such a
-   folder), the program says so and stops with exit code 1 before it reads the ROM. When the archive alone cannot be
-   written (a full disk), the game runs from the ROM this time, and the program says why.
+   folder, or on Windows a program in Program Files), the program says so and stops with exit code 1 before it reads
+   the ROM. When the archive alone cannot be written (a full disk), the game runs from the ROM this time, and the
+   program says why.
 5. **Messages.** Started without a terminal, a player could not read what the program prints, so the problems of the
    player's launch (no ROM, a ROM that is not the supported one, an archive it could not write, a folder it cannot
    write to or one it chose instead, no screen to open the window on, a window that could not be opened) also show in a
@@ -623,7 +637,8 @@ current folder with no `$SHIP_HOME`, a program folder that cannot be written to 
 `~/.local/share/final-mutiny`), and the program started through `packaging/AppRun` with `$APPIMAGE` naming a stand-in
 AppImage in a read-only folder that holds the ROM (the ROM found there, the files in `~/.local/share/final-mutiny`).
 Its controls `first_launch_sigterm-unhandled`, `first_launch_dev-boot`, `first_launch_ship-home` and
-`first_launch_appimage-unset` plant a fault that the last four steps must find.
+`first_launch_appimage-unset` plant a fault that the last four steps must find. The test is for Linux: elsewhere it is
+skipped (77), and the Windows player's launch is checked by hand (release.yml checks its message without a ROM).
 
 ## The developer boot
 
@@ -759,8 +774,9 @@ the created wrestlers, the stables and the progress of the game's modes. On the 
    error log, starts with an erased chip, and never writes that file.
 4. At the end of each frame in which the game has written to the chip or erased part of it, and when the run ends, the
    program writes the whole chip to the file. A save that takes the game several writes reaches the file once.
-5. It writes to `final-mutiny.flash.new` first, then renames that over the save file, so a program stopped while
-   writing never leaves half a save.
+5. It writes to `final-mutiny.flash.new` first, sends it to the disk, then renames that over the save file in one
+   step (`src/file_replace.c`), so a program stopped while writing, or a machine that loses its power, never leaves
+   half a save.
 
 The file holds the chip's bytes in the N64's byte order, as the game's code writes them (the decompilation turns the
 numbers of each page on the way to the chip and back: its docs/port.md, "The save's byte order"). So it is the
@@ -967,7 +983,10 @@ Their files and lines: addr2line -Cfpie /path/to/final-mutiny 0x1a2b3c 0x1a1eff
 
 Copy the last line into a terminal to get the file and line of each function. For a hang there is one list for each
 thread: the threads that only wait are in `turn_await`, and the other one is where the game hangs. On Windows the
-report has no list of functions.
+report has no list of functions: it gives the address in the code and the address where the program starts. Their
+difference added to 0x140000000, where a 64-bit .exe asks to be loaded, is the address that
+`llvm-symbolizer --obj=final-mutiny.exe 0xADDRESS` (clang-cl's folder has it) turns into a function, file and line,
+with the build's `final-mutiny.pdb` beside the .exe; a release's .pdb is kept with its run (docs/CI.md, "Releases").
 
 **2. The asan build** finds the reads and writes outside a variable that do not crash, and C that has no defined
 result. It stops at the first one, names the file and line, and then prints the same "Where" line:

@@ -53,9 +53,10 @@ if(TARGET fm_match)
         add_test(NAME planted_read COMMAND ${read} 4)
         add_test(NAME planted_read_clean COMMAND ${read} 3)
     endif()
-    # gdb, where it is installed, on a Debug build, whose debug information has the game's macros (-g3).
+    # gdb, where it is installed, on a Debug build, whose debug information has the game's macros (-g3). Not with
+    # clang-cl, whose debug information is Visual Studio's, which gdb does not read.
     find_program(FM_GDB gdb)
-    if(FM_GDB AND CMAKE_BUILD_TYPE STREQUAL "Debug")
+    if(FM_GDB AND CMAKE_BUILD_TYPE STREQUAL "Debug" AND NOT MSVC)
         set(gdb_check ${Python3_EXECUTABLE} -B ${PROJECT_SOURCE_DIR}/tests/debug_kit/gdb_check.py
                       ${FM_GDB} $<TARGET_FILE:debug_match_test> ${PROJECT_SOURCE_DIR}/tools/gdb/man.py
                       ${FM_DECOMP_DIR}/include/port.h ${CMAKE_C_COMPILER_ID})

@@ -36,6 +36,7 @@
 #include <string.h>
 
 #include "error_log.h"
+#include "file_replace.h"
 #include "game.h"
 #include "game_sdk.h"
 
@@ -426,12 +427,7 @@ static int write_save_file(void) {
     if (out != NULL && fclose(out) != 0) {
         written = 0;
     }
-#ifdef _WIN32
-    if (written) {
-        remove(g_save_path); /* rename does not replace a file on Windows */
-    }
-#endif
-    if (written && rename(temporary, g_save_path) != 0) {
+    if (written && !file_replace(temporary, g_save_path)) {
         written = 0;
     }
     if (!written) {

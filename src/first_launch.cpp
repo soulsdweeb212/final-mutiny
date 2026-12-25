@@ -247,9 +247,15 @@ extern "C" int first_launch_choose_folder(void) {
     const fs::path folder = Ship::Context::GetAppDirectoryPath();
     std::printf("Folder: %s\n", folder.string().c_str());
     if (!CanWriteIn(folder)) {
+#ifdef _WIN32
+        // On Windows LibUltraShip's app folder is always the program's own; it does not read $SHIP_HOME.
+        const char* remedy = "Move the program to a folder you can write to (not Program Files).";
+#else
+        const char* remedy = "Move the program to a folder you can write to, or set SHIP_HOME to one.";
+#endif
         const std::string text = "Final Mutiny cannot write to its folder " + folder.string() +
-                                 ", so it cannot keep the game's archive, your save, its settings or its logs there. "
-                                 "Move the program to a folder you can write to, or set SHIP_HOME to one.";
+                                 ", so it cannot keep the game's archive, your save, its settings or its logs there. " +
+                                 remedy;
         Tell(text, SDL_MESSAGEBOX_ERROR);
         return 0;
     }

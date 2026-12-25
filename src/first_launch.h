@@ -32,8 +32,9 @@ extern "C" {
  * cannot write), it sets $SHIP_HOME to ${XDG_DATA_HOME:-~/.local/share}/final-mutiny, as the AppImage's launcher
  * (packaging/AppRun) does for the AppImage's folder. Either way it tells the player where the files went: in a message
  * box (first_launch_tell's way) on the start that writes the archive there, printed on the others. Returns 1, or 0
- * when the chosen folder cannot be written to either ($SHIP_HOME naming such a folder), after telling the player: the
- * game cannot keep its archive, save, settings or logs, so the player's launch stops (exit code 1). */
+ * when the chosen folder cannot be written to either ($SHIP_HOME naming such a folder; on Windows, where the folder is
+ * always the program's own, a program in Program Files), after telling the player: the game cannot keep its archive,
+ * save, settings or logs, so the player's launch stops (exit code 1). */
 int first_launch_choose_folder(void);
 
 /* Opens the game's data as above, into rom. rom_arg is the ROM given on the command line, or NULL. Returns:

@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<!-- Built into every Windows program of Final Mutiny (CMakeLists.txt). It makes UTF-8 the program's code page, the
+     one Windows reads a file name in that the C library (fopen) or std::filesystem gets as a char string. LibUltraShip
+     gives the program's folder as UTF-8, so without this a folder whose name has a letter outside ASCII (a user name
+     with an accent, in C:\Users) could not be opened: the program would not find f3d.o2r, the ROM or its archive
+     there. Windows 10 1903 and later read it. -->
+<assembly manifestVersion="1.0" xmlns="urn:schemas-microsoft-com:asm.v1">
+  <application xmlns="urn:schemas-microsoft-com:asm.v3">
+    <windowsSettings>
+      <activeCodePage xmlns="http://schemas.microsoft.com/SMI/2019/WindowsSettings">UTF-8</activeCodePage>
+    </windowsSettings>
+  </application>
+</assembly>

@@ -2,10 +2,11 @@
 """Writes THIRD-PARTY-NOTICES.txt for a release (docs/CI.md, "Releases"): the licence terms of the program as a whole,
 where its source is, and the licence of every library built into the program or carried beside it in the AppImage.
 
-    python3 tools/third_party_notices.py BUILD_DIR APPDIR OUTPUT [--allow-local-changes]
+    python3 tools/third_party_notices.py BUILD_DIR APPDIR OUTPUT [--allow-local-changes]    (Linux)
+    python  tools/third_party_notices.py BUILD_DIR OUTPUT [--allow-local-changes]           (Windows)
 
-BUILD_DIR is the build folder of the release (build/relwithdebinfo); APPDIR the AppImage's folder after linuxdeploy has
-copied the libraries in (tools/make_appimage.sh); OUTPUT the file to write.
+BUILD_DIR is the build folder of the release (build/relwithdebinfo, or build/windows-relwithdebinfo); APPDIR the
+AppImage's folder after linuxdeploy has copied the libraries in (tools/make_appimage.sh); OUTPUT the file to write.
 
 The program holds Final Mutiny's own code (MIT, LICENSE) and the game's code, compiled from the No Mercy decompilation,
 which is under the GNU General Public License version 3. So the release as a whole is distributed under GPL-3.0's terms:
@@ -16,8 +17,11 @@ script, unless --allow-local-changes (a rehearsal) marks the commits as changed.
 The libraries' notices are read from the build itself, so they follow the libraries when a version changes:
 - the libraries LibUltraShip fetches (into BUILD_DIR/_deps, ImGui into build/_sources), LibUltraShip itself, the fonts
   they embed, and the game pad list;
-- every shared library in APPDIR/usr/lib, with the copyright file of the Debian package it came from, and the headers
-  compiled in from Debian packages (nlohmann-json).
+- on Linux, every shared library in APPDIR/usr/lib, with the copyright file of the Debian package it came from, and the
+  headers compiled in from Debian packages (nlohmann-json);
+- on Windows, every library vcpkg built for the program (SDL3, GLEW, libzip, zlib, bzip2, nlohmann-json, tinyxml2,
+  spdlog and what they need), each with the copyright file vcpkg installs beside it. Everything there is linked into
+  the one .exe, the C library too (CMakeLists.txt), so the zip carries no library of its own.
 A notice that cannot be found stops the script with an error, so no release goes out without one.
 
 Adapted from Turnbuckle Dive's tools/third_party_notices.py (MIT, Copyright (c) 2026 soulsdweeb212).
@@ -152,7 +156,7 @@ def built_libraries(build):
     """(name, licence text) for the libraries every build has, from the build's own sources."""
     lus = os.path.join(ROOT, "lib", "libultraship")
     imgui = fetched_source(build, "imgui")
-    return [
+    found = [
         ("LibUltraShip", read(os.path.join(lus, "LICENSE"))),
         ("Fast3D, in LibUltraShip (src/fast)", read(os.path.join(lus, "src", "fast", "LICENSE.txt"))),
         ("StrHash64, in LibUltraShip (src/ship/utils/StrHash64.cpp)",
@@ -162,8 +166,6 @@ def built_libraries(build):
         ("Dear ImGui", read(os.path.join(imgui, "LICENSE.txt"))),
         ("ProggyClean.ttf, in Dear ImGui",
          text_between(os.path.join(imgui, "imgui_draw.cpp"), "// ProggyClean.ttf", "// MIT license")),
-        ("SDL3", read(first(os.path.join(fetched_source(build, "sdl3"), "LICENSE.txt")))),
-        ("Guidelines Support Library (GSL)", read(first(os.path.join(fetched_source(build, "gsl"), "LICENSE")))),
         ("Monocypher", read(first(os.path.join(fetched_source(build, "monocypher"), "LICENCE.md")))),
         ("prism", read(first(os.path.join(fetched_source(build, "prism"), "LICENSE")))),
         ("thread-pool", read(first(os.path.join(fetched_source(build, "threadpool"), "LICENSE.txt")))),
@@ -171,6 +173,16 @@ def built_libraries(build):
         ("SDL_GameControllerDB (gamecontrollerdb.txt)",
          read(os.path.join(ROOT, "lib", "SDL_GameControllerDB", "LICENSE"))),
     ]
+    # The Linux build compiles SDL3 from its release (cmake/libultraship.cmake); on Windows it is one of vcpkg's.
+    if sys.platform != "win32":
+        found.append(("SDL3", read(first(os.path.join(fetched_source(build, "sdl3"), "LICENSE.txt")))))
+    # prism fetches the GSL only when it is built under WSL (its CMakeLists.txt looks for
+    # /mnt/c/WINDOWS/system32/wsl.exe), so a build on a CI runner or on Windows has none. A build that fetched it names
+    # its build folder in the cache.
+    if cache_value(build, "GSL_BINARY_DIR"):
+        found.append(("Guidelines Support Library (GSL)",
+                      read(first(os.path.join(fetched_source(build, "gsl"), "LICENSE")))))
+    return found
 
 
 def debian_package(path):
@@ -230,18 +242,58 @@ def carried_libraries(build, appdir):
     return found
 
 
+def vcpkg_root(build):
+    """The vcpkg the build installed its libraries with: the folder of the build's vcpkg toolchain file
+    (VCPKG_ROOT/scripts/buildsystems/vcpkg.cmake), or build/_vcpkg, where the Windows presets put it."""
+    toolchain = cache_value(build, "CMAKE_TOOLCHAIN_FILE")
+    if toolchain.endswith("scripts/buildsystems/vcpkg.cmake"):
+        return os.path.dirname(os.path.dirname(os.path.dirname(toolchain)))
+    return os.path.join(ROOT, "build", "_vcpkg")
+
+
+def vcpkg_libraries(build):
+    """(name, licence text) for each library vcpkg installed for the build: every port in its list of installed ports
+    (installed/vcpkg/info), with the copyright file vcpkg puts in installed/TRIPLET/share/PORT. Its helper ports
+    (vcpkg-cmake and the like) only help to build the others, and are not built into the program."""
+    installed = os.path.join(vcpkg_root(build), "installed")
+    info = os.path.join(installed, "vcpkg", "info")
+    if not os.path.isdir(info):
+        fail(f"{info} not found: the build's libraries were not installed by vcpkg there")
+    found = []
+    for entry in sorted(os.listdir(info)):
+        # PORT_VERSION_TRIPLET.list
+        match = re.match(r"^(.+?)_([^_]+)_([^_]+)\.list$", entry)
+        if not match:
+            continue
+        port, version, triplet = match.groups()
+        if port.startswith("vcpkg-"):
+            continue
+        copyright_file = os.path.join(installed, triplet, "share", port, "copyright")
+        if not os.path.isfile(copyright_file):
+            fail(f"{copyright_file} not found: vcpkg installed {port} {version} without its licence")
+        found.append((f"{port} {version} (vcpkg, {triplet})", read(copyright_file)))
+    if not found:
+        fail(f"{info} lists no library")
+    return found
+
+
 def main():
-    if not sys.platform.startswith("linux"):
-        fail("only Linux releases are made so far (the Windows zip comes with the Windows game build)")
+    windows = sys.platform == "win32"
+    if not windows and not sys.platform.startswith("linux"):
+        fail("releases are made on Linux and on Windows only")
     parser = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
     parser.add_argument("build", metavar="BUILD_DIR")
-    parser.add_argument("appdir", metavar="APPDIR")
+    if not windows:
+        parser.add_argument("appdir", metavar="APPDIR")
     parser.add_argument("output", metavar="OUTPUT")
     parser.add_argument("--allow-local-changes", action="store_true",
                         help="for a rehearsal: name the commits even when a repository has changes not in them")
     args = parser.parse_args()
     parts = licence_terms(args.build, args.allow_local_changes)
-    found = built_libraries(args.build) + carried_libraries(args.build, args.appdir)
+    if windows:
+        found = built_libraries(args.build) + vcpkg_libraries(args.build)
+    else:
+        found = built_libraries(args.build) + carried_libraries(args.build, args.appdir)
     for name, text in found:
         parts += ["", "=" * 78, name, "=" * 78, text]
     with open(args.output, "w", encoding="utf-8", newline="\n") as f:

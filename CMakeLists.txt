@@ -58,16 +58,36 @@ function(fm_strict target)
     endif()
 endfunction()
 
+# fm_game_options(TARGET OPTION ...) adds GCC's and Clang's options to a target with the game's settings (below), each
+# through /clang: on clang-cl, which takes Clang's own options that way.
+function(fm_game_options target)
+    set(options ${ARGN})
+    if(MSVC)
+        list(TRANSFORM options PREPEND /clang:)
+    endif()
+    target_compile_options(${target} PRIVATE ${options})
+endfunction()
+
 # The settings for the game's C. It was written for KMC GCC 2.7.2 on the N64; these settings make GCC and Clang read it
 # the same way for a 64-bit PC, and stop the build on code that would cut a 64-bit pointer down to 32 bits. The build
 # type's own options still apply, so a Debug build keeps its debug information (-g) and no optimisation, and the game's
 # C can be stepped through in a debugger. Every game file gets its settings from this one function. The decompilation's
 # tools/port_check.py compiles single files with the same settings; keep the two the same.
+#
+# On Windows the compiler is clang-cl: Clang with Visual Studio's options, libraries and linker. It takes Clang's own
+# options when each has "/clang:" before it (fm_game_options), so the game's C gets exactly the same settings as on
+# Linux and is read the same way. What differs on 64-bit Windows (a long is 32 bits there) is the decompilation's
+# docs/port.md's to say; the checks below on pointers cut down to 32 bits stop the build wherever a pointer would go
+# through one.
 # Adapted from Turnbuckle Dive's td_game_code() (MIT, Copyright (c) 2026 soulsdweeb212).
 function(fm_game_code target)
     # C17 with GNU extensions (-std=gnu17): the game's C uses GCC extensions, and old-style "()" declarations, which the
-    # newer C23 rejects.
-    set_target_properties(${target} PROPERTIES C_STANDARD 17 C_STANDARD_REQUIRED ON C_EXTENSIONS ON)
+    # newer C23 rejects. CMake would give clang-cl the standard without the extensions, so it gets the option itself.
+    if(MSVC)
+        target_compile_options(${target} PRIVATE /clang:-std=gnu17)
+    else()
+        set_target_properties(${target} PROPERTIES C_STANDARD 17 C_STANDARD_REQUIRED ON C_EXTENSIONS ON)
+    endif()
     # The game's headers: common.h, and port.h and port_decls.h, which common.h includes at its end.
     target_include_directories(${target} PRIVATE ${FM_DECOMP_DIR}/include)
     target_compile_definitions(${target} PRIVATE
@@ -80,7 +100,7 @@ function(fm_game_code target)
         AVOID_UB
         # The display-list format the game uses (F3DEX2), the one LibUltraShip is built for too.
         F3DEX_GBI_2)
-    target_compile_options(${target} PRIVATE
+    fm_game_options(${target}
         # The game reads the same memory through pointers of different types; this stops the compiler from assuming
         # that such reads and writes never touch the same bytes.
         -fno-strict-aliasing
@@ -102,31 +122,47 @@ function(fm_game_code target)
         -Werror=int-conversion
         # A pointer cast to a smaller integer, or such an integer cast to a pointer: on the N64 both are 32 bits, on a
         # 64-bit PC the pointer would lose its upper half.
-        -Werror=pointer-to-int-cast -Werror=int-to-pointer-cast
+        -Werror=pointer-to-int-cast -Werror=int-to-pointer-cast)
+    target_compile_options(${target} PRIVATE
         # In the asan preset, Clang's UndefinedBehaviorSanitizer also compares the type of a function with the type of
         # the pointer it is called through, down to the names of the records. The game's tables of functions never pass:
         # each game file declares the records for itself. The decompilation's tools/port_calls.py compares the two sides
         # of the game's calls instead. GCC has no such check.
-        $<$<AND:$<BOOL:${FM_SANITIZE}>,$<C_COMPILER_ID:Clang>>:-fno-sanitize=function>
-        # In a Debug build, the debug information also holds the game's macros, so a debugger knows their names. Clang
-        # needs an option of its own for that.
-        $<$<CONFIG:Debug>:-g3>
-        $<$<AND:$<CONFIG:Debug>,$<C_COMPILER_ID:Clang>>:-fdebug-macro>)
+        $<$<AND:$<BOOL:${FM_SANITIZE}>,$<C_COMPILER_ID:Clang>>:-fno-sanitize=function>)
+    # In a Debug build, the debug information also holds the game's macros, so a debugger knows their names. Clang
+    # needs an option of its own for that. Visual Studio's debug information (clang-cl's) has no macros.
+    if(NOT MSVC)
+        target_compile_options(${target} PRIVATE
+            $<$<CONFIG:Debug>:-g3>
+            $<$<AND:$<CONFIG:Debug>,$<C_COMPILER_ID:Clang>>:-fdebug-macro>)
+    endif()
 endfunction()
 
 # The warnings that files of our own compiled with the game's settings (the viewer's viewer_game.c) are held to, as the
-# port's other code is: -Wall -Wextra (-Wpedantic is left out: the game's headers use GCC extensions on purpose).
-set(FM_GAME_WARNINGS -Wall -Wextra)
+# port's other code is: -Wall -Wextra (-Wpedantic is left out: the game's headers use GCC extensions on purpose), or on
+# clang-cl /W4, since clang-cl reads -Wall as every warning there is.
+if(MSVC)
+    set(FM_GAME_WARNINGS /W4)
+else()
+    set(FM_GAME_WARNINGS -Wall -Wextra)
+endif()
+
+# The warnings that are off for the game files themselves (cmake/match.cmake says why), for fm_game_options.
+set(FM_GAME_QUIET -Wno-incompatible-pointer-types -Wno-pointer-sign)
+if(CMAKE_C_COMPILER_ID STREQUAL "Clang")
+    list(APPEND FM_GAME_QUIET -Wno-deprecated-non-prototype)
+endif()
 
 # Game code is built when the decompilation is there, with the game's PC code and the map of the game's variables, the
-# compiler is GCC or Clang, whose options and extensions the game's C needs, and there is a Python 3, which writes the
-# C of those variables. Otherwise the build leaves it out and final-mutiny only checks the ROM: on CI, which has no copy
-# of the decompilation, and with MSVC's options (Visual Studio's compiler, and clang-cl, which CMake also reports as
-# MSVC). Configure prints which case it is.
+# compiler is GCC or Clang, whose options and extensions the game's C needs (on Windows, clang-cl), and there is a
+# Python 3, which writes the C of those variables. Otherwise the build leaves it out and final-mutiny only checks the
+# ROM: on CI's jobs without a copy of the decompilation, and with Visual Studio's own compiler, cl. Configure prints
+# which case it is.
 find_package(Python3 COMPONENTS Interpreter)
 set(FM_GAME_CODE OFF)
-if(MSVC)
-    message(STATUS "Game code: not built (the game's C needs GCC or Clang, and this compiler takes MSVC's options)")
+if(MSVC AND NOT CMAKE_C_COMPILER_ID STREQUAL "Clang")
+    message(STATUS "Game code: not built (the game's C needs GCC or Clang, and this is Visual Studio's own compiler, "
+                   "cl; the presets windows-debug and windows-relwithdebinfo use its clang-cl)")
 elseif(NOT CMAKE_C_COMPILER_ID MATCHES "GNU|Clang")
     message(STATUS
         "Game code: not built (the game's C needs GCC or Clang, and this compiler is ${CMAKE_C_COMPILER_ID})")
@@ -152,7 +188,8 @@ endif()
 # sound functions (src/game_sdk.c; the flash and the paks in src/game_saves.c), the handles (src/slots.c), the filling
 # of the game's variables (src/game_vars_fill.c, src/overlay.c, src/game_data.c) and the resources' byte order
 # (src/res_convert.c). It also has the resource log (src/res_log.c, src/log_file.c) and the crash report
-# (src/crash_report.c) for the programs that use them. All of it is built even without game code, so CI compiles it with
+# (src/crash_report.c) for the programs that use them, and the step in which a finished save file or archive takes the
+# place of the old one (src/file_replace.c). All of it is built even without game code, so CI compiles it with
 # both of its compilers; what needs the game's variables is only linked into a program that uses game code.
 add_library(fm_core STATIC
     src/rom.c
@@ -160,6 +197,7 @@ add_library(fm_core STATIC
     src/port.c
     src/log_file.c
     src/error_log.c
+    src/file_replace.c
     src/res_log.c
     src/crash_report.c
     src/game_heap.c
@@ -442,24 +480,29 @@ if(BUILD_TESTING)
         set(check ${Python3_EXECUTABLE} -B ${PROJECT_SOURCE_DIR}/tests/game_vars/check.py
                   --program $<TARGET_FILE:game_vars_check> --map ${FM_DECOMP_DIR}/port/game_vars.tsv
                   --or-rom ${FM_DECOMP_DIR}/baserom.z64)
-        add_test(NAME game_vars COMMAND ${check})
-        add_test(NAME game_vars_unturned COMMAND ${check} --fault unturned)
-        add_test(NAME game_vars_moved COMMAND ${check} --fault moved)
-        add_test(NAME game_vars_function COMMAND ${check} --fault function)
-        add_test(NAME game_vars_small COMMAND ${check} --fault small)
+        # check.py finds each variable through the program's symbols, which it reads with nm. A Windows program keeps
+        # them in its .pdb, which nm does not read, so these five run where the program is an ELF file.
+        if(NOT WIN32)
+            add_test(NAME game_vars COMMAND ${check})
+            add_test(NAME game_vars_unturned COMMAND ${check} --fault unturned)
+            add_test(NAME game_vars_moved COMMAND ${check} --fault moved)
+            add_test(NAME game_vars_function COMMAND ${check} --fault function)
+            add_test(NAME game_vars_small COMMAND ${check} --fault small)
+            set_tests_properties(game_vars PROPERTIES SKIP_RETURN_CODE 77)
+            set_tests_properties(game_vars_unturned PROPERTIES SKIP_RETURN_CODE 77
+                PASS_REGULAR_EXPRESSION "-byte value is .*\nFAIL: 1 differences")
+            set_tests_properties(game_vars_moved PROPERTIES SKIP_RETURN_CODE 77
+                PASS_REGULAR_EXPRESSION "address leads to .*\nFAIL: 1 differences")
+            set_tests_properties(game_vars_function PROPERTIES SKIP_RETURN_CODE 77
+                PASS_REGULAR_EXPRESSION "function leads to .*, the ROM has .*\nFAIL: 1 differences")
+            set_tests_properties(game_vars_small PROPERTIES SKIP_RETURN_CODE 77
+                PASS_REGULAR_EXPRESSION "the variable has .* bytes, the map says .*\nFAIL: 1 differences")
+        endif()
         add_test(NAME game_vars_reload COMMAND game_vars_check reload)
         add_test(NAME game_vars_reload_no-load COMMAND game_vars_check reload "" no-load)
         add_test(NAME game_vars_reload_dirty COMMAND game_vars_check reload "" dirty)
         add_test(NAME game_vars_reload_main-too COMMAND game_vars_check reload "" main-too)
-        set_tests_properties(game_vars game_vars_reload PROPERTIES SKIP_RETURN_CODE 77)
-        set_tests_properties(game_vars_unturned PROPERTIES SKIP_RETURN_CODE 77
-            PASS_REGULAR_EXPRESSION "-byte value is .*\nFAIL: 1 differences")
-        set_tests_properties(game_vars_moved PROPERTIES SKIP_RETURN_CODE 77
-            PASS_REGULAR_EXPRESSION "address leads to .*\nFAIL: 1 differences")
-        set_tests_properties(game_vars_function PROPERTIES SKIP_RETURN_CODE 77
-            PASS_REGULAR_EXPRESSION "function leads to .*, the ROM has .*\nFAIL: 1 differences")
-        set_tests_properties(game_vars_small PROPERTIES SKIP_RETURN_CODE 77
-            PASS_REGULAR_EXPRESSION "the variable has .* bytes, the map says .*\nFAIL: 1 differences")
+        set_tests_properties(game_vars_reload PROPERTIES SKIP_RETURN_CODE 77)
         set_tests_properties(game_vars_reload_no-load PROPERTIES SKIP_RETURN_CODE 77
             PASS_REGULAR_EXPRESSION "is not as after the first load")
         set_tests_properties(game_vars_reload_dirty PROPERTIES SKIP_RETURN_CODE 77
@@ -549,8 +592,7 @@ if(BUILD_TESTING)
         if(CMAKE_C_COMPILER_ID MATCHES "Clang")
             # Clang warns about each call of a function that was declared without its parameters. The game's C has many,
             # and the decompilation's tools/port_calls.py checks them.
-            target_compile_options(game_sdk_frame_game PRIVATE -Wno-unknown-warning-option
-                                                               -Wno-deprecated-non-prototype)
+            fm_game_options(game_sdk_frame_game -Wno-unknown-warning-option -Wno-deprecated-non-prototype)
         endif()
         add_library(game_sdk_frame_test OBJECT tests/game_sdk/frame_game.c)
         fm_game_code(game_sdk_frame_test)
@@ -839,6 +881,17 @@ if(FM_BUILD_HELLO AND FM_GAME_CODE)
             set_tests_properties(archive_delete PROPERTIES FIXTURES_CLEANUP archive_file)
         endif()
     endif()
+endif()
+
+# On Windows every program gets packaging/windows.manifest, which makes UTF-8 its code page (the file says why).
+if(WIN32)
+    get_directory_property(fm_targets BUILDSYSTEM_TARGETS)
+    foreach(target IN LISTS fm_targets)
+        get_target_property(type ${target} TYPE)
+        if(type STREQUAL "EXECUTABLE")
+            target_sources(${target} PRIVATE ${PROJECT_SOURCE_DIR}/packaging/windows.manifest)
+        endif()
+    endforeach()
 endif()
 
 # Every test in this file fails when its output holds a report of AddressSanitizer, LeakSanitizer or

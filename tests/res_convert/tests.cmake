@@ -23,8 +23,9 @@ list(TRANSFORM FM_RES_TEST_FILES REPLACE "(.+)" "${FM_DECOMP_DIR}/src/\\1.c")
 add_library(res_convert_game OBJECT ${FM_RES_TEST_FILES})
 fm_game_code(res_convert_game)
 if(CMAKE_C_COMPILER_ID MATCHES "Clang")
-    # Clang warns about each call of a function that was declared without its parameters, which the game's C has.
-    target_compile_options(res_convert_game PRIVATE -Wno-unknown-warning-option -Wno-deprecated-non-prototype)
+    # Clang warns about each call of a function that was declared without its parameters, which the game's C has, and,
+    # unlike GCC, about a string stored in a u8 pointer (func_8011BE74_ovl5.c); the match's files have both off too.
+    fm_game_options(res_convert_game -Wno-unknown-warning-option -Wno-deprecated-non-prototype -Wno-pointer-sign)
 endif()
 add_library(res_convert_readers OBJECT ${CMAKE_CURRENT_LIST_DIR}/readers.c ${CMAKE_CURRENT_LIST_DIR}/boot_readers.c
             ${CMAKE_CURRENT_LIST_DIR}/editor_readers.c)

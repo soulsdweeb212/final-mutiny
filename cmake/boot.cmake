@@ -49,9 +49,7 @@ message(STATUS "Boot: compiled from ${fm_boot_count} game files, ${fm_boot_only_
 add_library(fm_boot_game OBJECT ${fm_boot_only})
 fm_game_code(fm_boot_game)
 # As for the match's files (cmake/match.cmake says why).
-target_compile_options(fm_boot_game PRIVATE
-    -Wno-incompatible-pointer-types -Wno-pointer-sign
-    $<$<C_COMPILER_ID:Clang>:-Wno-deprecated-non-prototype>)
+fm_game_options(fm_boot_game ${FM_GAME_QUIET})
 
 # The variables and the functions of the game's tables, port code.
 add_library(fm_boot_vars OBJECT ${fm_boot_vars_dir}/game_vars.c ${fm_boot_vars_dir}/game_functions.c)

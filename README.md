@@ -24,11 +24,18 @@ you must supply your own legally obtained copy of the game's ROM; on its first s
 Final Mutiny is a fan project. It is not affiliated with or endorsed by THQ, AKI Corporation, Nintendo, WWE or any
 other rights holder of the game. All trademarks belong to their owners.
 
-## Playing on Linux or a Steam Deck
+## Playing on Windows, Linux or a Steam Deck
 
-Releases are on the repository's [Releases page](https://github.com/soulsdweeb212/final-mutiny/releases): one file,
-`FinalMutiny-vX.Y.Z-x86_64.AppImage`, for Linux systems with glibc 2.39 or newer (SteamOS 3.7 and later, Ubuntu 24.04,
-Fedora 40, Debian 13, Arch). There is no Windows release yet.
+Releases are on the repository's [Releases page](https://github.com/soulsdweeb212/final-mutiny/releases), two files:
+`FinalMutiny-vX.Y.Z-windows-x64.zip` for 64-bit Windows 10 or newer, and `FinalMutiny-vX.Y.Z-x86_64.AppImage` for Linux
+systems with glibc 2.39 or newer (SteamOS 3.7 and later, Ubuntu 24.04, Fedora 40, Debian 13, Arch).
+
+**Windows:** unpack the zip into a folder of its own, one you can write to (not Program Files), put your ROM (any name
+ending in `.z64`, `.n64` or `.v64`) in that folder, and start `final-mutiny.exe`; nothing else needs installing. The
+first start writes the game's archive, `nomercy.o2r`, from the ROM into that folder; keep the ROM there, as a newer
+version may need it to write the archive again. The save (`final-mutiny.flash`), the settings and the logs are kept in
+the same folder, so keep them when you unpack a newer version there. A console window opens beside the game with its
+messages. The program is not signed, so Windows may warn that its publisher is unknown: "More info", then "Run anyway".
 
 **Linux:** put the AppImage and your ROM (any name ending in `.z64`, `.n64` or `.v64`) in a folder of their own, make
 the AppImage executable (`chmod +x FinalMutiny-*.AppImage`) and start it. The first start writes the game's archive,
@@ -53,6 +60,9 @@ ROM dumps come in three byte orders, usually named `.z64`, `.n64` and `.v64`. Th
 the file into `.z64` order in memory, then checks the checksum.
 
 ## Building (Linux, or WSL on Windows)
+
+These steps build in Linux. To build natively on Windows, with Visual Studio 2022, see
+[Building on Windows](#building-on-windows-visual-studio-2022) below.
 
 These steps were written on Ubuntu 24.04. The first build needs an internet connection: it downloads SDL3 and a few
 small libraries that LibUltraShip uses, at fixed versions.
@@ -285,7 +295,7 @@ A *preset* is a named set of build settings, kept in `CMakePresets.json`. Each o
 | `debug` | No optimisation and full debug information. Use this one while working on the code. |
 | `relwithdebinfo` | Optimised and still debuggable. |
 | `asan` | `debug` with AddressSanitizer and UndefinedBehaviorSanitizer, which report memory errors and undefined behaviour as the program runs. |
-| `windows-debug`, `windows-relwithdebinfo` | Only on Windows, compiled with clang-cl; [docs/CI.md](docs/CI.md) says how to build there. CI builds `windows-relwithdebinfo`. |
+| `windows-debug`, `windows-relwithdebinfo` | Only on Windows, compiled with clang-cl, with the whole game when the decompilation is beside the repository ([Building on Windows](#building-on-windows-visual-studio-2022)). CI and the releases build `windows-relwithdebinfo`. |
 
 ### Debugging in an editor
 
@@ -310,14 +320,60 @@ Ctrl+Shift+B builds. The same three views and the pixel test are in the Run and 
 them under the debugger with breakpoints in the game's functions. These entries need no choice in CMake Tools. The tests
 of the game's code and the views need the decompilation and its `baserom.z64` in place, as above.
 
-**Visual Studio 2022**: install the "Linux and embedded development with C++" workload, run `sudo apt install rsync zip`
-in WSL as well (Visual Studio copies files with them), open the `final-mutiny` folder, and pick the WSL target in the
-toolbar. Visual Studio uses the same presets, and debugs with gdb inside WSL.
+**Visual Studio 2022, building in WSL**: install the "Linux and embedded development with C++" workload, run
+`sudo apt install rsync zip` in WSL as well (Visual Studio copies files with them), open the `final-mutiny` folder, and
+pick the WSL target in the toolbar. Visual Studio uses the same presets, and debugs with gdb inside WSL. To build and
+debug the Windows program itself, see the next section.
+
+## Building on Windows (Visual Studio 2022)
+
+The Windows program is built by clang-cl, the Clang that comes with Visual Studio: the game's C needs GNU C and Clang's
+options, which Visual Studio's own compiler (cl) does not take. clang-cl uses Visual Studio's libraries, linker and
+debug information, so the program steps in Visual Studio's debugger like any other, the game's C too.
+
+**Step 1: install.** In the Visual Studio Installer, the "Desktop development with C++" workload, and among its optional
+parts "C++ Clang Compiler for Windows" (clang-cl) and "C++ CMake tools for Windows"; then Git for Windows and Python 3
+(python.org; tick "Add python.exe to PATH"), which CMake uses to write the C of the game's variables.
+
+**Step 2: get the code, on the Windows disk.** A copy inside WSL cannot be built from Windows. In a Command Prompt:
+
+```
+mkdir C:\src
+cd C:\src
+git clone --recursive https://github.com/soulsdweeb212/final-mutiny.git
+git clone --branch port-groundwork https://github.com/soulsdweeb212/wwf-no-mercy.git source
+```
+
+The decompilation must be the folder `source` beside `final-mutiny`, as on Linux ([docs/GAME_CODE.md](docs/GAME_CODE.md)).
+Without its ROM data it compiles the game files in its kept lists, as CI does.
+
+**Step 3: build in Visual Studio.** File, Open, Folder..., and choose `C:\src\final-mutiny`. Visual Studio reads
+`CMakePresets.json`: pick "Windows Debug" in the toolbar's configuration list (or "Windows RelWithDebInfo", optimised
+and still debuggable). The first configure downloads vcpkg into `build\_vcpkg` and builds SDL3, GLEW, libzip and the
+other libraries LibUltraShip uses, which takes a while; later configures reuse them. The Output window's CMake pane must
+show `Game code: final-mutiny is the player's program, with the whole game`. Build, Build All builds everything.
+
+**Step 4: run and debug.** Choose `final-mutiny.exe` as the startup item (the toolbar's green arrow) and press F5. The
+program looks for its files in its own folder, `build\windows-debug`: put your ROM there before the first start, which
+writes `nomercy.o2r` there, or give the ROM's path as the program's first argument (Debug, Debug and Launch Settings for
+final-mutiny.exe, `"args": [ "C:\\path\\to\\your.z64" ]`). Breakpoints in the decompilation's files (`source\src\...`)
+work as in the port's own.
+
+**From a command prompt**, the same build and the tests, in the "x64 Native Tools Command Prompt for VS 2022":
+
+```
+cd C:\src\final-mutiny
+cmake --preset windows-debug
+cmake --build --preset windows-debug
+ctest --preset windows-debug
+```
+
+Set `FM_ROM` to your ROM's path first (`set FM_ROM=C:\path\to\your.z64`) to run the tests that need it.
 
 ## Continuous integration
 
 After every push, GitHub builds and tests the port on Linux (GCC) and on Windows (clang-cl), and checks hello's picture
-on both; a second Linux job builds it with the game's code from the decompilation and runs its tests. A version tag
+on both; a second job on each builds it with the game's code from the decompilation and runs its tests. A version tag
 builds a release. [docs/CI.md](docs/CI.md) explains how it works, what each step does, how to run the same steps on your
 own computer (including a native Windows build), and how to add to it.
 
@@ -346,6 +402,7 @@ fixes; "general" means the fix is not about a drawing command.
 | 0012 | A texture with a mask smaller than its tile did not repeat as the RDP repeats it. | not known yet |
 | 0013 | The DirectX window's members had no starting values, which crashed or hung it on Windows. | general |
 | 0014 | On Windows vcpkg was cloned at its newest commit, so a new SDL3 release could break the build (as SDL3's 3.5.2 preview did on 2026-12-23); it is now one fixed commit. | general (the Windows build); Final Mutiny's own |
+| 0015 | In a Windows Debug build the logger took a console program's output away into a new console, so the tests could not read it. | general (`windows-debug`); Final Mutiny's own |
 
 When a pull moves the submodule to another commit, undo the patches first, then update it and configure again:
 

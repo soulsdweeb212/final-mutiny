@@ -78,6 +78,7 @@
                 "CMAKE_C_COMPILER": "clang-cl",
                 "CMAKE_CXX_COMPILER": "clang-cl",
                 "USE_AUTO_VCPKG": "ON",
+                "VCPKG_ROOT": "${sourceDir}/build/_vcpkg",
                 "CMAKE_VS_PLATFORM_NAME": "x64"
             },
             "vendor": {
@@ -91,7 +92,7 @@
         {
             "name": "windows-debug",
             "displayName": "Windows Debug",
-            "description": "No optimisation, full debug information (LibUltraShip then logs to a console window of its own)",
+            "description": "No optimisation, full debug information",
             "inherits": "windows-base",
             "cacheVariables": {
                 "CMAKE_BUILD_TYPE": "Debug"

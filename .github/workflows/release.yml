@@ -1,14 +1,12 @@
 # Releases: when a version tag (v0.0.1, ...) is pushed, GitHub builds the player's program, final-mutiny, with the whole
-# game's code for Linux (an AppImage, which also runs on a Steam Deck) and publishes it on the repository's Releases
-# page as a pre-release. docs/CI.md ("Releases") explains in plain words what is in a release, how to make one, and why
-# no game data is in it. "Run workflow" on the Actions tab builds the AppImage without publishing it.
+# game's code for Linux (an AppImage, which also runs on a Steam Deck) and for Windows (a zip), and publishes both on the
+# repository's Releases page as a pre-release. docs/CI.md ("Releases") explains in plain words what is in a release, how
+# to make one, and why no game data is in it. "Run workflow" on the Actions tab builds both without publishing them.
 #
 # The game's code comes from the decompilation's port-groundwork branch, cloned beside this repository as "source", as
 # CMake expects (docs/GAME_CODE.md). No ROM is used: the lists of game files come from the decompilation's
 # port/game_files_match.txt and port/game_files_boot.txt, and the program writes the game's archive from the player's
 # own ROM on its first launch.
-#
-# The Windows zip is not made yet: it comes with the Windows build of the game's code (docs/CI.md says why).
 #
 # Adapted from Turnbuckle Dive's .github/workflows/release.yml (MIT, Copyright (c) 2026 soulsdweeb212).
 
@@ -29,9 +27,9 @@ jobs:
     # tools/port_calls.py compares every call in the game files of the whole game (the set "boot", which final-mutiny
     # compiles) with the function it reaches, as the N64, Linux and 64-bit Windows pass the arguments, and fails when
     # one would crash or pass a wrong value on a PC that port/calls_allow.txt does not list. Its answer is the same on
-    # any machine, so it runs once, here, and the build waits for it: such a call stops the release before the AppImage
-    # is made. The runner has no ROM, so the checker reads the tables of function addresses in the game's data, through
-    # which some calls reach their functions, from the decompilation's port/call_tables_boot.txt.
+    # any machine, so it runs once, here, and both builds wait for it: such a call stops the release before the
+    # AppImage or the zip is made. The runner has no ROM, so the checker reads the tables of function addresses in the
+    # game's data, through which some calls reach their functions, from the decompilation's port/call_tables_boot.txt.
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     steps:
@@ -150,17 +148,147 @@ jobs:
             FinalMutiny-*.AppImage.sha256
           if-no-files-found: error
 
+  windows:
+    name: Windows zip
+    # The game's C needs clang-cl (Clang with Visual Studio's options; GitHub's Windows machines have it), which the
+    # Windows presets use for the C and the C++ alike. Everything is linked into the one .exe, the C library too, so a
+    # player needs to install nothing first (no Visual C++ redistributable).
+    needs: calls
+    runs-on: windows-2022
+    timeout-minutes: 150
+    steps:
+      - name: Get the code, with the LibUltraShip submodule
+        uses: actions/checkout@v7
+        with:
+          path: final-mutiny
+          submodules: recursive
+
+      - name: Get the decompilation (branch port-groundwork) beside it
+        uses: actions/checkout@v7
+        with:
+          repository: soulsdweeb212/wwf-no-mercy
+          ref: port-groundwork
+          path: source
+
+      - name: Restore the libraries vcpkg built in earlier runs
+        # As in ci.yml's Windows jobs: vcpkg builds SDL3, GLEW, zlib, bzip2, libzip, nlohmann-json, tinyxml2 and spdlog
+        # from source, and keeps a zip of each here.
+        uses: actions/cache/restore@v6
+        with:
+          path: ~/AppData/Local/vcpkg/archives
+          key: vcpkg-archives-${{ github.run_id }}-${{ github.run_attempt }}
+          restore-keys: vcpkg-archives-
+
+      - name: Set up Visual Studio's tools for 64-bit Windows
+        uses: ilammy/msvc-dev-cmd@v1
+        with:
+          arch: x64
+
+      - name: Show which clang-cl compiles the game
+        run: |
+          where.exe clang-cl
+          clang-cl --version
+
+      - name: Configure (preset "windows-relwithdebinfo"), and check that it compiles the whole game
+        # The line looked for is the one the Linux job checks too.
+        working-directory: final-mutiny
+        run: |
+          cmake --preset windows-relwithdebinfo | Tee-Object -FilePath configure.log
+          if ($LASTEXITCODE -ne 0) { exit 1 }
+          if (-not (Select-String -Path configure.log -Pattern "final-mutiny is the player's program, with the whole game" -Quiet)) {
+            Write-Output "Configure left out the game's code; see its 'Game code:' lines above"; exit 1
+          }
+
+      - name: Save the libraries vcpkg built
+        if: always()
+        continue-on-error: true
+        uses: actions/cache/save@v6
+        with:
+          path: ~/AppData/Local/vcpkg/archives
+          key: vcpkg-archives-${{ github.run_id }}-${{ github.run_attempt }}
+
+      - name: Build
+        working-directory: final-mutiny
+        run: cmake --build --preset windows-relwithdebinfo
+
+      - name: Run the tests
+        # Those that need the ROM are skipped here.
+        working-directory: final-mutiny
+        env:
+          SDL_AUDIO_DRIVER: dummy
+        run: ctest --preset windows-relwithdebinfo
+
+      - name: Check that the program starts and asks for the ROM
+        # With no ROM anywhere it must say where to put one and end with code 1 (--headless: no message box).
+        working-directory: final-mutiny/build/windows-relwithdebinfo
+        timeout-minutes: 2
+        run: |
+          $p = Start-Process -FilePath .\final-mutiny.exe -ArgumentList "--headless","--frames","10" `
+                 -RedirectStandardError err.txt -NoNewWindow -PassThru -Wait
+          Get-Content err.txt
+          if ($p.ExitCode -ne 1 -or -not (Select-String -Path err.txt -Pattern "No ROM found" -Quiet)) { exit 1 }
+
+      - name: Show LibUltraShip's log (only when a step failed)
+        if: failure()
+        working-directory: final-mutiny/build/windows-relwithdebinfo
+        run: if (Test-Path logs) { Get-ChildItem logs -Filter *.log | ForEach-Object { Get-Content $_.FullName -Tail 100 } }
+
+      - name: Pack the zip
+        # The program, LibUltraShip's shaders (f3d.o2r) and the game pad list (gamecontrollerdb.txt, with its zlib
+        # licence), which it opens from its own folder, and THIRD-PARTY-NOTICES.txt (tools/third_party_notices.py): the
+        # GPL-3.0 terms of the whole, where its source is, and the licences of the libraries built into it. No game
+        # data: the zip must hold these five files and nothing else, which the step checks.
+        run: |
+          $name = "FinalMutiny-$($env:GITHUB_REF_NAME -replace '/','-')-windows-x64"
+          New-Item -ItemType Directory $name | Out-Null
+          $build = "final-mutiny/build/windows-relwithdebinfo"
+          Copy-Item "$build/final-mutiny.exe", "$build/f3d.o2r", "$build/gamecontrollerdb.txt", `
+                    "$build/gamecontrollerdb.LICENSE.txt" $name
+          python final-mutiny/tools/third_party_notices.py $build "$name/THIRD-PARTY-NOTICES.txt"
+          if ($LASTEXITCODE -ne 0) { exit 1 }
+          Compress-Archive -Path $name -DestinationPath "$name.zip"
+          Add-Type -AssemblyName System.IO.Compression.FileSystem
+          $zip = [System.IO.Compression.ZipFile]::OpenRead("$PWD/$name.zip")
+          $files = @($zip.Entries | Where-Object { $_.Name -ne "" } | ForEach-Object { $_.FullName -replace '\\','/' } | Sort-Object)
+          $zip.Dispose()
+          Write-Output "The zip holds:"; $files
+          $expected = @("final-mutiny.exe", "f3d.o2r", "gamecontrollerdb.LICENSE.txt", "gamecontrollerdb.txt",
+                        "THIRD-PARTY-NOTICES.txt") | ForEach-Object { "$name/$_" } | Sort-Object
+          if (Compare-Object $files $expected) { Write-Output "The zip does not hold exactly the five files"; exit 1 }
+          $hash = (Get-FileHash "$name.zip" -Algorithm SHA256).Hash.ToLower()
+          "$hash  $name.zip" | Out-File -Encoding ascii "$name.zip.sha256"
+
+      - name: Keep the zip with the run
+        uses: actions/upload-artifact@v4
+        with:
+          name: windows-zip
+          path: |
+            FinalMutiny-*.zip
+            FinalMutiny-*.zip.sha256
+          if-no-files-found: error
+
+      - name: Keep the program's debug symbols with the run
+        # Not in the zip or the release: final-mutiny.pdb names the functions and lines of this one build, so the
+        # addresses in a crash report from it can be turned into function names and source lines.
+        uses: actions/upload-artifact@v4
+        with:
+          name: windows-pdb
+          path: final-mutiny/build/windows-relwithdebinfo/final-mutiny.pdb
+          if-no-files-found: error
+
   publish:
     name: Publish the release
     if: startsWith(github.ref, 'refs/tags/')
-    needs: linux
+    needs: [linux, windows]
     runs-on: ubuntu-24.04
     permissions:
       contents: write
     steps:
-      - name: Get the files the build made
+      - name: Get the files the builds made
+        # Only the AppImage and the zip, with their checksums; the .pdb stays with the run.
         uses: actions/download-artifact@v4
         with:
+          pattern: "{linux-appimage,windows-zip}"
           merge-multiple: true
 
       - name: Create the release, marked as a pre-release
@@ -171,6 +299,14 @@ jobs:
           cat > notes.md <<EOF
           A native PC port of WWF No Mercy (Nintendo 64), built with LibUltraShip. **No game data is included:** you
           need your own ROM of the game (SHA-1 \`91cee3d096f4a76644d8b35b9aead6448909abd1\`).
+
+          **Windows (10 or newer, 64-bit):** download the zip and unpack it into a folder of its own, put your ROM (any
+          name ending in .z64, .n64 or .v64) in that folder, and start \`final-mutiny.exe\`. Nothing else needs
+          installing. The first launch writes the game's archive \`nomercy.o2r\` from the ROM, in that folder; keep the
+          ROM there, as a newer version may need it to write the archive again. The save (\`final-mutiny.flash\`),
+          settings and logs are kept there too, so use a folder you can write to (not Program Files), and keep them
+          when you unpack a newer version there. A console window opens beside the game with its messages. Windows may
+          warn that the program is from an unknown publisher, since it is not signed: "More info", then "Run anyway".
 
           **Linux:** download the AppImage, make it executable (\`chmod +x\`), put your ROM (any name ending in .z64,
           .n64 or .v64) in the same folder, and run it. The first launch writes the game's archive \`nomercy.o2r\` from
@@ -187,12 +323,13 @@ jobs:
           Steam button, "Exit game". Your save is kept when the game quits that way.
 
           The AppImage needs a Linux system with glibc 2.39 or newer (SteamOS 3.7 and later, Ubuntu 24.04, Fedora 40,
-          Debian 13, Arch). THIRD-PARTY-NOTICES.txt inside it gives the licences: the program as a whole is under the
-          GPL-3.0, and its source is in the two repositories at the commits below. To read it, run the AppImage with
-          \`--appimage-extract usr/bin/THIRD-PARTY-NOTICES.txt\`, which writes it into \`squashfs-root\`.
+          Debian 13, Arch). THIRD-PARTY-NOTICES.txt inside it, and in the zip, gives the licences: the program as a
+          whole is under the GPL-3.0, and its source is in the two repositories at the commits below. To read the
+          AppImage's, run it with \`--appimage-extract usr/bin/THIRD-PARTY-NOTICES.txt\`, which writes it into
+          \`squashfs-root\`.
 
           Built from final-mutiny ${GITHUB_SHA::7} and the decompilation's port-groundwork ${DECOMP}.
           EOF
           gh release create "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --prerelease \
             --title "Final Mutiny $GITHUB_REF_NAME" --notes-file notes.md \
-            FinalMutiny-*.AppImage FinalMutiny-*.AppImage.sha256
+            FinalMutiny-*.AppImage FinalMutiny-*.AppImage.sha256 FinalMutiny-*.zip FinalMutiny-*.zip.sha256

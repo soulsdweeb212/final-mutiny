@@ -1,0 +1,35 @@
+Keep the console and the output a console program has, in a Windows Debug build
+
+In a Debug build on Windows, LibUltraShip's logger freed the program's console and opened a new one, and sent stdout
+and stderr there. That is meant for a windowed (GUI) program, which has no console. Final Mutiny's programs are console
+programs: started by a double-click they open their own console, from a terminal they use it, and a test reads their
+output through a pipe. So in windows-debug every test that looks at what a program prints in its window failed (the
+output went to the new console instead, as dev_match_window_plugged showed on 2026-12-25), and a program started
+from a terminal printed into a second window.
+
+The logger now opens a console of its own only for a program that has no console and whose output goes nowhere,
+which leaves LibUltraShip's behaviour for GUI programs as it was.
+
+--- a/src/ship/log/Logger.cpp
++++ b/src/ship/log/Logger.cpp
+@@ -37,6 +37,12 @@
+ 
+ #if (!defined(_WIN32)) || defined(_DEBUG)
+ #if defined(_DEBUG) && defined(_WIN32)
++        // A console program has a console already (its own, or the terminal's), and its output may go to a pipe or a
++        // file that a test reads: then both are kept. Only a program with neither gets a console of its own.
++        HANDLE output = GetStdHandle(STD_OUTPUT_HANDLE);
++        DWORD outputType = output == NULL || output == INVALID_HANDLE_VALUE ? FILE_TYPE_UNKNOWN : GetFileType(output);
++        bool outputGoesSomewhere = outputType == FILE_TYPE_PIPE || outputType == FILE_TYPE_DISK;
++        if (GetConsoleWindow() == NULL && !outputGoesSomewhere) {
+         FreeConsole();
+         if (AllocConsole() == 0) {
+             throw std::system_error(GetLastError(), std::generic_category(), "Failed to create debug console");
+@@ -64,6 +70,7 @@
+         std::wclog.clear();
+         std::wcerr.clear();
+         std::wcin.clear();
++        }
+ #endif
+         auto systemConsoleSink = std::make_shared<spdlog::sinks::stdout_color_sink_mt>();
+         sinks.push_back(systemConsoleSink);

@@ -95,13 +95,16 @@ add_test(NAME dev_match_detects_hang COMMAND ${expect} 1 "the game hangs: no new
 set_tests_properties(dev_match_detects_hang PROPERTIES SKIP_RETURN_CODE 77 TIMEOUT 120)
 set_tests_properties(dev_match_detects_no-frame PROPERTIES TIMEOUT 120)
 
-# A file of matches can also be a pipe, which can be read only once.
-add_test(NAME dev_match_pipe COMMAND ${expect} 0 "passed: 2 matches" sh -c "cat '${twice}' | \"$@\"" sh
-                                     ${match} --match-file /dev/stdin)
-# The options that write a file leave every file alone that is not an older log of their own.
-add_test(NAME dev_match_keeps_files COMMAND ${Python3_EXECUTABLE} -B ${CMAKE_CURRENT_LIST_DIR}/keeps_files.py
-                                            ${log}_files ${match})
-set_tests_properties(dev_match_pipe dev_match_keeps_files PROPERTIES SKIP_RETURN_CODE 77)
+if(NOT WIN32)
+    # A file of matches can also be a pipe, which can be read only once.
+    add_test(NAME dev_match_pipe COMMAND ${expect} 0 "passed: 2 matches" sh -c "cat '${twice}' | \"$@\"" sh
+                                         ${match} --match-file /dev/stdin)
+    # The options that write a file leave every file alone that is not an older log of their own. POSIX only, as the
+    # test above: it makes symbolic links and files without the right to read or write, and writes to /dev/null.
+    add_test(NAME dev_match_keeps_files COMMAND ${Python3_EXECUTABLE} -B ${CMAKE_CURRENT_LIST_DIR}/keeps_files.py
+                                                ${log}_files ${match})
+    set_tests_properties(dev_match_pipe dev_match_keeps_files PROPERTIES SKIP_RETURN_CODE 77)
+endif()
 
 # The players and their pads.
 include(${PROJECT_SOURCE_DIR}/tests/pads/tests.cmake)
@@ -175,10 +178,14 @@ dev_match_window(detects_list ${expect} 1 "\"3,2-1\" is no list of frames" ${win
 
 # Without a screen, or without OpenGL for it, the program says what to do and ends with 77: so on such a machine the
 # window tests are skipped rather than failed. The control is a fault of the program's own, which must still fail where
-# the program plays in its window: a link to it in a folder without LibUltraShip's f3d.o2r.
-dev_match_window(no_screen ${look} no-screen ${log}_no_screen ${window})
-set_tests_properties(dev_match_window_no_screen PROPERTIES
-    ENVIRONMENT "SDL_VIDEO_DRIVER=none;ASAN_OPTIONS=detect_leaks=0")
+# the program plays in its window: a link to it in a folder without LibUltraShip's f3d.o2r. SDL_VIDEO_DRIVER=none takes
+# the screen away only from SDL: on Windows the program then draws with DirectX 11 in a window of LibUltraShip's own,
+# and the match plays on, so the first test is not for Windows.
+if(NOT WIN32)
+    dev_match_window(no_screen ${look} no-screen ${log}_no_screen ${window})
+    set_tests_properties(dev_match_window_no_screen PROPERTIES
+        ENVIRONMENT "SDL_VIDEO_DRIVER=none;ASAN_OPTIONS=detect_leaks=0")
+endif()
 dev_match_window(detects_no_archive ${look} no-archive ${log}_no_archive ${window})
 
 if(CMAKE_SYSTEM_NAME STREQUAL "Linux")

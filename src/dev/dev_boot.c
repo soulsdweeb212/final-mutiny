@@ -52,6 +52,10 @@
 #ifdef __linux__
 #include <sched.h>
 #endif
+#ifdef _WIN32
+#define WIN32_LEAN_AND_MEAN
+#include <windows.h> /* stay_on_one_core */
+#endif
 #include <stdio.h>
 #include <string.h>
 #include <time.h>
@@ -343,6 +347,12 @@ static void stay_on_one_core(void) {
         CPU_SET(core, &cores);
         sched_setaffinity(0, sizeof(cores), &cores); /* without it the run only takes longer */
     }
+#elif defined(_WIN32)
+    /* Windows: a thread made later does not take its maker's core, so the whole program goes on the one core, the
+     * watchdog too, which wakes only ten times a second. */
+    const DWORD core = GetCurrentProcessorNumber();
+
+    SetProcessAffinityMask(GetCurrentProcess(), (DWORD_PTR)1 << core); /* without it the run only takes longer */
 #endif
 }
 

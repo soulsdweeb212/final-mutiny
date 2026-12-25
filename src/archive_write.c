@@ -10,6 +10,7 @@
 
 #include <zip.h>
 
+#include "file_replace.h"
 #include "game.h"
 #include "sha1.h"
 
@@ -237,11 +238,7 @@ int archive_write(const Rom *rom, const char *path, char *why, size_t why_size) 
         remove(part);
         return -1;
     }
-#ifdef _WIN32
-    /* Windows' rename does not replace an existing file; elsewhere rename replaces it in one step. */
-    remove(path);
-#endif
-    if (rename(part, path) != 0) {
+    if (!file_replace(part, path)) {
         fail(why, why_size, "could not rename the finished archive into place", path);
         remove(part);
         return -1;

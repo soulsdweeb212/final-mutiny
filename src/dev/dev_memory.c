@@ -33,6 +33,31 @@ uint64_t dev_memory_in_use(void) {
 #endif
 }
 
+#elif defined(_WIN32)
+#define WIN32_LEAN_AND_MEAN
+#include <string.h>
+#include <windows.h>
+
+/* The C library (the UCRT) allocates from the process's heap: the sum of its busy blocks. HeapLock keeps the other
+ * threads from changing the heap during the walk. As Turnbuckle Dive's heap_in_use. */
+uint64_t dev_memory_in_use(void) {
+    HANDLE heap = GetProcessHeap();
+    PROCESS_HEAP_ENTRY entry;
+    uint64_t total = 0;
+
+    if (!HeapLock(heap)) {
+        return 0;
+    }
+    memset(&entry, 0, sizeof(entry));
+    while (HeapWalk(heap, &entry)) {
+        if (entry.wFlags & PROCESS_HEAP_ENTRY_BUSY) {
+            total += entry.cbData;
+        }
+    }
+    HeapUnlock(heap);
+    return total;
+}
+
 #else
 
 uint64_t dev_memory_in_use(void) {

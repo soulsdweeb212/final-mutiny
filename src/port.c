@@ -29,6 +29,11 @@ _Noreturn void port_fatal(const char *fmt, ...) {
     fflush(stdout);
     fprintf(stderr, "Final Mutiny stopped: %s\n", message);
     error_log_write("port_fatal: %s", message);
+#ifdef _MSC_VER
+    /* Windows' Debug C library would first show abort()'s message in a dialog and wait until someone closes it (a test
+     * run would hang there); the line above says why already. Under a debugger abort() still stops the program here. */
+    _set_abort_behavior(0, _WRITE_ABORT_MSG);
+#endif
     abort();
 }
 
