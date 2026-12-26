@@ -1,6 +1,7 @@
 // The player's launch: the game's archive, written once from the player's ROM (src/first_launch.h says what it does).
 // Adapted from Turnbuckle Dive's src/first_launch.cpp (MIT, Copyright (c) 2026 soulsdweeb212).
 extern "C" {
+#include "console_log.h"
 #include "rom.h"
 }
 #include "archive.h"
@@ -36,9 +37,10 @@ constexpr const char* kDataFolderName = "final-mutiny";
 std::string sShown; // the file first_launch_open shows the player (its *shown)
 bool sBoxes;        // first_launch_boxes: messages are also shown in a message box
 
+// Before the console log opens, the log keeps the line for its file too (src/console_log.h).
 void Tell(const std::string& text, SDL_MessageBoxFlags kind) {
     std::fflush(stdout);
-    std::fprintf(stderr, "%s\n", text.c_str());
+    console_log_print_line(stderr, text.c_str());
     // SDL's message box needs no window of the program's own, and works before LibUltraShip has started.
     if (sBoxes) {
         SDL_ShowSimpleMessageBox(kind, "Final Mutiny", text.c_str(), nullptr);
@@ -245,7 +247,9 @@ extern "C" int first_launch_choose_folder(void) {
     }
 #endif
     const fs::path folder = Ship::Context::GetAppDirectoryPath();
-    std::printf("Folder: %s\n", folder.string().c_str());
+    // Printed before the console log can open in this folder: the log keeps the line for its file (src/console_log.h).
+    const std::string folderLine = "Folder: " + folder.string();
+    console_log_print_line(stdout, folderLine.c_str());
     if (!CanWriteIn(folder)) {
 #ifdef _WIN32
         // On Windows LibUltraShip's app folder is always the program's own; it does not read $SHIP_HOME.
@@ -269,7 +273,7 @@ extern "C" int first_launch_choose_folder(void) {
         if (firstTime) {
             Tell(text, SDL_MESSAGEBOX_INFORMATION);
         } else {
-            std::printf("%s\n", text.c_str());
+            console_log_print_line(stdout, text.c_str());
         }
     }
     return 1;

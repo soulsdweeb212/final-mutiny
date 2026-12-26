@@ -17,7 +17,14 @@
 // The game takes two retraces for each frame, so it runs at the speed that match_window_retrace lets them come at: 60 a
 // second by the computer's clock, whatever the display does. A picture waits for the display's next refresh (VSync),
 // which leaves the game its time as long as the display refreshes more often than the game draws, 30 times a second. On
-// a display that is slower or hardly faster, VSync is off.
+// a display that is slower or hardly faster, VSync is off, as it is when the player turns it off (F1, Settings,
+// Graphics) and in the tests' full-speed runs.
+//
+// ---- The settings ----
+// F1's Settings menu has the Input Editor and the graphics settings (src/graphics_settings.h). Only the keyboard's F1
+// opens the menu bar: LibUltraShip's controller navigation stays off, as in Turnbuckle Dive, because View plays the
+// N64's Z. The tests' runs, at full speed or saving pictures, start with the graphics settings' starting values and
+// leave the settings file as it was, so that a player's choices never reach a test's pictures.
 //
 // ---- The controllers ----
 // LibUltraShip's control deck reads the keyboard and the game pads, each pad on a port of its own (src/pad_ports.h).
@@ -35,6 +42,7 @@
 #include <string>
 
 #include <SDL3/SDL.h>
+#include <imgui.h>
 
 #include "context.h"
 #include "debug.h"
@@ -44,6 +52,7 @@
 #include "fast/interpreter.h"
 #include "frame.h"
 #include "frame_chain.h"
+#include "graphics_settings.h"
 #include "libultraship/controller/controldeck/ControlDeck.h"
 #include "libultraship/libultraship.h"
 #include "libultraship/window/gui/InputEditorWindow.h"
@@ -55,9 +64,6 @@ namespace {
 // The window's size the first time it opens: twice the game's 240 lines, at 4:3.
 constexpr int kWindowWidth = 640;
 constexpr int kWindowHeight = 480;
-
-// VSync is on from this many refreshes a second on.
-constexpr uint32_t kVsyncRefreshRate = 40;
 
 // How many pictures a second LibUltraShip's own pacing lets through. It only holds while the Gfx Debugger draws one
 // frame again and again; the retraces pace the game.
@@ -78,6 +84,7 @@ struct Part {
 struct MatchWindow {
     fm::LibUltraShip lus;
     MatchWindowOptions options = {};
+    bool testRun = false; // at full speed or saving pictures: the graphics settings' starting values
     fm::FrameChain frame;
     RetraceClock clock = {};
     // What match_window_close prints.
@@ -114,12 +121,29 @@ class InHook {
     InHook& operator=(const InHook&) = delete;
 };
 
+bool VsyncWanted() {
+    if (sWindow->testRun) {
+        return fm::kDefaultVsyncWanted != 0;
+    }
+    return CVarGetInteger(fm::kVsyncWanted, fm::kDefaultVsyncWanted) != 0;
+}
+
 // Not saved in the settings file: the window may open on another display the next time.
 void ChooseVsync() {
-    const bool fast = sWindow->lus.window->GetCurrentRefreshRate() >= kVsyncRefreshRate;
-    const bool vsync = fast && !sWindow->options.full_speed;
+    const uint32_t refreshRate = sWindow->lus.window->GetCurrentRefreshRate();
+    const bool fastScreen = refreshRate >= fm::kLeastRefreshRateForVsync;
+    const bool vsync = VsyncWanted() && fastScreen && !sWindow->options.full_speed;
 
-    CVarSetInteger("gVsyncEnabled", vsync ? 1 : 0);
+    CVarSetInteger(fm::kVsync, vsync ? 1 : 0);
+}
+
+// The F1 menu's Settings menu, after the Input Editor: the graphics settings, in a submenu of their own.
+void DrawSettings() {
+    if (ImGui::BeginMenu("Graphics")) {
+        fm::DrawGraphicsSettings(sWindow->lus.window);
+        ChooseVsync(); // a change of the VSync item takes effect at once
+        ImGui::EndMenu();
+    }
 }
 
 // Draws the frame's list and shows the picture. The same steps as Fast3dWindow::DrawAndRunGraphicsCommands, with a
@@ -170,21 +194,24 @@ bool SavePicture(const char* path) {
 extern "C" int match_window_open(const MatchWindowOptions* options) {
     fm::PreferWslGpu();
     std::fflush(stdout);
+    const bool testRun = options->full_speed != 0 || options->pictures != 0;
+    const fm::StartGraphics graphics = testRun ? fm::StartGraphics::Defaults : fm::StartGraphics::FromSettingsFile;
     // Without LibUltraShip's crash handler: the program has its own report (src/crash_report.h).
-    fm::LibUltraShip lus = fm::StartLibUltraShip("final-mutiny", false, kWindowWidth, kWindowHeight);
+    fm::LibUltraShip lus = fm::StartLibUltraShip("final-mutiny", false, kWindowWidth, kWindowHeight, graphics);
     if (lus.window == nullptr) {
         return lus.noScreen ? MATCH_WINDOW_NO_SCREEN : 0;
     }
     sWindow = new MatchWindow;
     sWindow->lus = lus;
     sWindow->options = *options;
+    sWindow->testRun = testRun;
     fm::ShowGamePicture(lus.window, options->pictures != 0);
     lus.window->SetTargetFps(options->full_speed ? kPicturesFullSpeed : kPictures);
     // The Input Editor, in F1's Settings menu: which keys and pad buttons play each controller, and its rumble.
     const char* inputEditor = "Input Editor";
     lus.window->GetGui()->AddGuiWindow(std::make_shared<LUS::InputEditorWindow>(
         "gInputEditorShown", inputEditor, lus.ctx->GetChildren().GetFirst<LUS::ControlDeck>(), lus.window));
-    fm::AddDebugMenu(lus.window, { inputEditor });
+    fm::AddDebugMenu(lus.window, {}, { inputEditor }, {}, DrawSettings);
     game_sdk_set_rumble(RumblePad);
     ChooseVsync();
     return 1;

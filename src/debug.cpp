@@ -3,6 +3,7 @@
 
 #include <imgui.h>
 
+#include <functional>
 #include <string>
 #include <vector>
 
@@ -26,9 +27,13 @@ namespace {
 class DebugMenuBar : public Ship::GuiMenuBar {
   public:
     DebugMenuBar(std::shared_ptr<Ship::ConsoleVariable> cvars, std::shared_ptr<Ship::Window> window,
-                 std::vector<std::string> settings)
+                 std::vector<std::string> settings, std::vector<std::string> names, std::function<void()> onReset,
+                 std::function<void()> drawSettings, std::vector<std::string> enhancements,
+                 std::function<void()> drawEnhancements)
         : Ship::GuiMenuBar(std::move(cvars), window, "gOpenMenuBar", false), mWindow(std::move(window)),
-          mSettings(std::move(settings)) {
+          mSettings(std::move(settings)), mNames(std::move(names)), mOnReset(std::move(onReset)),
+          mDrawSettings(std::move(drawSettings)), mEnhancements(std::move(enhancements)),
+          mDrawEnhancements(std::move(drawEnhancements)) {
     }
 
   protected:
@@ -51,14 +56,17 @@ class DebugMenuBar : public Ship::GuiMenuBar {
         }
     }
 
-    // The Settings menu (left out when it has no windows), the Debug menu, then Quit at the bar's right-hand end.
+    // The Settings menu (the program's settings windows, such as the Input Editor, then its own items), the
+    // Enhancements menu (its own items first, then its windows, as Turnbuckle Dive orders it), each left out when it
+    // has nothing, the Debug menu, then Reset and Quit at the bar's right-hand end.
     void DrawElement() override {
         if (!ImGui::BeginMenuBar()) {
             return;
         }
-        DrawWindowMenu("Settings", mSettings);
-        DrawWindowMenu("Debug", { "Console", "Stats", "Gfx Debugger" });
-        DrawQuit();
+        DrawWindowMenu("Settings", mSettings, mDrawSettings);
+        DrawWindowMenu("Enhancements", mEnhancements, mDrawEnhancements, true);
+        DrawWindowMenu("Debug", mNames, {});
+        DrawActions();
         ImGui::EndMenuBar();
     }
 
@@ -66,9 +74,19 @@ class DebugMenuBar : public Ship::GuiMenuBar {
     // A menu of GUI windows by name. Each item shows whether its window is open; choosing it opens or closes the
     // window, and LibUltraShip remembers that in the window's CVar (for its own three: "gConsoleEnabled",
     // "gStatsEnabled", "gGfxDebuggerEnabled"; for the Input Editor, "gInputEditorShown").
-    void DrawWindowMenu(const char* label, const std::vector<std::string>& names) {
-        if (names.empty() || !ImGui::BeginMenu(label)) {
+    // drawItems, when given, draws more items: after the windows', or before them when itemsFirst.
+    void DrawWindowMenu(const char* label, const std::vector<std::string>& names, const std::function<void()>& drawItems,
+                        bool itemsFirst = false) {
+        const bool empty = names.empty() && !drawItems;
+
+        if (empty || !ImGui::BeginMenu(label)) {
             return;
+        }
+        if (drawItems && itemsFirst) {
+            drawItems();
+            if (!names.empty()) {
+                ImGui::Separator();
+            }
         }
         for (const std::string& name : names) {
             auto guiWindow = mWindow->GetGui()->GetGuiWindow(name);
@@ -77,34 +95,60 @@ class DebugMenuBar : public Ship::GuiMenuBar {
                 guiWindow->ToggleVisibility();
             }
         }
+        if (drawItems && !itemsFirst) {
+            if (!names.empty()) {
+                ImGui::Separator();
+            }
+            drawItems();
+        }
         ImGui::EndMenu();
     }
 
-    // Quit, at the right-hand end of the bar. An item in a menu bar takes its text's width and one item spacing
-    // (ImGui's MenuItem), so it starts that far from the bar's end. Quit closes the window, as its close button does:
-    // the program sees it at its next frame and ends.
-    void DrawQuit() {
+    // Reset (when the program gave a way to reset) and Quit, at the right-hand end of the bar. An item in a menu bar
+    // takes its text's width and one item spacing (ImGui's MenuItem), so the two start that far from the bar's end.
+    // Quit closes the window, as its close button does: the program sees it at its next frame and ends.
+    void DrawActions() {
         const ImGuiStyle& style = ImGui::GetStyle();
         float width = ImGui::CalcTextSize("Quit").x + style.ItemSpacing.x;
 
+        if (mOnReset) {
+            width += ImGui::CalcTextSize("Reset").x + style.ItemSpacing.x;
+        }
         ImGui::SetCursorPosX(ImGui::GetWindowWidth() - width - style.WindowPadding.x);
+        if (mOnReset && ImGui::MenuItem("Reset")) {
+            mOnReset();
+        }
         if (ImGui::MenuItem("Quit")) {
             mWindow->Close();
         }
     }
 
     std::shared_ptr<Ship::Window> mWindow;
-    std::vector<std::string> mSettings; // the Settings menu's windows
+    std::vector<std::string> mSettings;      // the Settings menu's windows
+    std::vector<std::string> mNames;         // the Debug menu's: the program's windows, then LibUltraShip's three
+    std::function<void()> mOnReset;          // empty: no Reset item
+    std::function<void()> mDrawSettings;     // the Settings menu's own items, after its windows
+    std::vector<std::string> mEnhancements;  // the Enhancements menu's windows
+    std::function<void()> mDrawEnhancements; // the Enhancements menu's own items, before its windows
     bool mCursorKept = false; // the cursor is being kept visible (the bar shows, or KeepCursorShown)
     bool mAlwaysShown = KeepCursorShown();
 };
 
 } // namespace
 
-void AddDebugMenu(const std::shared_ptr<Fast::Fast3dWindow>& window, std::vector<std::string> settingsWindows) {
+void AddDebugMenu(const std::shared_ptr<Fast::Fast3dWindow>& window, std::vector<std::string> extraWindows,
+                  std::vector<std::string> settingsWindows, std::function<void()> onReset,
+                  std::function<void()> drawSettings, std::vector<std::string> enhancementWindows,
+                  std::function<void()> drawEnhancements) {
     auto cvars = window->GetContext()->GetChildren().GetFirst<Ship::ConsoleVariable>();
 
-    window->GetGui()->SetMenuBar(std::make_shared<DebugMenuBar>(cvars, window, std::move(settingsWindows)));
+    for (const char* name : { "Console", "Stats", "Gfx Debugger" }) {
+        extraWindows.push_back(name);
+    }
+    auto menuBar = std::make_shared<DebugMenuBar>(cvars, window, std::move(settingsWindows), std::move(extraWindows),
+                                                  std::move(onReset), std::move(drawSettings),
+                                                  std::move(enhancementWindows), std::move(drawEnhancements));
+    window->GetGui()->SetMenuBar(menuBar);
 }
 
 // The Gfx Debugger window's Debug button only asks for a frame (GfxDebugger::RequestDebugging). The program answers by

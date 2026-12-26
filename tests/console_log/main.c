@@ -5,6 +5,8 @@
  * - Windows, the redirect (a program with no console): the lines in the file;
  * - Windows, the console tee: the lines in the file and in the pipe;
  * - both, file only (a pipe or a file on Windows): the lines in the pipe, only the header in the file.
+ * Before each open the test prints two lines with console_log_print_line, as the player's launch prints its version and
+ * folder: they are in the pipe once, and in each copying mode in the file once, right after the header.
  * And a second run keeps the first run's log as final-mutiny-previous.log beside the new one; while another copy of
  * the game writes the log, the open refuses it and leaves both logs as they are; and a crash report, which writes
  * straight to the file and the console, comes after every line printed before it (console_log_flush_for_crash: on
@@ -32,15 +34,19 @@
 #define close _close
 #define read _read
 #define write _write
+#define FILE_LINE_END "\r\n" /* the log's own line end on Windows (src/console_log.c) */
 #else
 #include <sys/stat.h>
 #include <unistd.h>
+#define FILE_LINE_END "\n"
 #endif
 
 #define VERSION "test"
 #define HEADER "Final Mutiny log: version test, started "
 #define STDOUT_LINE "console_log: a line on stdout"
 #define STDERR_LINE "console_log: a line on stderr"
+#define EARLY_STDOUT_LINE "console_log: printed before the log opens, on stdout"
+#define EARLY_STDERR_LINE "console_log: printed before the log opens, on stderr"
 #define PIPE_BYTES 65536
 #define TEXT_BYTES 65536
 #define PATH_BYTES 1024
@@ -169,6 +175,8 @@ static void run_mode(const char *path, ConsoleLogMode mode, PrintLines print_lin
 #endif
 
     g_runs++;
+    console_log_print_line(stdout, EARLY_STDOUT_LINE);
+    console_log_print_line(stderr, EARLY_STDERR_LINE);
     opened = console_log_open_mode(path, VERSION, mode);
     if (opened) {
         print_lines();
@@ -202,6 +210,33 @@ static int has_neither_line(const char *text) {
     return strstr(text, STDOUT_LINE) == NULL && strstr(text, STDERR_LINE) == NULL;
 }
 
+static int count_of(const char *text, const char *wanted) {
+    const char *at = strstr(text, wanted);
+    int count = 0;
+
+    while (at != NULL) {
+        count++;
+        at = strstr(at + strlen(wanted), wanted);
+    }
+    return count;
+}
+
+/* The two lines printed before the open, as the second and third lines of the file, and nowhere else in it. */
+static int has_early_lines_after_header(const char *text) {
+    const char *early = EARLY_STDOUT_LINE FILE_LINE_END EARLY_STDERR_LINE FILE_LINE_END;
+    const char *header_end = strstr(text, FILE_LINE_END);
+
+    if (header_end == NULL) {
+        return 0;
+    }
+    return strncmp(header_end + strlen(FILE_LINE_END), early, strlen(early)) == 0 &&
+           count_of(text, EARLY_STDOUT_LINE) == 1 && count_of(text, EARLY_STDERR_LINE) == 1;
+}
+
+static int has_no_early_line(const char *text) {
+    return count_of(text, EARLY_STDOUT_LINE) == 0 && count_of(text, EARLY_STDERR_LINE) == 0;
+}
+
 static void check_mode(const char *folder, const char *name, ConsoleLogMode mode, Expected expected) {
     static Captured captured;
     char path[PATH_BYTES];
@@ -220,6 +255,12 @@ static void check_mode(const char *folder, const char *name, ConsoleLogMode mode
     check(what, expected.lines_in_pipe ? has_both_lines(captured.pipe) : has_neither_line(captured.pipe));
     snprintf(what, sizeof(what), "%s: the header is in the file only", name);
     check(what, strstr(captured.pipe, "Final Mutiny log") == NULL);
+    snprintf(what, sizeof(what), "%s: the file %s the lines printed before the open%s", name,
+             expected.lines_in_file ? "has" : "has not", expected.lines_in_file ? ", right after the header" : "");
+    check(what,
+          expected.lines_in_file ? has_early_lines_after_header(captured.file) : has_no_early_line(captured.file));
+    snprintf(what, sizeof(what), "%s: the pipe has the lines printed before the open, once", name);
+    check(what, count_of(captured.pipe, EARLY_STDOUT_LINE) == 1 && count_of(captured.pipe, EARLY_STDERR_LINE) == 1);
 }
 
 /* A second run in the same folder: the first run's log is kept as final-mutiny-previous.log, and the new one starts
@@ -365,8 +406,8 @@ int main(int argc, char **argv) {
     if (g_failed) {
         return 1;
     }
-    printf("PASS: the console log copies the output into its file in each mode, keeps it where it went, keeps the "
-           "last run's log, leaves the logs of another copy of the game alone, and puts a crash report after what was "
-           "printed before it\n");
+    printf("PASS: the console log copies the output into its file in each mode, keeps it where it went, puts the "
+           "lines printed before it opened after its header, keeps the last run's log, leaves the logs of another copy "
+           "of the game alone, and puts a crash report after what was printed before it\n");
     return 0;
 }

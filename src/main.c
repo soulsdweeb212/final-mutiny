@@ -24,6 +24,7 @@
 
 #include "audio/sound.h"
 #include "audio/sound_dump.h"
+#include "console_log.h"
 #include "crash_report.h"
 #include "dev/dev_boot.h"
 #include "dev/dev_match.h"
@@ -33,7 +34,6 @@
 #include "archive.h"
 #endif
 #ifdef FM_PLAYER_LAUNCH
-#include "console_log.h"
 #include "dev/match_window.h"
 #include "first_launch.h"
 #endif
@@ -47,6 +47,7 @@
 #ifndef FM_VERSION
 #define FM_VERSION "dev"
 #endif
+#define VERSION_LINE_BYTES 128
 
 static const char USAGE[] =
     "Usage: final-mutiny [--headless --frames N] [ROM]\n"
@@ -342,6 +343,7 @@ int main(int argc, char **argv) {
     int players = 0; /* --players was given */
     int match_options = 0;
     int result = 0;
+    char version_line[VERSION_LINE_BYTES];
     const char *path;
     uint32_t res_id = 0;
     RomStatus status;
@@ -528,7 +530,9 @@ int main(int argc, char **argv) {
         boot.play = 1;
     }
 
-    printf("Final Mutiny %s\n", FM_VERSION);
+    snprintf(version_line, sizeof(version_line), "Final Mutiny %s", FM_VERSION);
+    /* Printed before the player's launch can open its log, which then gets it after its header (src/console_log.h). */
+    console_log_print_line(stdout, version_line);
 #ifdef FM_ARCHIVE
     /* --archive: the ROM image comes from the game's archive (src/archive.h), and the game's loader takes each resource
      * from the archive's files. */

@@ -1,5 +1,5 @@
-// Adapted from Turnbuckle Dive's src/context.cpp (MIT, Copyright (c) 2026 soulsdweeb212). Its sound rate and graphics
-// settings are left out until the port's own steps for them.
+// Adapted from Turnbuckle Dive's src/context.cpp (MIT, Copyright (c) 2026 soulsdweeb212). Its sound rate is left out
+// until the port's own step for it.
 #include "context.h"
 
 #include <algorithm>
@@ -31,6 +31,7 @@
 #include "audio/sound_output.h"
 #include "fast/Fast3dWindow.h"
 #include "frame.h"
+#include "graphics_settings.h"
 #include "opengl_check.h"
 #include "pad_ports.h"
 #include "libultraship/bridge/UltraBridge.h"
@@ -332,7 +333,8 @@ void PreferWslGpu() {
 // problem by throwing, and the program checks the screen itself. These steps run before the window is added, because
 // destroying a context that holds a window which never started crashes; only whether the window really opened has to
 // wait until it has started (WindowOpened).
-LibUltraShip StartLibUltraShip(const char* program, bool withCrashHandler, int width, int height) {
+LibUltraShip StartLibUltraShip(const char* program, bool withCrashHandler, int width, int height,
+                               StartGraphics graphics) {
     std::string name = std::string("Final Mutiny ") + program;
     LibUltraShip screenMissing; // what a step returns that finds no screen, or no OpenGL for it
     screenMissing.noScreen = true;
@@ -442,6 +444,8 @@ LibUltraShip StartLibUltraShip(const char* program, bool withCrashHandler, int w
         config->SetInt("Window.Width", width);
         config->SetInt("Window.Height", height);
     }
+    // The window reads its graphics settings when it starts, as the settings file has them.
+    CheckGraphicsSettings(*cvars);
     // The window comes before the control deck, which needs it; the deck must be in the context before the window
     // initialises, because the GUI looks it up then. The deck has the port's default mappings (DefaultMappings).
     auto window = std::make_shared<Fast::Fast3dWindow>(config, cvars, nullptr);
@@ -466,7 +470,12 @@ LibUltraShip StartLibUltraShip(const char* program, bool withCrashHandler, int w
     ctx->Init();
 
     console->Init();
+    std::vector<SetAsideSetting> setAside;
+    if (graphics == StartGraphics::Defaults) {
+        setAside = UseDefaultGraphicsSettings(*cvars);
+    }
     window->Init();
+    PutBackGraphicsSettings(*cvars, setAside);
 #ifdef _WIN32
     // LibUltraShip saved DirectX 11 as the backend when the window opened. The settings file goes back to OpenGL, so
     // that the next start tries it again: after a driver update, say, it may work.

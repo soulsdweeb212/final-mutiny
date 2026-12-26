@@ -223,11 +223,64 @@ N64's speed on a display of any refresh rate. A frame that comes late by less th
 After a longer stop, such as a window that is held, the game goes on at its normal speed and does not run fast to catch
 up.
 
-**In the window.** F1 shows and hides the menu bar. Its Settings menu opens the Input Editor (below), its Debug menu
-LibUltraShip's Console, Stats and Gfx Debugger, as in the asset viewer ([VIEWER.md](VIEWER.md)); Quit, at the right end,
-ends the program, as does closing the window or Ctrl+C in the terminal. The program then ends with exit code 0 if no
-check has failed. The window's settings (`final-mutiny.cfg.json`) and LibUltraShip's log (`logs/final-mutiny.log`) lie
-beside the program; in the player's launch that log is the console log ([below](#the-players-launch)).
+**In the window.** F1 shows and hides the menu bar (`src/debug.cpp`, Turnbuckle Dive's). Its Settings menu opens the
+Input Editor (below) and the graphics settings ([below](#graphics-settings)); its Debug menu LibUltraShip's Console,
+Stats and Gfx Debugger, as in the asset viewer ([VIEWER.md](VIEWER.md)). An Enhancements menu, for what the port adds
+to the game, shows once it has something in it. Quit, at the right end, ends the program, as does closing the window
+or Ctrl+C in the terminal. The program then ends with exit code 0 if no check has failed. The
+window's settings (`final-mutiny.cfg.json`) and LibUltraShip's log (`logs/final-mutiny.log`) lie beside the program;
+in the player's launch that log is the console log ([below](#the-players-launch)).
+
+**F1 and the game pads.** Only the keyboard's F1 opens the menu bar; no game pad button does. LibUltraShip's
+controller navigation, with which a pad's View (Back, or Select) button would open it, stays off, as in Turnbuckle
+Dive: the port has no menu item for it and sets no value for it, and View plays the N64's Z in the default layout
+([below](#playing-with-a-game-pad-or-the-keyboard)). The test `graphics_settings` checks that no file of `src` turns it
+on. A Steam Deck in Game Mode has no keyboard: give a spare button, such as a back grip, the keyboard's F1 in Steam's
+controller layout for the game. LibUltraShip itself still reads `gControlNav` from the settings file, so a file in
+which someone wrote `"gControlNav": 1` by hand, or typed `set gControlNav 1` in LibUltraShip's Console (which saves
+it), would turn the navigation on, as it would in Turnbuckle Dive; deleting that line, or `set gControlNav 0`, turns it
+off again.
+
+### Graphics settings
+
+F1, Settings, Graphics changes what the window does with the game's picture (`src/graphics_settings.cpp`, adapted
+from Turnbuckle Dive's). LibUltraShip does the work and keeps each value in `final-mutiny.cfg.json`; the game itself
+never sees them, so it plays the same with any of them. Left alone, each setting keeps its starting value, the first
+one listed in its row, and the window draws as it did before the menu had them.
+
+| Setting | Name in the settings file | Choices | Takes effect |
+| :-- | :-- | :-- | :-- |
+| Fullscreen (F11) | `Window.Fullscreen.Enabled` | off, on | at once |
+| Borderless fullscreen | `gSdlWindowedFullscreen` | off, on. Shown only where the renderer has the choice (OpenGL): DirectX 11's fullscreen is always borderless. | the next time fullscreen is turned on |
+| VSync | `gVsyncWanted` | on, off. Greyed out where the renderer cannot turn it off. | at once |
+| Internal resolution | `gInternalResolution` | 100 %; from 50 % to 200 % of the picture's size in the window, in steps of 25 % | at once |
+| Anti-aliasing (MSAA) | `gMSAAValue` | off, 2, 4 or 8 samples a pixel. A graphics card that cannot do that many does as many as it can. | at once |
+| Texture filter | `gTextureFilter` | three-point (the N64's), linear, none | from the next start |
+| Renderer | `Window.Backend.Id` | OpenGL, DirectX 11. Shown only where there are two, on Windows. | from the next start |
+
+More details:
+
+- The game draws a 480x240 picture. The window always shows it at the shape 4:3 (`ShowGamePicture` in
+  `src/context.cpp`).
+- **VSync** is the port's own setting, not LibUltraShip's `gVsyncEnabled`, which the window works out from it at each
+  60th picture and when the menu shows it (`ChooseVsync` in `src/dev/match_window.cpp`): VSync is on when the player
+  wants it, the screen refreshes at least 40 times a second, and the run is not a test's full-speed run. On a slower
+  screen a picture that waits for the refresh would take time from the game, which draws 30 a second; the menu then
+  says that VSync stays off. The game keeps its speed either way (the retraces come by the computer's clock).
+- On Windows the window draws with OpenGL unless the settings file names DirectX 11. Where OpenGL cannot draw, the
+  window uses DirectX 11 for that run, and the settings file goes back to OpenGL for the next start.
+- Before the window starts, `CheckGraphicsSettings` corrects values that someone edited by hand. Each becomes the
+  nearest choice the menu offers. Anti-aliasing rounds down to 8, 4, 2 or off. An unknown texture filter becomes
+  three-point. The resolution is kept between 50 % and 200 %.
+- **The tests' runs** (`--full-speed`, and `--capture`, which saves pictures) start with the starting values of the
+  settings the window reads when it starts (resolution, anti-aliasing, texture filter, borderless fullscreen, VSync),
+  whatever the settings file holds, and leave the file as it was (`StartGraphics::Defaults` in `src/context.h`). So a
+  player's or a developer's choices never reach a test's pictures, though the tests share the build folder's settings
+  file.
+- The test `graphics_settings` checks the corrections and the tests' starting values with a settings file of its own,
+  and that no file of `src` turns on the controller navigation (above); `graphics_settings_window` and
+  `graphics_settings_window_test-run` start the window with such a file and check what Fast3D draws with, and that
+  LibUltraShip reads the navigation as off.
 
 ### Playing with a game pad or the keyboard
 
@@ -585,11 +638,12 @@ they set `SDL_AUDIO_DRIVER=dummy`, as CI and the Windows host build do, which on
 obeys. So whenever `SDL_AUDIO_DRIVER` is set, `StartLibUltraShip` (`src/context.cpp`) starts the SDL player, on
 Windows too, where LibUltraShip would otherwise play through WASAPI, and leaves the settings file naming the player
 it named before (`Window.AudioBackend`, or none); a player who never sets the variable gets LibUltraShip's own
-choice. The test `sound_backend` checks it. `tests/dev_match/window.py`
-makes those checks that look at the program from outside. Three tests need no ROM: `retrace_clock` runs the clock with
-a time of its own, on displays of several refresh rates, `frame_chain` chains made-up lists, and `frame_capture`
-captures made-up lists, among them broken ones that it must refuse: one that leads into a segment that is not set, and
-one that never ends.
+choice. The test `sound_backend` checks it. The window tests that run at full speed or capture frames also start
+with the graphics settings' starting values ([above](#graphics-settings)), whatever the build folder's settings file
+holds. `tests/dev_match/window.py` makes those checks that look at the program from outside. Three tests need no ROM:
+`retrace_clock` runs the clock with a time of its own, on displays of several refresh rates, `frame_chain` chains
+made-up lists, and `frame_capture` captures made-up lists, among them broken ones that it must refuse: one that leads
+into a segment that is not set, and one that never ends.
 
 ## The player's launch
 
@@ -626,9 +680,12 @@ player's ROM (`src/first_launch.h`, `src/first_launch.cpp`; done Turnbuckle Dive
    write to or one it chose instead, no screen to open the window on, a window that could not be opened) also show in a
    message box, unless `--headless` is given.
 6. **The console log** (`src/console_log.h`, `src/console_log.c`). In its window the player's launch writes what it
-   prints, from the folder's choice on (the ROM's lines, the archive's writing, the overlay notes, a crash report), and
-   LibUltraShip's lines (info and above in a Release build, debug and above in a Debug build) to
-   `logs/final-mutiny.log` in the folder. The file starts with `Final Mutiny log: version ..., started ...`; the last
+   prints (the ROM's lines, the archive's writing, the overlay notes, a crash report) and LibUltraShip's lines (info and
+   above in a Release build, debug and above in a Debug build) to `logs/final-mutiny.log` in the folder. The file
+   starts with `Final Mutiny log: version ..., started ...`. The lines printed before the log can open, which needs the
+   folder chosen, come next, word for word as the console shows them: `Final Mutiny VERSION`, `Folder: ...` and, on
+   Linux when the program's folder cannot be written to, the note that says where the files go instead
+   (`console_log_print_line` keeps them until the log opens; the console gets each once). The last
    run's log becomes `logs/final-mutiny-previous.log`, so that a crashed run's log survives the next start. One program
    writes the file: LibUltraShip's lines reach it through the standard output (`GameLogger`, `src/context.cpp`), so its
    logger opens no file of its own then. How the output reaches the file depends on where it goes:
@@ -642,7 +699,7 @@ player's ROM (`src/first_launch.h`, `src/first_launch.cpp`; done Turnbuckle Dive
      any console program then.
    - Windows, started without a console of its own (no standard output at all): stdout and stderr go into the file.
    - Windows, stdout a pipe or a file (the tests, a redirect): the output is left as it is; the file gets its header and
-     a crash report.
+     a crash report, and not the lines printed before it opened either.
    Headless runs, the developer modes, `final-mutiny-match`, the viewer and hello have no console log, and their
    LibUltraShip log is the one LibUltraShip writes itself. A log file that cannot be opened, such as one that another
    program of the port is writing, leaves the game running without it.
@@ -658,18 +715,20 @@ For the tests, `--headless --frames N` runs the player's game without its window
 with the ROM given, the next without it, an archive with one byte damaged, one cut short with the ROM in the folder
 under another name, archives of another format and from another ROM, a `$SHIP_HOME` it cannot write to, a ROM that is
 not the supported one, and the game in its window, which must write every file into the folder and what it printed
-and LibUltraShip's lines into its console log; then a new version in the same folder (the save kept, the last console
-log kept as the previous one), Steam's "Exit game" (SIGTERM: the save whole), the program started from another
-current folder with no `$SHIP_HOME`, a program folder that cannot be written to (the files in
-`~/.local/share/final-mutiny`), and the program started through `packaging/AppRun` with `$APPIMAGE` naming a stand-in
+and LibUltraShip's lines into its console log, the version and folder lines right after its header; then a new version
+in the same folder (the save kept, the last console log kept as the previous one), Steam's "Exit game" (SIGTERM: the
+save whole), the program started from another current folder with no `$SHIP_HOME`, a program folder that cannot be
+written to (the files in `~/.local/share/final-mutiny`, and the note that says so in the console log after the version
+and folder lines), and the program started through `packaging/AppRun` with `$APPIMAGE` naming a stand-in
 AppImage in a read-only folder that holds the ROM (the ROM found there, the files in `~/.local/share/final-mutiny`).
 Its controls `first_launch_console-log` (`$FM_CONSOLE_LOG_FILE_ONLY`, for the test only, keeps the printed lines out
 of the file), `first_launch_sigterm-unhandled`, `first_launch_dev-boot`, `first_launch_ship-home` and
 `first_launch_appimage-unset` plant a fault that the console log's step and the last four steps must find. The test is
 for Linux: elsewhere it is skipped (77), and the Windows player's launch is checked by hand (release.yml checks its
 message without a ROM). The test `console_log` (`tests/console_log/main.c`, no ROM) checks each way of copying the
-output into the file on its own system, Linux's tee, and Windows' redirect and console tee, and that a crash report
-comes after every line printed before it, with its control `console_log_no-copy`; on Windows, `windows_subsystem` (`tests/windows_subsystem/check.py`) checks that
+output into the file on its own system, Linux's tee, and Windows' redirect and console tee, that the lines printed
+before the log opened come right after its header, and that a crash report comes after every line printed before it,
+with its control `console_log_no-copy`; on Windows, `windows_subsystem` (`tests/windows_subsystem/check.py`) checks that
 `final-mutiny.exe` and the developer programs are console programs in every build, with its controls
 `windows_subsystem_wrong` (a GUI `final-mutiny.exe` expected) and `windows_subsystem_planted-gui` (a copy of
 `final-mutiny.exe` made a GUI program).

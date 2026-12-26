@@ -854,7 +854,9 @@ int dev_match_run(const Rom *rom, const DevMatchOptions *options) {
      * behind, which a test would then compare. */
 #ifdef FM_WINDOW
     if (options->window) {
-        const MatchWindowOptions window = { options->full_speed, options->capture != NULL };
+        MatchWindowOptions window = { 0 };
+        window.full_speed = options->full_speed;
+        window.pictures = options->capture != NULL;
         const int opened = match_window_open(&window);
 
         if (opened == MATCH_WINDOW_NO_SCREEN) {

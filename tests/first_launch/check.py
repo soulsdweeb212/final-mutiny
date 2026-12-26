@@ -21,7 +21,9 @@ decompilation's baserom.z64, and without $FM_ROM unless it says so.
 10. The player's game in its window (SDL's offscreen driver, no sound device) for SAVE_FRAMES frames, from the
     archive: every file it writes (PLAYER_FILES: the archive, the save file with the game's header page, the error
     log, the settings, ImGui's settings, the console log) is in the folder, and the console log logs/final-mutiny.log
-    holds what the program printed (the ROM's status, an overlay's load) and LibUltraShip's lines.
+    holds what the program printed (the ROM's status, an overlay's load) and LibUltraShip's lines. Right after its
+    header come the two lines printed before it could open, word for word as the console shows them, each printed
+    once: "Final Mutiny VERSION" and "Folder: FOLDER".
 11. A new version put in the same folder (the archive's stamp names another format), with the ROM left beside it: the
     archive is written again, and the save file is read and kept byte for byte. The console log of step 10 is kept as
     logs/final-mutiny-previous.log, and the new one says the archive was written.
@@ -32,7 +34,8 @@ decompilation's baserom.z64, and without $FM_ROM unless it says so.
     installs it) started from another current folder: every file beside the program, none in the current folder.
 14. The same program folder made read-only, $HOME a folder of the test's: every file in ~/.local/share/final-mutiny
     (the AppImage launcher's rule, packaging/AppRun), the program says so, and nothing is written into the program's
-    folder or the current folder.
+    folder or the current folder. The note that says so is printed before the console log opens, after the version
+    and the folder, and the log has the three lines right after its header.
 15. The AppImage in a folder the player cannot write to, with the ROM beside it: the program started through
     packaging/AppRun (in a stand-in AppDir), $APPIMAGE naming a stand-in AppImage file in that read-only folder, $HOME
     a folder of the test's. With no ROM there yet, "No ROM found" says to put it beside the AppImage, in that folder;
@@ -223,19 +226,34 @@ def read_text(path):
         return f.read()
 
 
-def check_console_log(program, folder, rom, control=None):
-    """10, the console log: after the game's window run, logs/final-mutiny.log holds what the program printed (the
-    ROM's status, the load of overlay 1) and LibUltraShip's lines ("[info]"). The control "console-log" runs the window
-    run with $FM_CONSOLE_LOG_FILE_ONLY set, which keeps the printed lines out of the file (only its header goes in), as
-    before the console log: the check must fail."""
+def early_lines_in_log(log, out, early):
+    """Whether the console's first lines are early, the lines the program printed before its console log could open,
+    each printed once, and the log has them word for word right after its header, each once."""
+    console = out.splitlines()
+    lines = log.splitlines()
+    count = len(early)
+    return (console[:count] == early and lines[1:count + 1] == early
+            and all(console.count(line) == 1 and lines.count(line) == 1 for line in early))
+
+
+def check_console_log(program, folder, rom, control=None, out=""):
+    """10, the console log: after the game's window run (out: what it printed), logs/final-mutiny.log holds what the
+    program printed (the ROM's status, the load of overlay 1) and LibUltraShip's lines ("[info]"), and right after its
+    header the version and folder lines printed before it opened. The control "console-log" runs the window run with
+    $FM_CONSOLE_LOG_FILE_ONLY set, which keeps the printed lines out of the file (only its header goes in), as before
+    the console log: the check must fail."""
     if control == "console-log":
         fresh(folder)
         run(program, folder, [rom])
-        run(program, folder, [], window=True, extra_env={"FM_CONSOLE_LOG_FILE_ONLY": "1"})
+        _, out = run(program, folder, [], window=True, extra_env={"FM_CONSOLE_LOG_FILE_ONLY": "1"})
     log = read_text(os.path.join(folder, CONSOLE_LOG))
+    version = out.splitlines()[0] if out else ""
     check("the game in its window: its console log holds what it printed and LibUltraShip's lines",
           log.startswith("Final Mutiny log: version ") and "Status: supported ROM" in log
           and re.search(r"frame \d+: overlay 1 loaded", log) is not None and "] [info] " in log)
+    check("the game in its window: the version and folder lines, printed before the console log opened, are in it "
+          "right after its header, word for word, and on the console once",
+          version.startswith("Final Mutiny ") and early_lines_in_log(log, out, [version, f"Folder: {folder}"]))
 
 
 def check_previous_console_log(folder, log_before):
@@ -304,6 +322,12 @@ def check_read_only_program(program, folder, rom, control=None):
     check("the program in a folder it cannot write to: every file in ~/.local/share/final-mutiny, and it says so",
           code == 0 and f"{NOT_WRITABLE} {data}" in out and player_files_in(data) and os.listdir(start) == []
           and len(os.listdir(program_dir)) == 3)
+    log = read_text(os.path.join(data, CONSOLE_LOG))
+    version = out.splitlines()[0] if out else ""
+    note = f"The folder {program_dir} {NOT_WRITABLE} {data}."
+    check("the program in a folder it cannot write to: the note that says so, printed before the console log opened, "
+          "is in it after the version and folder lines, right after its header",
+          version.startswith("Final Mutiny ") and early_lines_in_log(log, out, [version, f"Folder: {data}", note]))
 
 
 def check_read_only_appimage(program, folder, rom, control=None):
@@ -445,7 +469,7 @@ def main():
                   code == 0 and FROM_ARCHIVE in out and f"Stopped after {SAVE_FRAMES} frames (--frames)" in out
                   and os.path.isfile(save) and os.path.getsize(save) == FLASH_BYTES and has_header_page(save)
                   and player_files_in(folder))
-            check_console_log(program, folder, rom)
+            check_console_log(program, folder, rom, out=out)
             log_before = read_text(os.path.join(folder, CONSOLE_LOG))
             with open(save, "rb") as f:
                 saved = f.read()

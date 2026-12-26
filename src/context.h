@@ -43,10 +43,17 @@ void PreferWslGpu();
 // set it, the sound goes through LibUltraShip's SDL player on every system, and the settings file keeps the player it
 // named. withCrashHandler adds LUS's crash handler, which answers a crash with a message box that waits for someone to
 // close it: leave it out in checks that run with nobody watching, as on CI. width and height: the window's size the
-// first time it opens, before the settings file remembers one (0: Fast3D's own size). If a step fails, for example
-// when there is no screen to open the window on, it prints why and returns a LibUltraShip whose window is null, and
-// says in noScreen whether the screen was the reason.
-LibUltraShip StartLibUltraShip(const char* program, bool withCrashHandler, int width = 0, int height = 0);
+// first time it opens, before the settings file remembers one (0: Fast3D's own size). graphics: whether the window
+// starts with the graphics settings of the settings file (src/graphics_settings.h), which are corrected first when
+// someone edited them out of range, or with their starting values, for the tests' runs, which leaves the file as it
+// was. If a step fails, for example when there is no screen to open the window on, it prints why and returns a
+// LibUltraShip whose window is null, and says in noScreen whether the screen was the reason.
+enum class StartGraphics {
+    FromSettingsFile,
+    Defaults,
+};
+LibUltraShip StartLibUltraShip(const char* program, bool withCrashHandler, int width = 0, int height = 0,
+                               StartGraphics graphics = StartGraphics::FromSettingsFile);
 
 // Whether the mouse cursor stays shown all the time instead of hiding a few seconds after the mouse last moved: under a
 // debugger (stopped at a breakpoint, the program runs no frame that could show it again), and under WSL, where the

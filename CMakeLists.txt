@@ -349,14 +349,16 @@ if(BUILD_TESTING)
     fm_strict(synth_replay)
 
     # The console log's ways of copying the output into its file (tests/console_log/main.c says what it checks): no ROM
-    # needed. The control no-copy opens each copying mode as file only, which the test must report.
+    # needed. The control no-copy opens each copying mode as file only, which the test must report, for the lines
+    # printed while the log is open and for those printed before it opened.
     add_executable(test_console_log tests/console_log/main.c)
     target_link_libraries(test_console_log PRIVATE fm_core)
     fm_strict(test_console_log)
     add_test(NAME console_log COMMAND test_console_log ${CMAKE_BINARY_DIR}/console_log_test)
     add_test(NAME console_log_no-copy COMMAND test_console_log ${CMAKE_BINARY_DIR}/console_log_no_copy no-copy)
-    set_tests_properties(console_log_no-copy PROPERTIES
-                         PASS_REGULAR_EXPRESSION "FAIL: [a-z_]+: the file has the printed lines")
+    string(CONCAT console_log_no_copy_failures "FAIL: [a-z_]+: the file has the printed lines(.|\n)*"
+                  "FAIL: [a-z_]+: the file has the lines printed before the open")
+    set_tests_properties(console_log_no-copy PROPERTIES PASS_REGULAR_EXPRESSION "${console_log_no_copy_failures}")
 
     # The port's Nintendo and sound functions without game code (tests/game_sdk/main.c says what it checks): no ROM
     # needed. Each of its controls plants a fault, which the test must report or the port must stop at.
@@ -634,15 +636,16 @@ if(FM_BUILD_HELLO)
     include(cmake/libultraship.cmake)
 
     # What the programs that open a LibUltraShip window share: its start-up (src/context.cpp), whether OpenGL can draw
-    # here (src/opengl_check.cpp), the game picture's size, matrices and read-back (src/frame.cpp), the Debug menu
-    # of LibUltraShip's own windows (src/debug.cpp), one picture from a frame's graphics tasks (src/frame_chain.cpp), a
-    # port of its own for each game pad and the pads' rumble (src/pad_ports.cpp) and the window of the developer match
-    # (src/dev/match_window.cpp), which CI compiles here too. PUBLIC: what
-    # links fm_window also gets LibUltraShip and these settings. LibUltraShip keeps its GBI choice private; code that
-    # builds display lists must use the same one. Its headers include <windows.h> on Windows, whose min and max macros
-    # would break std::min and std::max. f3d_o2r: the programs open f3d.o2r, LibUltraShip's shaders, when they start.
-    add_library(fm_window STATIC src/context.cpp src/frame.cpp src/opengl_check.cpp src/debug.cpp src/frame_chain.cpp
-                                 src/pad_ports.cpp src/dev/match_window.cpp src/audio/sound_output.cpp)
+    # here (src/opengl_check.cpp), the game picture's size, matrices and read-back (src/frame.cpp), the F1 menu bar
+    # (src/debug.cpp) and its graphics settings (src/graphics_settings.cpp), one picture from a frame's graphics tasks
+    # (src/frame_chain.cpp), a port of its own for each game pad and the pads' rumble (src/pad_ports.cpp) and the window
+    # of the developer match (src/dev/match_window.cpp), which CI compiles here too. PUBLIC: what links fm_window also
+    # gets LibUltraShip and these settings. LibUltraShip keeps its GBI choice private; code that builds display lists
+    # must use the same one. Its headers include <windows.h> on Windows, whose min and max macros would break std::min
+    # and std::max. f3d_o2r: the programs open f3d.o2r, LibUltraShip's shaders, when they start.
+    add_library(fm_window STATIC src/context.cpp src/frame.cpp src/opengl_check.cpp src/debug.cpp
+                                 src/graphics_settings.cpp src/frame_chain.cpp src/pad_ports.cpp
+                                 src/dev/match_window.cpp src/audio/sound_output.cpp)
     target_link_libraries(fm_window PUBLIC libultraship PRIVATE fm_core)
     target_include_directories(fm_window PUBLIC src)
     target_compile_definitions(fm_window PUBLIC F3DEX_GBI_2 $<$<PLATFORM_ID:Windows>:NOMINMAX>)
@@ -765,6 +768,41 @@ if(FM_BUILD_HELLO)
             PASS_REGULAR_EXPRESSION "FAILED: the settings file still names wasapi: it names sdl")
         set_tests_properties(sound_backend sound_backend_no-player sound_backend_null-player sound_backend_saved
                              PROPERTIES SKIP_RETURN_CODE 77 RESOURCE_LOCK sound_backend
+            ENVIRONMENT "SDL_VIDEO_DRIVER=offscreen;SDL_AUDIO_DRIVER=dummy;ASAN_OPTIONS=detect_leaks=0")
+
+        # The graphics settings' values in the settings file (src/graphics_settings.h), and that no game pad button
+        # opens the F1 menu bar (no file of src, FM_SOURCE_FOLDER, turns LibUltraShip's controller navigation on);
+        # tests/graphics_settings/main.cpp says what it checks. graphics_settings needs no window; the window ones open
+        # one with SDL's offscreen driver, with their settings file, graphics_settings.cfg.json, to themselves, and are
+        # skipped where there is no screen. LUS_CVARS: LibUltraShip's own names for the settings, from its
+        # cmake/cvars.cmake, which the test compares with the port's. Each control plants a fault, which the test must
+        # report.
+        add_executable(test_graphics_settings tests/graphics_settings/main.cpp)
+        target_link_libraries(test_graphics_settings PRIVATE fm_window)
+        target_compile_definitions(test_graphics_settings PRIVATE
+            "LUS_CVARS=\"${CVAR_INTERNAL_RESOLUTION}\",\"${CVAR_MSAA_VALUE}\",\"${CVAR_TEXTURE_FILTER}\",\"${CVAR_VSYNC_ENABLED}\",\"${CVAR_SDL_WINDOWED_FULLSCREEN}\",\"${CVAR_IMGUI_CONTROLLER_NAV}\""
+            "FM_SOURCE_FOLDER=\"${PROJECT_SOURCE_DIR}/src\"")
+        fm_strict(test_graphics_settings)
+        add_test(NAME graphics_settings COMMAND test_graphics_settings)
+        add_test(NAME graphics_settings_unchecked COMMAND test_graphics_settings unchecked)
+        add_test(NAME graphics_settings_not-put-back COMMAND test_graphics_settings not-put-back)
+        add_test(NAME graphics_settings_pad-menu COMMAND test_graphics_settings pad-menu)
+        add_test(NAME graphics_settings_window COMMAND test_graphics_settings window)
+        add_test(NAME graphics_settings_window_test-run COMMAND test_graphics_settings window test-run)
+        add_test(NAME graphics_settings_window_player-settings COMMAND test_graphics_settings window player-settings)
+        set_tests_properties(graphics_settings_unchecked PROPERTIES
+            PASS_REGULAR_EXPRESSION "FAILED: a file's bad anti-aliasing")
+        set_tests_properties(graphics_settings_not-put-back PROPERTIES
+            PASS_REGULAR_EXPRESSION "FAILED: a test run leaves the file's anti-aliasing as it was")
+        set_tests_properties(graphics_settings_pad-menu PROPERTIES
+            PASS_REGULAR_EXPRESSION "FAILED: planted.cpp names gControlNav")
+        set_tests_properties(graphics_settings_window_player-settings PROPERTIES
+            PASS_REGULAR_EXPRESSION "FAILED: a test run's window draws with 1 sample")
+        set_tests_properties(graphics_settings graphics_settings_unchecked graphics_settings_not-put-back
+                             graphics_settings_pad-menu PROPERTIES RESOURCE_LOCK graphics_settings)
+        set_tests_properties(graphics_settings_window graphics_settings_window_test-run
+                             graphics_settings_window_player-settings PROPERTIES
+            SKIP_RETURN_CODE 77 RESOURCE_LOCK graphics_settings_window
             ENVIRONMENT "SDL_VIDEO_DRIVER=offscreen;SDL_AUDIO_DRIVER=dummy;ASAN_OPTIONS=detect_leaks=0")
 
         # How the program finds out whether OpenGL can draw the game (src/opengl_check.h), where it cannot: no screen

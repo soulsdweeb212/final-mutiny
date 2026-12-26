@@ -35,6 +35,7 @@
 #define PREVIOUS_ENDING "-previous.log"
 #define PATH_BYTES 1024
 #define REASON_BYTES 512
+#define KEPT_BYTES 8192 /* the lines printed before the log opens: a few, with a path or two in each */
 /* tests/first_launch's control: the file gets its header and nothing printed, as before the console log. */
 #define FILE_ONLY_VARIABLE "FM_CONSOLE_LOG_FILE_ONLY"
 #ifdef _WIN32
@@ -54,6 +55,8 @@ typedef struct ConsoleLog {
     FILE *file;
     int fd;
     char reason[REASON_BYTES];
+    char kept[KEPT_BYTES]; /* console_log_print_line's lines, each with its LINE_END, until a log opens */
+    size_t kept_size;
 #ifdef _WIN32
     int saved_stdout_fd;
     int saved_stderr_fd;
@@ -187,6 +190,30 @@ static void write_header(const char *version) {
         snprintf(started, sizeof(started), "an unknown time");
     }
     fprintf(g_log.file, "Final Mutiny log: version %s, started %s" LINE_END, version, started);
+}
+
+/* A line that does not fit whole in the room left is not kept. */
+static void keep_line(const char *line) {
+    const size_t line_size = strlen(line);
+    const size_t end_size = strlen(LINE_END);
+    const size_t room = sizeof(g_log.kept) - g_log.kept_size;
+
+    if (line_size + end_size > room) {
+        return;
+    }
+    memcpy(g_log.kept + g_log.kept_size, line, line_size);
+    g_log.kept_size += line_size;
+    memcpy(g_log.kept + g_log.kept_size, LINE_END, end_size);
+    g_log.kept_size += end_size;
+}
+
+/* In file-only mode nothing printed goes into the file, so the kept lines do not either. Either way they are used
+ * up. */
+static void write_kept_lines(ConsoleLogMode mode) {
+    if (mode != CONSOLE_LOG_FILE_ONLY) {
+        write_all(g_log.fd, g_log.kept, g_log.kept_size);
+    }
+    g_log.kept_size = 0;
 }
 
 /* ---- Linux: the tee ---- */
@@ -539,6 +566,8 @@ int console_log_open_mode(const char *path, const char *version, ConsoleLogMode 
         mode = getenv(FILE_ONLY_VARIABLE) != NULL ? CONSOLE_LOG_FILE_ONLY : mode_for_this_output();
     }
     g_log.mode = mode;
+    /* Before the copying starts, so that nothing printed can come between the header and them. */
+    write_kept_lines(mode);
     if (!start_mode(mode)) {
         /* What was started is given back, and the file still gets the header and a crash report. */
         console_log_close();
@@ -549,6 +578,13 @@ int console_log_open_mode(const char *path, const char *version, ConsoleLogMode 
 
 int console_log_open(const char *path, const char *version) {
     return console_log_open_mode(path, version, CONSOLE_LOG_FOR_THIS_OUTPUT);
+}
+
+void console_log_print_line(FILE *stream, const char *line) {
+    fprintf(stream, "%s\n", line);
+    if (g_log.file == NULL) {
+        keep_line(line);
+    }
 }
 
 const char *console_log_error(void) {

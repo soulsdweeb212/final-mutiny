@@ -4,6 +4,8 @@
 #ifndef FM_CONSOLE_LOG_H
 #define FM_CONSOLE_LOG_H
 
+#include <stdio.h>
+
 #ifdef __cplusplus
 extern "C" {
 #endif
@@ -21,12 +23,19 @@ typedef enum ConsoleLogMode {
 
 /* Opens the log at path for this run: the last run's log becomes FOLDER/final-mutiny-previous.log beside it (path's
  * name with "-previous" before ".log"), the folder is made, and the file starts with a header line naming the version.
- * Then the program's output is copied there as the mode for this output says. Returns 1 when the file is open, else 0,
- * with the reason in console_log_error(); the program goes on without the file then. */
+ * The lines console_log_print_line kept come right after the header, unless the mode is file only. Then the program's
+ * output is copied there as the mode for this output says. Returns 1 when the file is open, else 0, with the reason in
+ * console_log_error(); the program goes on without the file then. */
 int console_log_open(const char *path, const char *version);
 
 /* The same with a mode given, for tests/console_log. */
 int console_log_open_mode(const char *path, const char *version, ConsoleLogMode mode);
+
+/* Prints line and a line end to stream (stdout or stderr), as printf("%s\n") does. While no log is open, the line is
+ * also kept for the next console_log_open, which writes it into the file after the header: the player's launch prints
+ * the version, the folder and a note on the folder before it can open the log in that folder. Lines that no longer fit
+ * in the room kept for them (KEPT_BYTES in src/console_log.c) reach the console only. */
+void console_log_print_line(FILE *stream, const char *line);
 
 /* Why the last open failed. */
 const char *console_log_error(void);
