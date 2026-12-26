@@ -38,6 +38,7 @@
 #include <stdlib.h>
 #include <string.h>
 
+#include "console_log.h"
 #include "error_log.h"
 #include "game.h"
 #include "game_sdk.h"
@@ -132,13 +133,22 @@ static void write_all(int fd, const Text *t) {
     }
 }
 
-/* Prints the text to stderr, and to the error log when one is open (src/error_log.h), and empties it. */
+/* Prints the text to stderr, to the error log when one is open (src/error_log.h) and to the console log when one is
+ * open (src/console_log.h), after what the program printed before, and empties it. */
 static void print(Text *t) {
-    const int log_fd = error_log_fd();
+    const int stderr_fd = console_log_stderr_fd();
+    const int error_log = error_log_fd();
+    const int console_log = console_log_fd();
 
-    write_all(2, t);
-    if (log_fd >= 0) {
-        write_all(log_fd, t);
+    console_log_flush_for_crash();
+    if (stderr_fd >= 0) {
+        write_all(stderr_fd, t);
+    }
+    if (error_log >= 0) {
+        write_all(error_log, t);
+    }
+    if (console_log >= 0) {
+        write_all(console_log, t);
     }
     t->used = 0;
 }

@@ -20,9 +20,11 @@ decompilation's baserom.z64, and without $FM_ROM unless it says so.
 9. A file that is an N64 ROM but not the supported one, given: the program says so and ends with exit code 2.
 10. The player's game in its window (SDL's offscreen driver, no sound device) for SAVE_FRAMES frames, from the
     archive: every file it writes (PLAYER_FILES: the archive, the save file with the game's header page, the error
-    log, the settings, ImGui's settings, LibUltraShip's log) is in the folder.
+    log, the settings, ImGui's settings, the console log) is in the folder, and the console log logs/final-mutiny.log
+    holds what the program printed (the ROM's status, an overlay's load) and LibUltraShip's lines.
 11. A new version put in the same folder (the archive's stamp names another format), with the ROM left beside it: the
-    archive is written again, and the save file is read and kept byte for byte.
+    archive is written again, and the save file is read and kept byte for byte. The console log of step 10 is kept as
+    logs/final-mutiny-previous.log, and the new one says the archive was written.
 12. Steam's "Exit game": the game in its window with no frame limit gets SIGTERM once it has made its new save; SDL
     turns it into a request to quit, so the window closes, the run ends with exit code 0 and the save file is whole
     (no FILE.new left).
@@ -43,8 +45,8 @@ the game's data and is never kept.
 The folder is given to the program in $SHIP_HOME (but in 13 and 14), which LibUltraShip reads on Linux only, so on
 other systems the test is skipped; it is skipped too (exit code 77) when there is no ROM, as on CI.
 
-Each of 12, 13, 14 and 15 has a control, CONTROL below, which runs that step alone with a fault planted (the function's
-comment says which); the check must fail it ("FAIL: ...").
+Each of 10's console log, 12, 13, 14 and 15 has a control, CONTROL below, which runs that step alone with a fault
+planted (the function's comment says which); the check must fail it ("FAIL: ...").
 
 Usage: check.py PROGRAM FOLDER ROM [CONTROL]   ($FM_ROM, when it is set, is the ROM instead)
 Adapted from Turnbuckle Dive's tests/first_launch/check.py (MIT, Copyright (c) 2026 soulsdweeb212).
@@ -76,17 +78,18 @@ FLASH_BYTES = 0x20000
 PAGE_BYTES = 0x80
 HEADER_NUMBER = 0x4000
 HEADER_MAGIC = 0x80721
+CONSOLE_LOG = os.path.join("logs", "final-mutiny.log")
+PREVIOUS_CONSOLE_LOG = os.path.join("logs", "final-mutiny-previous.log")
 # Every file the player's game in its window writes, all in its folder.
-PLAYER_FILES = (ARCHIVE, SAVE_FILE, "final-mutiny-errors.log", "final-mutiny.cfg.json", "imgui.ini",
-                os.path.join("logs", "final-mutiny.log"))
+PLAYER_FILES = (ARCHIVE, SAVE_FILE, "final-mutiny-errors.log", "final-mutiny.cfg.json", "imgui.ini", CONSOLE_LOG)
 NOT_WRITABLE = "cannot be written to, so the game keeps its archive, your save, its settings and its logs in"
 NO_WINDOW = "The game cannot start: there is no screen"
 
 
-def launch_env(folder, rom_variable=None, window=False, home=None, appimage=None):
+def launch_env(folder, rom_variable=None, window=False, home=None, appimage=None, extra_env=None):
     """The environment of a launch: $SHIP_HOME is folder, or not set when folder is None (the program then chooses its
     folder itself); home, when given, is $HOME, with no $XDG_DATA_HOME; appimage, when given, is $APPIMAGE (else it is
-    not set, as outside an AppImage)."""
+    not set, as outside an AppImage); extra_env, when given, is added last."""
     env = dict(os.environ, FM_NO_DECOMP_ROM="1")
     for name in ("FM_ROM", "SHIP_HOME", "APPIMAGE"):
         env.pop(name, None)
@@ -102,11 +105,13 @@ def launch_env(folder, rom_variable=None, window=False, home=None, appimage=None
     if window:
         # Out of sight, with no sound device; the graphics driver keeps a few blocks to the end (as the window tests).
         env.update(SDL_VIDEO_DRIVER="offscreen", SDL_AUDIO_DRIVER="dummy", ASAN_OPTIONS="detect_leaks=0")
+    if extra_env is not None:
+        env.update(extra_env)
     return env
 
 
-def run(program, folder, args, rom_variable=None, window=False, cwd=None, home=None, appimage=None):
-    env = launch_env(folder, rom_variable, window, home, appimage)
+def run(program, folder, args, rom_variable=None, window=False, cwd=None, home=None, appimage=None, extra_env=None):
+    env = launch_env(folder, rom_variable, window, home, appimage, extra_env)
     if window:
         frames = ["--frames", str(SAVE_FRAMES)]
     else:
@@ -209,6 +214,38 @@ def damage_one_byte(archive):
         f.seek(place)
         f.write(bytes([byte ^ 0xFF]))
     print(f"damaged: the byte at {place}, inside the packed bytes of {largest.filename}")
+
+
+def read_text(path):
+    if not os.path.isfile(path):
+        return ""
+    with open(path, errors="replace") as f:
+        return f.read()
+
+
+def check_console_log(program, folder, rom, control=None):
+    """10, the console log: after the game's window run, logs/final-mutiny.log holds what the program printed (the
+    ROM's status, the load of overlay 1) and LibUltraShip's lines ("[info]"). The control "console-log" runs the window
+    run with $FM_CONSOLE_LOG_FILE_ONLY set, which keeps the printed lines out of the file (only its header goes in), as
+    before the console log: the check must fail."""
+    if control == "console-log":
+        fresh(folder)
+        run(program, folder, [rom])
+        run(program, folder, [], window=True, extra_env={"FM_CONSOLE_LOG_FILE_ONLY": "1"})
+    log = read_text(os.path.join(folder, CONSOLE_LOG))
+    check("the game in its window: its console log holds what it printed and LibUltraShip's lines",
+          log.startswith("Final Mutiny log: version ") and "Status: supported ROM" in log
+          and re.search(r"frame \d+: overlay 1 loaded", log) is not None and "] [info] " in log)
+
+
+def check_previous_console_log(folder, log_before):
+    """11, the console log: the next window run keeps step 10's log as logs/final-mutiny-previous.log, and its own log
+    starts again (the archive written again is in it, not in the previous one)."""
+    log = read_text(os.path.join(folder, CONSOLE_LOG))
+    previous = read_text(os.path.join(folder, PREVIOUS_CONSOLE_LOG))
+    check("the next run keeps the last console log as logs/final-mutiny-previous.log and starts its own again",
+          previous == log_before and WRITING in log and WRITING not in previous
+          and log.count("Final Mutiny log: version ") == 1)
 
 
 def check_steam_exit(program, folder, rom, control=None):
@@ -317,8 +354,8 @@ def check_read_only_appimage(program, folder, rom, control=None):
           and left_beside == sorted([os.path.basename(appimage), os.path.basename(found)]))
 
 
-CONTROLS = {"sigterm-unhandled": check_steam_exit, "dev-boot": check_other_folder, "ship-home": check_read_only_program,
-            "appimage-unset": check_read_only_appimage}
+CONTROLS = {"console-log": check_console_log, "sigterm-unhandled": check_steam_exit, "dev-boot": check_other_folder,
+            "ship-home": check_read_only_program, "appimage-unset": check_read_only_appimage}
 
 
 def written_again(code, out, archive, why):
@@ -408,6 +445,8 @@ def main():
                   code == 0 and FROM_ARCHIVE in out and f"Stopped after {SAVE_FRAMES} frames (--frames)" in out
                   and os.path.isfile(save) and os.path.getsize(save) == FLASH_BYTES and has_header_page(save)
                   and player_files_in(folder))
+            check_console_log(program, folder, rom)
+            log_before = read_text(os.path.join(folder, CONSOLE_LOG))
             with open(save, "rb") as f:
                 saved = f.read()
 
@@ -422,6 +461,7 @@ def main():
                 kept = f.read() == saved
             check("a new version in the same folder: the archive is written again, the save is read and kept",
                   code == 0 and WRITING in out and FROM_ARCHIVE in out and f"save: read {save}" in out and kept)
+            check_previous_console_log(folder, log_before)
 
             check_steam_exit(program, folder, rom)
             check_other_folder(program, folder, rom)
@@ -436,8 +476,9 @@ def main():
             shutil.rmtree(left, ignore_errors=True)
     print("PASS: the player's launch writes the game's archive once, starts from it after, writes it again when it "
           "cannot be used or a new version needs it, stops when its folder cannot be written, keeps every file in its "
-          "folder (beside the program, or ~/.local/share/final-mutiny when that cannot be written), finds the ROM "
-          "beside the AppImage, and keeps its save across versions and Steam's SIGTERM")
+          "folder (beside the program, or ~/.local/share/final-mutiny when that cannot be written), writes what it "
+          "prints to its console log, finds the ROM beside the AppImage, and keeps its save across versions and "
+          "Steam's SIGTERM")
     return 0
 
 

@@ -25,6 +25,7 @@
 #endif
 
 #include <SDL3/SDL.h>
+#include <spdlog/sinks/stdout_sinks.h>
 #include <spdlog/spdlog.h>
 
 #include "audio/sound_output.h"
@@ -50,6 +51,7 @@
 
 extern "C" {
 #include "audio/synth.h"
+#include "console_log.h"
 }
 
 namespace fm {
@@ -66,6 +68,91 @@ uint8_t sControllerBits;
 // and the user's own changes from then on are kept. Raise the number when the defaults change.
 constexpr const char* kControllerDefaults = "gControllerDefaults";
 constexpr int32_t kControllerDefaultsVersion = 2;
+
+// LibUltraShip's line pattern and levels (lib/libultraship/src/ship/log/Logger.cpp). The console log takes info in a
+// Release build, where LibUltraShip writes only warnings: the window's backend, the archive and the game pads.
+constexpr const char* kLogPattern = "[%Y-%m-%d %H:%M:%S.%e] [%@] [%l] %v";
+#ifdef NDEBUG
+constexpr spdlog::level::level_enum kConsoleLogLevel = spdlog::level::info;
+#else
+constexpr spdlog::level::level_enum kConsoleLogLevel = spdlog::level::debug;
+#endif
+// LibUltraShip asks for _DEBUG, which Windows' Debug C library defines and Linux never does.
+#ifdef _DEBUG
+constexpr spdlog::level::level_enum kLibUltraShipLevel = spdlog::level::debug;
+#else
+constexpr spdlog::level::level_enum kLibUltraShipLevel = spdlog::level::warn;
+#endif
+
+// LibUltraShip's Logger, for two cases it does not handle. In the player's windowed launch the console log
+// (src/console_log.h) owns logs/final-mutiny.log, so the lines go to the standard output, which it copies into the
+// file; a second writer on the file would fail on Windows. And a log file that cannot be opened, such as one that
+// another program of the port holds on Windows, must not stop the start: the lines then go to the standard output
+// alone.
+class GameLogger : public Ship::Logger {
+  public:
+    GameLogger(const std::string& appName, const std::string& logFilePath)
+        : Ship::Logger(appName, logFilePath), mAppName(appName) {
+    }
+
+  protected:
+    void OnInit(const nlohmann::json& initArgs) override {
+        if (console_log_started()) {
+            StartOnStandardOutput(kConsoleLogLevel);
+            return;
+        }
+        try {
+            Ship::Logger::OnInit(initArgs);
+        } catch (const std::exception& e) {
+            std::fprintf(stderr, "LibUltraShip's log file cannot be opened (%s); its lines go to the standard output "
+                                 "only\n",
+                         e.what());
+            StartOnStandardOutput(kLibUltraShipLevel);
+        }
+    }
+
+  private:
+    // A plain sink, without colour codes, so that the file has no escape bytes; synchronous, so that each line is in
+    // the file before the next printf.
+    void StartOnStandardOutput(spdlog::level::level_enum level) {
+        auto sink = std::make_shared<spdlog::sinks::stdout_sink_mt>();
+        auto logger = std::make_shared<spdlog::logger>(mAppName, sink);
+        logger->set_level(level);
+        logger->flush_on(spdlog::level::info);
+        logger->set_pattern(kLogPattern);
+        spdlog::drop(mAppName);
+        spdlog::register_logger(logger);
+        spdlog::set_default_logger(logger);
+    }
+
+    std::string mAppName;
+};
+
+// The tests stay silent with SDL_AUDIO_DRIVER=dummy, which only LibUltraShip's SDL sound player obeys; on Windows
+// LibUltraShip plays through WASAPI unless the settings file names another player. So when the variable is set, the
+// sound goes through the SDL player on every system. LibUltraShip writes the player it starts into the settings file,
+// so the file then gets back the player it named before, or none. A player who never sets the variable gets
+// LibUltraShip's own choice.
+constexpr const char* kSoundDriverVariable = "SDL_AUDIO_DRIVER";
+constexpr const char* kSoundPlayerKey = "Window.AudioBackend";
+constexpr const char* kSdlSoundPlayer = "sdl";
+
+void StartSound(Ship::Audio& audio, Ship::Config& config) {
+    const char* driver = std::getenv(kSoundDriverVariable);
+    if (driver == nullptr || driver[0] == '\0') {
+        audio.Init();
+        return;
+    }
+    const std::string playerInFile = config.GetString(kSoundPlayerKey); // "" when the file names none
+    config.SetString(kSoundPlayerKey, kSdlSoundPlayer);
+    audio.Init();
+    if (playerInFile.empty()) {
+        config.Erase(kSoundPlayerKey);
+    } else {
+        config.SetString(kSoundPlayerKey, playerInFile);
+    }
+    config.Save();
+}
 
 #ifdef _WIN32
 // Where the settings file keeps the window's backend (what draws it): LibUltraShip's number for it and its name.
@@ -253,7 +340,7 @@ LibUltraShip StartLibUltraShip(const char* program, bool withCrashHandler, int w
     // The logger is made before the context so that, when startup fails, it is destroyed after the context: the
     // context's destructor shuts the log down while the config, which logs as it goes away, is still alive.
     std::string logPath = Ship::Context::GetPathRelativeToAppDirectory(std::string("logs/") + program + ".log");
-    auto logger = std::make_shared<Ship::Logger>(name, logPath);
+    auto logger = std::make_shared<GameLogger>(name, logPath);
     auto ctx = Ship::Context::CreateInstance(name, std::string("fm") + program);
     ctx->GetChildren().Add(logger);
     try {
@@ -401,7 +488,7 @@ LibUltraShip StartLibUltraShip(const char* program, bool withCrashHandler, int w
         window->SetCursorVisibility(true);
     }
     fileDrop->Init();
-    audio->Init();
+    StartSound(*audio, *config);
     // The game's sound goes to the device from now on (src/audio/sound_output.h); without one it is made and dropped.
     if (!OpenSoundOutput(ctx)) {
         SPDLOG_WARN("No sound device: the game plays silent");

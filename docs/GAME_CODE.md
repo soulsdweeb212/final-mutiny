@@ -227,7 +227,7 @@ up.
 LibUltraShip's Console, Stats and Gfx Debugger, as in the asset viewer ([VIEWER.md](VIEWER.md)); Quit, at the right end,
 ends the program, as does closing the window or Ctrl+C in the terminal. The program then ends with exit code 0 if no
 check has failed. The window's settings (`final-mutiny.cfg.json`) and LibUltraShip's log (`logs/final-mutiny.log`) lie
-beside the program.
+beside the program; in the player's launch that log is the console log ([below](#the-players-launch)).
 
 ### Playing with a game pad or the keyboard
 
@@ -580,7 +580,12 @@ CTest lists them as skipped.
 | `dev_match_window_crash` | The crash report also works with a window. |
 | `dev_match_window_no_screen`, `..._detects_no_archive` | Without a screen the program says so and ends with 77, as on a machine without a screen or without OpenGL, where CTest lists the window tests as skipped. A fault of the program's own, a missing `f3d.o2r`, must fail instead. |
 
-The window tests show no window: SDL draws out of sight (`SDL_VIDEO_DRIVER=offscreen`). `tests/dev_match/window.py`
+The window tests show no window: SDL draws out of sight (`SDL_VIDEO_DRIVER=offscreen`). They make no sound either:
+they set `SDL_AUDIO_DRIVER=dummy`, as CI and the Windows host build do, which only LibUltraShip's SDL sound player
+obeys. So whenever `SDL_AUDIO_DRIVER` is set, `StartLibUltraShip` (`src/context.cpp`) starts the SDL player, on
+Windows too, where LibUltraShip would otherwise play through WASAPI, and leaves the settings file naming the player
+it named before (`Window.AudioBackend`, or none); a player who never sets the variable gets LibUltraShip's own
+choice. The test `sound_backend` checks it. `tests/dev_match/window.py`
 makes those checks that look at the program from outside. Three tests need no ROM: `retrace_clock` runs the clock with
 a time of its own, on displays of several refresh rates, `frame_chain` chains made-up lists, and `frame_capture`
 captures made-up lists, among them broken ones that it must refuse: one that leads into a segment that is not set, and
@@ -596,12 +601,12 @@ player's ROM (`src/first_launch.h`, `src/first_launch.cpp`; done Turnbuckle Dive
 
 1. **The folder.** The port keeps its files in LibUltraShip's app folder: the folder that holds the program, or
    `$SHIP_HOME` on Linux when it is set (Windows always keeps the program's folder). The archive, the save file
-   `final-mutiny.flash`, the settings `final-mutiny.cfg.json`, ImGui's `imgui.ini`, LibUltraShip's log
-   `logs/final-mutiny.log` and the error log `final-mutiny-errors.log` are all there, never in the current folder. For
-   a build from source that is `build/debug` (`build\windows-debug` on Windows). On Linux, when `$SHIP_HOME` is not set
-   and the program's folder cannot be written to, the program sets it to `~/.local/share/final-mutiny`
-   (`$XDG_DATA_HOME/final-mutiny` when that is set), as the AppImage's launcher `packaging/AppRun` does, and says so
-   (`first_launch_choose_folder`).
+   `final-mutiny.flash`, the settings `final-mutiny.cfg.json`, ImGui's `imgui.ini`, the console log
+   `logs/final-mutiny.log` (6, below) and the error log `final-mutiny-errors.log` are all there, never in the current
+   folder. For a build from source that is `build/debug` (`build\windows-debug` on Windows). On Linux, when
+   `$SHIP_HOME` is not set and the program's folder cannot be written to, the program sets it to
+   `~/.local/share/final-mutiny` (`$XDG_DATA_HOME/final-mutiny` when that is set), as the AppImage's launcher
+   `packaging/AppRun` does, and says so (`first_launch_choose_folder`).
 2. **A ROM given** (the first argument, or `$FM_ROM`): it is loaded and checked. The archive is written from it when
    the folder has none, or one that cannot be used (written in another format, from another ROM, or damaged), and the
    game then runs from the archive.
@@ -620,6 +625,27 @@ player's ROM (`src/first_launch.h`, `src/first_launch.cpp`; done Turnbuckle Dive
    player's launch (no ROM, a ROM that is not the supported one, an archive it could not write, a folder it cannot
    write to or one it chose instead, no screen to open the window on, a window that could not be opened) also show in a
    message box, unless `--headless` is given.
+6. **The console log** (`src/console_log.h`, `src/console_log.c`). In its window the player's launch writes what it
+   prints, from the folder's choice on (the ROM's lines, the archive's writing, the overlay notes, a crash report), and
+   LibUltraShip's lines (info and above in a Release build, debug and above in a Debug build) to
+   `logs/final-mutiny.log` in the folder. The file starts with `Final Mutiny log: version ..., started ...`; the last
+   run's log becomes `logs/final-mutiny-previous.log`, so that a crashed run's log survives the next start. One program
+   writes the file: LibUltraShip's lines reach it through the standard output (`GameLogger`, `src/context.cpp`), so its
+   logger opens no file of its own then. How the output reaches the file depends on where it goes:
+   - Linux (the AppImage, the Deck, a terminal, a test's pipe): stdout and stderr write both to where they went and to
+     the file (a tee), so a terminal and a pipe see what they saw before.
+   - Windows, a console (a double-click, which opens the program's console window beside the game as in v0.0.1; a
+     terminal; Visual Studio 2022): `final-mutiny.exe` is a console program in every build. stdout and stderr go into
+     a pipe, and a thread of the log's copies what comes out of it to the file and to the console, so the console shows
+     the lines as they are printed. A crash report first stops the thread and copies what is still in the pipe, so the
+     lines printed before the crash come before the report. Closing the console window ends the game, as Windows ends
+     any console program then.
+   - Windows, started without a console of its own (no standard output at all): stdout and stderr go into the file.
+   - Windows, stdout a pipe or a file (the tests, a redirect): the output is left as it is; the file gets its header and
+     a crash report.
+   Headless runs, the developer modes, `final-mutiny-match`, the viewer and hello have no console log, and their
+   LibUltraShip log is the one LibUltraShip writes itself. A log file that cannot be opened, such as one that another
+   program of the port is writing, leaves the game running without it.
 
 The archive is written once and takes a few seconds; the program says so before it starts. From then on the program
 needs no ROM. The developer modes (`--dev-boot`, and `final-mutiny-match`) keep reading the ROM itself.
@@ -631,14 +657,22 @@ For the tests, `--headless --frames N` runs the player's game without its window
 (`$FM_NO_DECOMP_ROM` leaves the decompilation's `baserom.z64` out of the search, for the test only), the first launch
 with the ROM given, the next without it, an archive with one byte damaged, one cut short with the ROM in the folder
 under another name, archives of another format and from another ROM, a `$SHIP_HOME` it cannot write to, a ROM that is
-not the supported one, and the game in its window, which must write every file into the folder; then a new version in
-the same folder (the save kept), Steam's "Exit game" (SIGTERM: the save whole), the program started from another
+not the supported one, and the game in its window, which must write every file into the folder and what it printed
+and LibUltraShip's lines into its console log; then a new version in the same folder (the save kept, the last console
+log kept as the previous one), Steam's "Exit game" (SIGTERM: the save whole), the program started from another
 current folder with no `$SHIP_HOME`, a program folder that cannot be written to (the files in
 `~/.local/share/final-mutiny`), and the program started through `packaging/AppRun` with `$APPIMAGE` naming a stand-in
 AppImage in a read-only folder that holds the ROM (the ROM found there, the files in `~/.local/share/final-mutiny`).
-Its controls `first_launch_sigterm-unhandled`, `first_launch_dev-boot`, `first_launch_ship-home` and
-`first_launch_appimage-unset` plant a fault that the last four steps must find. The test is for Linux: elsewhere it is
-skipped (77), and the Windows player's launch is checked by hand (release.yml checks its message without a ROM).
+Its controls `first_launch_console-log` (`$FM_CONSOLE_LOG_FILE_ONLY`, for the test only, keeps the printed lines out
+of the file), `first_launch_sigterm-unhandled`, `first_launch_dev-boot`, `first_launch_ship-home` and
+`first_launch_appimage-unset` plant a fault that the console log's step and the last four steps must find. The test is
+for Linux: elsewhere it is skipped (77), and the Windows player's launch is checked by hand (release.yml checks its
+message without a ROM). The test `console_log` (`tests/console_log/main.c`, no ROM) checks each way of copying the
+output into the file on its own system, Linux's tee, and Windows' redirect and console tee, and that a crash report
+comes after every line printed before it, with its control `console_log_no-copy`; on Windows, `windows_subsystem` (`tests/windows_subsystem/check.py`) checks that
+`final-mutiny.exe` and the developer programs are console programs in every build, with its controls
+`windows_subsystem_wrong` (a GUI `final-mutiny.exe` expected) and `windows_subsystem_planted-gui` (a copy of
+`final-mutiny.exe` made a GUI program).
 
 ## The developer boot
 

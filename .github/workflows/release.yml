@@ -305,8 +305,11 @@ jobs:
           installing. The first launch writes the game's archive \`nomercy.o2r\` from the ROM, in that folder; keep the
           ROM there, as a newer version may need it to write the archive again. The save (\`final-mutiny.flash\`),
           settings and logs are kept there too, so use a folder you can write to (not Program Files), and keep them
-          when you unpack a newer version there. A console window opens beside the game with its messages. Windows may
-          warn that the program is from an unknown publisher, since it is not signed: "More info", then "Run anyway".
+          when you unpack a newer version there. A console window opens beside the game with its messages, and they
+          also go to \`logs/final-mutiny.log\` in that folder (the last run's is kept as
+          \`logs/final-mutiny-previous.log\`).
+          Windows may warn that the program is from an unknown publisher, since it is not signed: "More info", then
+          "Run anyway".
 
           **Linux:** download the AppImage, make it executable (\`chmod +x\`), put your ROM (any name ending in .z64,
           .n64 or .v64) in the same folder, and run it. The first launch writes the game's archive \`nomercy.o2r\` from

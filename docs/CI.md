@@ -405,8 +405,9 @@ other file. On Windows the program keeps its files in its own folder, always (Li
 is not read): the player's ROM goes there, and the archive, the save, the settings and the logs are written there, so
 the folder must be one the player can write to, not Program Files; when it is not, the program says so and stops. The
 program is a console program: started by a double-click, it opens a console window beside the game's window, with its
-messages, and a problem before the game starts (no ROM, the wrong ROM) is also shown in a message box. The .exe is not
-signed, so Windows SmartScreen may warn about an unknown publisher.
+messages, which also go to `logs/final-mutiny.log` in its folder, and a problem before the game starts (no ROM, the
+wrong ROM) is also shown in a message box. The .exe is not signed, so Windows SmartScreen may warn about an unknown
+publisher.
 
 **The debug symbols.** `final-mutiny.pdb` (kept with the run, not published) names the functions and source lines of
 that one build. With it, an address from a crash report of a released .exe turns into a line of code

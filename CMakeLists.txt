@@ -188,15 +188,17 @@ endif()
 # sound functions (src/game_sdk.c; the flash and the paks in src/game_saves.c), the handles (src/slots.c), the filling
 # of the game's variables (src/game_vars_fill.c, src/overlay.c, src/game_data.c) and the resources' byte order
 # (src/res_convert.c). It also has the resource log (src/res_log.c, src/log_file.c) and the crash report
-# (src/crash_report.c) for the programs that use them, and the step in which a finished save file or archive takes the
-# place of the old one (src/file_replace.c). All of it is built even without game code, so CI compiles it with
-# both of its compilers; what needs the game's variables is only linked into a program that uses game code.
+# (src/crash_report.c) for the programs that use them, the player's console log (src/console_log.c), and the step in
+# which a finished save file or archive takes the place of the old one (src/file_replace.c). All of it is built even
+# without game code, so CI compiles it with both of its compilers; what needs the game's variables is only linked into a
+# program that uses game code.
 add_library(fm_core STATIC
     src/rom.c
     src/sha1.c
     src/port.c
     src/log_file.c
     src/error_log.c
+    src/console_log.c
     src/file_replace.c
     src/res_log.c
     src/crash_report.c
@@ -345,6 +347,16 @@ if(BUILD_TESTING)
     add_executable(synth_replay tests/sound/replay.c)
     target_link_libraries(synth_replay PRIVATE fm_core $<$<PLATFORM_ID:Linux>:m>)
     fm_strict(synth_replay)
+
+    # The console log's ways of copying the output into its file (tests/console_log/main.c says what it checks): no ROM
+    # needed. The control no-copy opens each copying mode as file only, which the test must report.
+    add_executable(test_console_log tests/console_log/main.c)
+    target_link_libraries(test_console_log PRIVATE fm_core)
+    fm_strict(test_console_log)
+    add_test(NAME console_log COMMAND test_console_log ${CMAKE_BINARY_DIR}/console_log_test)
+    add_test(NAME console_log_no-copy COMMAND test_console_log ${CMAKE_BINARY_DIR}/console_log_no_copy no-copy)
+    set_tests_properties(console_log_no-copy PROPERTIES
+                         PASS_REGULAR_EXPRESSION "FAIL: [a-z_]+: the file has the printed lines")
 
     # The port's Nintendo and sound functions without game code (tests/game_sdk/main.c says what it checks): no ROM
     # needed. Each of its controls plants a fault, which the test must report or the port must stop at.
@@ -660,15 +672,17 @@ if(FM_BUILD_HELLO)
         if(BUILD_TESTING AND Python3_FOUND)
             # The player's launch (tests/first_launch/check.py says what it checks): no ROM, the first launch, the next,
             # archives that cannot be used, a folder that cannot be written to, a ROM that is not the supported one, and
-            # the game in its window with every file in its folder, a new version, Steam's SIGTERM, another current
-            # folder, a read-only program folder and the AppImage in a read-only folder with the ROM beside it.
+            # the game in its window with every file in its folder and what it printed in its console log, a new
+            # version, Steam's SIGTERM, another current folder, a read-only program folder and the AppImage in a
+            # read-only folder with the ROM beside it.
             # Skipped (77) without the ROM or off Linux. Each control plants a fault that its step must find.
             set(first_launch_check ${Python3_EXECUTABLE} -B ${PROJECT_SOURCE_DIR}/tests/first_launch/check.py
                                    $<TARGET_FILE:final-mutiny>)
             add_test(NAME first_launch
                      COMMAND ${first_launch_check} ${CMAKE_BINARY_DIR}/first_launch_home ${FM_DECOMP_DIR}/baserom.z64)
             set_tests_properties(first_launch PROPERTIES SKIP_RETURN_CODE 77 TIMEOUT 900)
-            foreach(control sigterm-unhandled:SIGTERM dev-boot:no..SHIP_HOME,.started.from ship-home:the.program.in.a
+            foreach(control console-log:the.game.in.its.window..its.console.log.holds sigterm-unhandled:SIGTERM
+                            dev-boot:no..SHIP_HOME,.started.from ship-home:the.program.in.a
                             appimage-unset:the.AppImage.in.a.folder.it.cannot.write.to,.the.ROM.beside.it..found.there)
                 string(REPLACE ":" ";" control ${control})
                 list(GET control 0 name)
@@ -732,6 +746,25 @@ if(FM_BUILD_HELLO)
         set_tests_properties(pad_ports_window pad_ports_window_old-file pad_ports_window_wrong-port
                              pad_ports_window_lus-file pad_ports_window_kept pad_ports_window_kept-old PROPERTIES
             SKIP_RETURN_CODE 77 RESOURCE_LOCK pad_ports_window
+            ENVIRONMENT "SDL_VIDEO_DRIVER=offscreen;SDL_AUDIO_DRIVER=dummy;ASAN_OPTIONS=detect_leaks=0")
+
+        # The tests' silence (tests/sound_backend/main.cpp says what it checks): with SDL_AUDIO_DRIVER set, the sound
+        # goes through LibUltraShip's SDL player, on Windows too, and the settings file keeps the player it named. In a
+        # window of SDL's offscreen driver, skipped where there is no screen; with a settings file of its own,
+        # sound_backend.cfg.json. Each control plants a fault, which the test must report.
+        add_executable(test_sound_backend tests/sound_backend/main.cpp)
+        target_link_libraries(test_sound_backend PRIVATE fm_window)
+        fm_strict(test_sound_backend)
+        add_test(NAME sound_backend COMMAND test_sound_backend)
+        add_test(NAME sound_backend_no-player COMMAND test_sound_backend no-player)
+        add_test(NAME sound_backend_null-player COMMAND test_sound_backend null-player)
+        add_test(NAME sound_backend_saved COMMAND test_sound_backend saved)
+        set_tests_properties(sound_backend_null-player PROPERTIES
+            PASS_REGULAR_EXPRESSION "FAILED: the sound goes through LibUltraShip's SDL player")
+        set_tests_properties(sound_backend_saved PROPERTIES
+            PASS_REGULAR_EXPRESSION "FAILED: the settings file still names wasapi: it names sdl")
+        set_tests_properties(sound_backend sound_backend_no-player sound_backend_null-player sound_backend_saved
+                             PROPERTIES SKIP_RETURN_CODE 77 RESOURCE_LOCK sound_backend
             ENVIRONMENT "SDL_VIDEO_DRIVER=offscreen;SDL_AUDIO_DRIVER=dummy;ASAN_OPTIONS=detect_leaks=0")
 
         # How the program finds out whether OpenGL can draw the game (src/opengl_check.h), where it cannot: no screen
@@ -881,6 +914,27 @@ if(FM_BUILD_HELLO AND FM_GAME_CODE)
             set_tests_properties(archive_delete PROPERTIES FIXTURES_CLEANUP archive_file)
         endif()
     endif()
+endif()
+
+# On Windows every program is a console program (tests/windows_subsystem/check.py): a double-click on final-mutiny.exe
+# opens its console window beside the game, as in v0.0.1, and what the console shows also goes into its console log
+# (src/console_log.h). Of the controls, which the check must fail, one expects a GUI final-mutiny, and the other checks a
+# copy of final-mutiny.exe made a GUI program.
+if(WIN32 AND BUILD_TESTING AND Python3_FOUND)
+    set(fm_console_programs)
+    foreach(program final-mutiny final-mutiny-match viewer hello)
+        if(TARGET ${program})
+            list(APPEND fm_console_programs console=$<TARGET_FILE:${program}>)
+        endif()
+    endforeach()
+    set(fm_subsystem_check ${Python3_EXECUTABLE} -B ${PROJECT_SOURCE_DIR}/tests/windows_subsystem/check.py)
+    add_test(NAME windows_subsystem COMMAND ${fm_subsystem_check} ${fm_console_programs})
+    add_test(NAME windows_subsystem_wrong COMMAND ${fm_subsystem_check} gui=$<TARGET_FILE:final-mutiny>)
+    add_test(NAME windows_subsystem_planted-gui
+             COMMAND ${fm_subsystem_check} --plant-gui ${CMAKE_BINARY_DIR}/windows_subsystem_planted/final-mutiny.exe
+                     console=$<TARGET_FILE:final-mutiny>)
+    set_tests_properties(windows_subsystem_wrong windows_subsystem_planted-gui PROPERTIES
+                         PASS_REGULAR_EXPRESSION "FAIL: .*final-mutiny")
 endif()
 
 # On Windows every program gets packaging/windows.manifest, which makes UTF-8 its code page (the file says why).

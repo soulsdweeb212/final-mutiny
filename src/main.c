@@ -33,6 +33,8 @@
 #include "archive.h"
 #endif
 #ifdef FM_PLAYER_LAUNCH
+#include "console_log.h"
+#include "dev/match_window.h"
 #include "first_launch.h"
 #endif
 #ifdef FM_GAME_CODE
@@ -295,6 +297,27 @@ static int boot_options(const DevMatchOptions *match, int players, uint32_t fram
     return 1;
 }
 
+#ifdef FM_PLAYER_LAUNCH
+/* The player's windowed launch writes what it prints to CONSOLE_LOG in the game's folder (src/console_log.h). The game
+ * runs without it when it cannot be written. */
+#define CONSOLE_LOG "logs/final-mutiny.log"
+
+static void open_console_log(void) {
+    char path[1024];
+
+    if (!match_window_app_path(CONSOLE_LOG, path, sizeof(path))) {
+        printf("The log: the path of %s in the game's folder is too long; the game runs without it\n", CONSOLE_LOG);
+        return;
+    }
+    if (!console_log_open(path, FM_VERSION)) {
+        printf("The log %s\n", console_log_error());
+        printf("The game runs without its log\n");
+        return;
+    }
+    printf("Log: %s\n", path);
+}
+#endif
+
 int main(int argc, char **argv) {
     const char *rom_arg = NULL;
     const char *error_log = NULL; /* --error-log FILE */
@@ -529,6 +552,11 @@ int main(int argc, char **argv) {
         if (!first_launch_choose_folder()) {
             return 1; /* first_launch_choose_folder has told the player */
         }
+        /* Opened before the ROM is read, so that the archive's writing and a missing ROM's reason are in it too. The
+         * tests' headless launches write nothing in the folder. */
+        if (!headless) {
+            open_console_log();
+        }
         status = first_launch_open(rom_arg, &rom, &path);
         if (path == NULL) {
             return 1; /* no ROM given and none found; first_launch_open said where to put it */
@@ -638,5 +666,8 @@ int main(int argc, char **argv) {
     archive_close();
 #endif
     rom_free(&rom);
+#ifdef FM_PLAYER_LAUNCH
+    console_log_close();
+#endif
     return result;
 }
