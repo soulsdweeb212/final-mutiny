@@ -1073,6 +1073,108 @@ struct Music *game_sdk_music(void) {
     return &g_music;
 }
 
+/* ---- The Sound Player's hold on the songs ----
+ * Adapted from Turnbuckle Dive's src/game_sdk.c (MIT, Copyright (c) 2026 soulsdweeb212), whose hold lets the game's
+ * song requests run and only blocks their libmus calls. No Mercy's requester, func_80017C64, keeps more state of its
+ * own (the loaded layer bank, the crossfade, the 15-frame wait), which the game's requests would rewrite under the
+ * player's song, so here they return early instead (port_song_asked). The libmus guards stay for the game's direct
+ * song calls: MusStop(3, ...) in the main loop and the match, and any other start or stop of a held song. */
+
+/* game_sdk_song_asked before the game has asked for a song. */
+#define NO_SONG_ASKED (-1)
+
+static struct {
+    int hold;                  /* game_sdk_hold_songs */
+    int player_calls;          /* game_sdk_player_calls */
+    int held_count;            /* game_sdk_set_held_songs */
+    int32_t held[GAME_SDK_HELD_SONGS];
+    int32_t song_asked;        /* the song the game's screens last asked for, NO_SONG_ASKED before the first */
+    int32_t first_song_asked;  /* since the hold started; NO_SONG_ASKED until the game asks */
+    int song_asked_changed;    /* since the hold started, the game has asked for another song than its first */
+    int planted_fault;         /* game_sdk_plant_song_hold_fault */
+} g_songs = { 0, 0, 0, { 0 }, NO_SONG_ASKED, NO_SONG_ASKED, 0, 0 };
+
+void game_sdk_hold_songs(int hold) {
+    g_songs.hold = hold;
+    g_songs.held_count = 0;
+    g_songs.first_song_asked = NO_SONG_ASKED;
+    g_songs.song_asked_changed = 0;
+}
+
+void game_sdk_player_calls(int on) {
+    g_songs.player_calls = on;
+}
+
+void game_sdk_set_held_songs(const int32_t *handles, int count) {
+    int i;
+
+    if (count > GAME_SDK_HELD_SONGS) {
+        count = GAME_SDK_HELD_SONGS;
+    }
+    for (i = 0; i < count; i++) {
+        g_songs.held[i] = handles[i];
+    }
+    g_songs.held_count = count;
+}
+
+int game_sdk_held_songs(int32_t handles[GAME_SDK_HELD_SONGS]) {
+    int i;
+
+    for (i = 0; i < g_songs.held_count; i++) {
+        handles[i] = g_songs.held[i];
+    }
+    return g_songs.held_count;
+}
+
+int game_sdk_scene_changed(void) {
+    return g_songs.hold && g_songs.song_asked_changed;
+}
+
+int32_t game_sdk_song_asked(void) {
+    return g_songs.song_asked;
+}
+
+void game_sdk_plant_song_hold_fault(void) {
+    g_songs.planted_fault = 1;
+}
+
+/* func_80017C64 calls it with each song a screen asks for (port.h). Only the game's own requests count: the Sound
+ * Player's go through func_80017C64 too. */
+int32_t port_song_asked(int32_t song) {
+    if (g_songs.player_calls) {
+        return 0;
+    }
+    g_songs.song_asked = song;
+    if (!g_songs.hold) {
+        return 0;
+    }
+    if (g_songs.first_song_asked == NO_SONG_ASKED) {
+        g_songs.first_song_asked = song;
+    } else if (song != g_songs.first_song_asked) {
+        g_songs.song_asked_changed = 1;
+    }
+    if (g_songs.planted_fault) {
+        return 0; /* Turnbuckle Dive's way: the game's request goes on */
+    }
+    return 1;
+}
+
+/* Whether a libmus call of the game's own is held back. */
+static int held_back(void) {
+    return g_songs.hold && !g_songs.player_calls;
+}
+
+static int is_held_song(int32_t handle) {
+    int i;
+
+    for (i = 0; i < g_songs.held_count; i++) {
+        if (g_songs.held[i] == handle) {
+            return 1;
+        }
+    }
+    return 0;
+}
+
 /* Tells the watcher about a call that the game made and what it answered. */
 static void sound_watched(const char *name, int count, int32_t a, int32_t b, int32_t c, int32_t d, int32_t e,
                           int32_t answer) {
@@ -1197,14 +1299,19 @@ void func_800271E8(int32_t classes, int16_t volume) {
     sound_watched("MusSetMasterVolume", 2, classes, volume, 0, 0, 0, 0);
 }
 
-/* MusStartSong: starts the song at song and gives its handle. */
+/* MusStartSong: starts the song at song and gives its handle; 0 for the game's own call while the Sound Player holds
+ * the songs. */
 int32_t func_80027214(void *song) {
     int32_t handle;
 
     if (song == NULL) {
         port_fatal("func_80027214 (MusStartSong): no song");
     }
-    handle = music_start_song(&g_music, song);
+    if (held_back()) {
+        handle = 0; /* the Sound Player holds the songs */
+    } else {
+        handle = music_start_song(&g_music, song);
+    }
     sound_watched("MusStartSong", 0, 0, 0, 0, 0, 0, handle);
     return handle;
 }
@@ -1225,9 +1332,15 @@ int32_t func_80027514(int16_t number, int16_t volume, int16_t pan, int16_t resta
     return handle;
 }
 
-/* MusStop: fades all songs or effects out, in speed + 1 ticks. */
+/* MusStop: fades all songs or effects out, in speed + 1 ticks; the game's own call leaves the songs alone while the
+ * Sound Player holds them. */
 void func_8002762C(int32_t classes, int32_t speed) {
-    music_stop(&g_music, classes, speed);
+    int32_t stopped = classes;
+
+    if (held_back()) {
+        stopped &= ~MUSIC_SONGS_CLASS; /* the Sound Player holds the songs */
+    }
+    music_stop(&g_music, stopped, speed);
     sound_watched("MusStop", 2, classes, speed, 0, 0, 0, 0);
 }
 
@@ -1252,10 +1365,14 @@ int32_t func_8002782C(int32_t handle) {
     return playing;
 }
 
-/* MusHandleStop: fades one song or effect out, in speed + 1 ticks. Gives how many channels it started to fade. */
+/* MusHandleStop: fades one song or effect out, in speed + 1 ticks. Gives how many channels it started to fade. The
+ * game's own call does not stop a song that the Sound Player holds. */
 int32_t func_80027778(int32_t handle, int16_t speed) {
-    int32_t stopped = music_handle_stop(&g_music, handle, speed);
+    int32_t stopped = 0;
 
+    if (!held_back() || !is_held_song(handle)) {
+        stopped = music_handle_stop(&g_music, handle, speed);
+    }
     sound_watched("MusHandleStop", 2, handle, speed, 0, 0, 0, stopped);
     return stopped;
 }

@@ -236,6 +236,15 @@ int32_t music_handle_set_pan(Music *music, int32_t handle, int16_t pan);        
 int32_t music_handle_set_reverb(Music *music, int32_t handle, int32_t reverb);             /* MusHandleSetReverb */
 void music_set_pan_to_middle(Music *music, int32_t pan_to_middle);                         /* func_80029CC4 */
 
+/* Where effect `number` of the default effect bank (the game's effects, not its jingles) is kept: its stream's offset
+ * from the bank's start, and its priority. Only reads. Returns 0 when there is no default bank yet or the bank has no
+ * such effect (number at or past the count in its header). For the Sound Player's list (src/dev/sound_player.cpp). */
+typedef struct {
+    uint32_t stream_offset;
+    int32_t priority;
+} MusicEffectInfo;
+int music_effect_info(const Music *music, int32_t number, MusicEffectInfo *info);
+
 /* Whether any channel that MusAsk(classes) counts is fading out. */
 int music_fading(const Music *music, int32_t classes);
 

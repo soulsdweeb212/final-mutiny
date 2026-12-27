@@ -383,6 +383,8 @@ if(BUILD_TESTING)
     fm_control(game_sdk no-pak "FAIL: a controller with a Rumble Pak")
     fm_control(game_sdk kept "FAIL: a controller taken out stops its motor")
     fm_control(game_sdk unheld "FAIL: a hold stops the motors")
+    fm_control(game_sdk songs-free "FAIL: a screen's request waits while the songs are held")
+    fm_control(game_sdk song-hold "FAIL: a screen's request waits while the songs are held")
     fm_control(sound_bank flip "FAIL: the checksum of the decoded samples")
     fm_control(sound_bank tune "FAIL: the tunes")
     fm_control(sound_synth no-loop "FAIL: loop")
@@ -689,11 +691,22 @@ if(FM_BUILD_HELLO)
         # And the whole game runs in one. With no developer option it is the player's launch (src/first_launch.h): the
         # game from its archive, which the first launch writes from the player's ROM.
         target_sources(final-mutiny PRIVATE src/first_launch.cpp)
+        # The Sound Player in F1's Enhancements menu (src/dev/sound_player.h), in final-mutiny only: two of the game's
+        # sound functions it calls (func_80017444, func_8001747C) are in the whole game's files, not the match's. Its
+        # calls into the game (src/dev/sound_player_game.c) are compiled with the game's settings.
+        add_library(fm_sound_player_game OBJECT src/dev/sound_player_game.c)
+        fm_game_code(fm_sound_player_game)
+        target_include_directories(fm_sound_player_game PRIVATE src)
+        target_compile_options(fm_sound_player_game PRIVATE ${FM_GAME_WARNINGS})
+        target_sources(final-mutiny PRIVATE src/dev/sound_player.cpp $<TARGET_OBJECTS:fm_sound_player_game>)
         target_link_libraries(final-mutiny PRIVATE fm_window)
         target_compile_definitions(final-mutiny PRIVATE FM_WINDOW FM_PLAYER_LAUNCH)
         # The release job greps this line (.github/workflows/release.yml), to be sure its program is the whole game.
         message(STATUS "Game code: final-mutiny is the player's program, with the whole game (${fm_boot_count} game "
                        "files)")
+        if(BUILD_TESTING AND Python3_FOUND AND CMAKE_SYSTEM_NAME STREQUAL "Linux")
+            include(tests/sound_player/tests.cmake)
+        endif()
         if(BUILD_TESTING AND Python3_FOUND)
             # The player's launch (tests/first_launch/check.py says what it checks): no ROM, the first launch, the next,
             # archives that cannot be used, a folder that cannot be written to, a ROM that is not the supported one, and

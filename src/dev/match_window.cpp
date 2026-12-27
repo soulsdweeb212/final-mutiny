@@ -37,6 +37,10 @@
 // the splash before the game starts (match_window_splash) and then has the game's first frames made unseen
 // (match_window_unseen), as Turnbuckle Dive's inspector leaves out the frames it skips.
 //
+// ---- The Enhancements ----
+// A program gives the window a function that adds its own windows (MatchWindowOptions.add_windows), which F1's
+// Enhancements menu then lists: final-mutiny's Sound Player (src/dev/sound_player.h).
+//
 // ---- The controllers ----
 // LibUltraShip's control deck reads the keyboard and the game pads, each pad on a port of its own (src/pad_ports.h).
 // The game's Rumble Pak motors (src/game_sdk.c) start and stop the rumble of the pad on the controller's port. While
@@ -272,7 +276,12 @@ extern "C" int match_window_open(const MatchWindowOptions* options) {
     if (options->boot_menu) {
         drawEnhancements = DrawEnhancements;
     }
-    fm::AddDebugMenu(lus.window, debugWindows, { inputEditor }, {}, DrawSettings, {}, drawEnhancements);
+    MatchWindowEnhancements enhancements;
+    enhancements.window = lus.window;
+    if (options->add_windows != nullptr) {
+        options->add_windows(&enhancements);
+    }
+    fm::AddDebugMenu(lus.window, debugWindows, { inputEditor }, {}, DrawSettings, enhancements.names, drawEnhancements);
     game_sdk_set_rumble(RumblePad);
     ChooseVsync();
     return 1;

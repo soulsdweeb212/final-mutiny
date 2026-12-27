@@ -226,9 +226,9 @@ up.
 **In the window.** F1 shows and hides the menu bar (`src/debug.cpp`, Turnbuckle Dive's). Its Settings menu opens the
 Input Editor (below) and the graphics settings ([below](#graphics-settings)); its Debug menu the Match Inspector
 ([below](#the-match-inspector)) and LibUltraShip's Console, Stats and Gfx Debugger, as in the asset viewer
-([VIEWER.md](VIEWER.md)). Its Enhancements menu, for what the port adds to the game, has the Boot setting in the game's
-program, `final-mutiny` ([below](#the-splash-screen)); the developer match has nothing there, so it shows no
-Enhancements menu.
+([VIEWER.md](VIEWER.md)). Its Enhancements menu, for what the port adds to the game, has the Boot setting
+([below](#the-splash-screen)) and the Sound Player ([below](#the-sound-player)) in the game's program, `final-mutiny`;
+the developer match has nothing there, so it shows no Enhancements menu.
 Quit, at the right end, ends the program, as does closing the window or Ctrl+C in the terminal. The program then ends
 with exit code 0 if no check has failed. The
 window's settings (`final-mutiny.cfg.json`) and LibUltraShip's log (`logs/final-mutiny.log`) lie beside the program;
@@ -355,6 +355,70 @@ the last match's values, so the reader then gives nothing but the frame.
 
 Not brought over from Turnbuckle Dive: its draw switches and draw order, which belong to Revenge's scene system, its
 Player Console, and Reset, which Final Mutiny does not have.
+
+### The Sound Player
+
+F1, Enhancements, Sound Player lists every song, sound effect and menu sound of the game, each with a Play button, and
+plays them with the game's own sound functions, so that they go through the game's sound code and the port's music
+player ([below](#the-sound)) as the game's screens and matches play them (`src/dev/sound_player.cpp` and
+`src/dev/sound_player_game.c`, adapted from Turnbuckle Dive's). It is in the player's `final-mutiny` (and
+`final-mutiny --dev-boot` in a window), not in `final-mutiny-match`: two of the game's functions it calls are in the
+whole game's files only. It is opened with the mouse or the keyboard; no game pad button opens it. Only whether it shows
+is saved (`gSoundPlayerShown`).
+
+- **Songs**: the 71 song numbers of 1 to 79 that the song table (`D_800480D8`) fills, by number. The table makes each a
+  *song* (one of the 27 song resources, 0x2C0 to 0x2DA), a *layered part* (the menus' two four-part songs, 14 to 17 and
+  18 to 21, which crossfade from part to part) or a *jingle* (an effect of the jingles' bank). The other 8 numbers are
+  none. The window shows what each is, its volume (`D_80048180`; songs 1 to 6 follow the options' setting) and where the
+  game asks for it, as far as the code shows: the menus' songs (`func_8010F3FC_ovl3`), the entrance songs from 22 on
+  (22 plus a byte of the wrestler's costume record, `func_8000AAF4`; inferred), the matches'. None of it has been heard
+  on those screens in a run yet, and the songs have numbers, not names. The 7 jingles of the bank that the table never
+  names are left out.
+- **Sound effects**: the 181 effects 0 to 0xB4 that the game plays, in the order their streams are stored in the ROM,
+  with their category (a menu sound, a match sound through `D_80048238`, or other) and their priority. They play at the
+  volume set above the list, in the middle, as the match starts its effects (`func_8000367C`).
+- **Menu sounds**: the menus' 44 sound ids, 0x401 to 0x42C, each with the effect it plays (`func_800173C0`).
+- At the top: what plays, Stop the song, Stop the effects (the jingles too), the fade between two songs (16 frames at
+  first), and the game's own music and effects volumes (`func_80003944`, `func_80003A38`; 127 from the boot), which
+  hold until the game sets them again.
+
+The Console (F1, Debug, Console) also takes `play_song N` and `stop_song`. The window writes a line when a song starts,
+with its handles, and when the songs go back to the game.
+
+**How the Sound Player borrows the songs.** The game's screens ask for their song at every frame through
+`func_80017C64`, the song requester. It fades out what plays, waits 15 frames once that is quiet, then loads the new
+song into its one buffer and starts it; for a layered song it starts all four parts and crossfades to the part asked
+for over 16 calls. Play asks for the song the same way, once each game frame until it plays (at most 600 frames). A
+screen's next request would take it away at once, so while the player has a song the screens' own requests wait:
+`func_80017C64` tells the port the song first (`port_song_asked`, a `TARGET_PC` change in the decompilation), and
+returns at once while the Sound Player holds the songs. The game's other song calls are held back in `src/game_sdk.c`:
+its `MusStop` leaves the songs alone, its `MusStartSong` gives 0, and its `MusHandleStop` leaves a held song. Turnbuckle
+Dive holds only those libmus calls and lets the requests run. That does not work in No Mercy: its requester keeps more
+state of its own (the loaded layer bank, the crossfade, the 15-frame wait), which the screens' requests would change
+under the player's song; a menu that asks for the other layered song would make the player's start again at every
+frame. The songs go back to the game (a request for no song, which fades the player's out) when the player stops the
+song, when it ends, when it did not start, or when the game goes on to another screen: another overlay, another screen
+of the menus (`D_800457A4`) or around a match (`D_800A872C`), or a screen that asks for another song. The screen then
+starts its own song again, even when it is the same one. Unless the Sound Player plays a song nothing is held:
+`port_song_asked` only notes the song, and the requester goes on as on the N64.
+
+The window acts once a game frame (`port_frame`): the Gfx Debugger and the Match Inspector's pause draw the same frame
+again and again, and the requester counts its waits in its own calls. Its play and stop buttons ask the music player
+whether a sound still plays without going through the game, so the `--sound-log` holds no questions the game never
+asked. While the player starts a song, the requester runs twice a frame (a screen's held request still counts down
+before it returns), so its 15-frame wait (`D_80048508`) and the crowd sounds' limiter (`D_800484E8`) count down twice as
+fast: the player's song starts about 8 frames after the old one is quiet, not 15. A held jingle is an effect, which the
+game's own `MusStop` of the effects (between screens around a match) ends; the songs then go back to the game.
+
+The test `sound_player_window` (`tests/sound_player/check.py`, Linux only) plays songs in a window run of the boot
+through the console (`--window-commands`, for the tests only: commands of the window's console, each run after the
+frame it names) and checks them in the `--sound-log`. On the title, a layered song, a jingle and a song each start; the
+game starts nothing of its own while they play; at the intro's screen the songs go back to the game, whose next song
+then starts at the same frame as without the Sound Player; and after a stop the screen's own song starts again. Its
+control lets the game's requests go on, as Turnbuckle Dive's hold does (`--fault song-hold`), and must fail. Neither
+runs in the asan build: there the boot's window stops near frame 840 on AddressSanitizer's report of a read up to 7
+bytes past the end of one of overlay 1's textures by LibUltraShip's texture fingerprint (`FingerprintBytes` in its
+`src/fast/interpreter.cpp`), which is older than the Sound Player. The test `game_sdk` checks the hold itself.
 
 ### Playing with a game pad or the keyboard
 

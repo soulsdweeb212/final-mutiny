@@ -17,10 +17,16 @@
  *   no-pak     the program gives controller 1 no Rumble Pak: "FAIL: a controller with a Rumble Pak"
  *   kept       controller 3 is not taken out while its motor runs: "FAIL: a controller taken out stops its motor"
  *   unheld     the program lets the motors go where it should hold them: "FAIL: a hold stops the motors"
+ *   songs-free the Sound Player does not take the hold on the songs: "FAIL: a screen's request waits while the songs
+ *              are held"
+ *   song-hold  the hold lets the game's requests go on, as Turnbuckle Dive's does (game_sdk_plant_song_hold_fault):
+ *              "FAIL: a screen's request waits while the songs are held"
  * Exit code: 0 passed, 1 failed, 2 wrong arguments, 3 the port stopped the program. */
 #include <stdint.h>
 
+#include "audio/music.h"
 #include "check.h"
+#include "game.h"
 #include "game_sdk.h"
 #include "slots.h"
 
@@ -453,6 +459,79 @@ static int plays_for(int32_t handle, int count) {
     return 1;
 }
 
+/* The Sound Player's hold on the songs (game_sdk_hold_songs): the game's song requests wait, and its own libmus calls
+ * neither start a song, nor stop the songs, nor stop a held one; the player's calls go through. Song 14 stands for a
+ * screen's song, 15 for the next screen's and 40 for the player's. */
+#define SCREEN_SONG 14
+#define NEXT_SCREEN_SONG 15
+#define PLAYER_SONG 40
+#define JINGLE 36 /* the jingle bank's effect that lasts for ever */
+
+static void test_song_hold(void) {
+    int32_t game_song;
+    int32_t player_song;
+    int32_t jingle;
+    int32_t other;
+    int32_t held[GAME_SDK_HELD_SONGS];
+    int32_t handles[GAME_SDK_HELD_SONGS];
+    int count;
+
+    expect(port_song_asked(SCREEN_SONG) == 0 && game_sdk_song_asked() == SCREEN_SONG,
+           "without the hold a screen's request goes on, and is noted");
+    game_song = func_80027214(g_song);
+    expect(game_song != 0 && game_sdk_scene_changed() == 0, "without the hold the game starts its songs");
+    func_8002762C(SONGS, 0);
+    next_retrace();
+
+    if (control("song-hold")) {
+        game_sdk_plant_song_hold_fault();
+    }
+    if (!control("songs-free")) {
+        game_sdk_hold_songs(1);
+    }
+    game_sdk_player_calls(1);
+    expect(port_song_asked(PLAYER_SONG) == 0, "the player's request goes on while the songs are held");
+    player_song = func_80027214(g_song);
+    func_80027D38(g_jingles);
+    jingle = func_80027494(JINGLE);
+    game_sdk_player_calls(0);
+    held[0] = player_song;
+    held[1] = jingle;
+    game_sdk_set_held_songs(held, 2);
+    count = game_sdk_held_songs(handles);
+    expect(player_song != 0 && jingle != 0 && count == 2 && handles[0] == player_song && handles[1] == jingle,
+           "the player's song and jingle start, and are held");
+    expect(game_sdk_song_asked() == SCREEN_SONG, "the player's request is not taken for a screen's");
+
+    expect(port_song_asked(SCREEN_SONG) == 1, "a screen's request waits while the songs are held");
+    expect(port_song_asked(SCREEN_SONG) == 1 && game_sdk_scene_changed() == 0,
+           "the screen asking for its song again is no new screen");
+    expect(func_80027214(g_song) == 0, "the game's MusStartSong gives 0 while the songs are held");
+    expect(func_80027778(player_song, 0) == 0, "the game's MusHandleStop leaves a held song");
+    other = func_80027494(5);
+    func_8002762C(SONGS, 0);
+    next_retrace();
+    expect(func_8002782C(player_song) == SONG_CHANNELS && func_8002782C(jingle) == 1,
+           "the game's MusStop leaves the held songs and the jingle");
+    expect(func_8002782C(other) == 1 && func_80027778(other, 0) == 1, "the game still stops an effect it started");
+
+    expect(port_song_asked(NEXT_SCREEN_SONG) == 1 && game_sdk_scene_changed() == 1,
+           "a screen asking for another song is a new screen");
+    expect(game_sdk_song_asked() == NEXT_SCREEN_SONG, "the new screen's song is noted");
+
+    game_sdk_hold_songs(0);
+    count = game_sdk_held_songs(handles);
+    expect(count == 0 && game_sdk_scene_changed() == 0, "given back, nothing is held");
+    expect(port_song_asked(NEXT_SCREEN_SONG) == 0, "given back, a screen's request goes on");
+    func_8002762C(SONGS | EFFECTS, 0);
+    next_retrace();
+    expect(func_8002782C(player_song) == 0 && func_8002782C(jingle) == 0, "given back, the game's MusStop stops them");
+    game_song = func_80027214(g_song);
+    expect(game_song != 0, "given back, the game starts its songs again");
+    func_8002762C(SONGS, 0);
+    next_retrace();
+}
+
 static void sound_main(void) {
     int32_t a;
     int32_t b;
@@ -462,6 +541,7 @@ static void sound_main(void) {
     int32_t effect;
     int32_t other;
     uint32_t before;
+    MusicEffectInfo effect_info;
     int i;
 
     sound_setup();
@@ -535,6 +615,11 @@ static void sound_main(void) {
     func_8002762C(EFFECTS, 0);
     next_retrace();
     expect(func_8002782C(jingle) == 0, "stopping the effects with speed 0 ends the jingle at the next tick");
+    expect(music_effect_info(game_sdk_music(), 5, &effect_info) && effect_info.stream_offset == 0x90 &&
+               effect_info.priority == 0,
+           "the default bank's effect 5: its stream's offset and its priority");
+    expect(!music_effect_info(game_sdk_music(), 6, &effect_info), "the default bank has 6 effects, 0 to 5");
+    test_song_hold();
 }
 
 static void test_sound(void) {
@@ -545,7 +630,7 @@ static void test_sound(void) {
 int main(int argc, char **argv) {
     static const char *const controls[] = { "swap",  "deadlock", "no-queue", "endless", "short",
                                             "classes", "started", "dropped", "idle", "stick", "no-pak",
-                                            "kept",    "unheld" };
+                                            "kept",    "unheld", "songs-free", "song-hold" };
     size_t i;
 
     exit_on_abort();
@@ -559,7 +644,7 @@ int main(int argc, char **argv) {
     if (argc > 2 || (argc == 2 && g_control[0] == '\0')) {
         fprintf(stderr,
                 "usage: game_sdk [swap | deadlock | no-queue | endless | short | classes | started | dropped | idle | "
-                "stick | no-pak | kept | unheld]\n");
+                "stick | no-pak | kept | unheld | songs-free | song-hold]\n");
         return 2;
     }
     if (control("no-queue")) {

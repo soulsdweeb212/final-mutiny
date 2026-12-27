@@ -390,6 +390,22 @@ static int32_t effect_priority(const MusicFxBank *bank, int32_t number) {
     return (int32_t)be32(bank->bytes + FX_EFFECTS + 8 * number + 4);
 }
 
+int music_effect_info(const Music *music, int32_t number, MusicEffectInfo *info) {
+    const MusicFxBank *bank = music->default_fx_bank;
+    uint32_t count;
+
+    if (bank == NULL || bank->bytes == NULL || number < 0) {
+        return 0;
+    }
+    count = be32(bank->bytes + FX_COUNT);
+    if ((uint32_t)number >= count) {
+        return 0;
+    }
+    info->stream_offset = be32(bank->bytes + FX_EFFECTS + 8 * number);
+    info->priority = effect_priority(bank, number);
+    return 1;
+}
+
 /* The wave a note's wave number names: through the song's or the effect bank's wave table, its number in the ptr
  * bank. */
 static uint32_t wave_index(const MusicChannel *c) {

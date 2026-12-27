@@ -14,6 +14,9 @@
 extern "C" {
 #endif
 
+/* The windows a program adds to F1's Enhancements menu (for C++ it is defined at the end of this file). */
+struct MatchWindowEnhancements;
+
 typedef struct {
     int full_speed; /* 1: never wait for a retrace or for the display, for tests */
     int pictures;   /* 1: match_window_task will be asked to save pictures (Fast3D then draws at twice the size) */
@@ -22,6 +25,9 @@ typedef struct {
     InspectorReadMen read_men;
     /* 1: F1's Enhancements menu has the Boot setting (match_window_boot_screen), in the program that boots the game */
     int boot_menu;
+    /* Adds the program's own windows to F1's Enhancements menu, such as the Sound Player (src/dev/sound_player.h):
+     * called once while the window opens. NULL: none. */
+    void (*add_windows)(struct MatchWindowEnhancements *enhancements);
 } MatchWindowOptions;
 
 /* How the game boots (F1, Enhancements, Boot; the settings file's gBootScreen): with the original's legal screen and
@@ -92,6 +98,21 @@ void match_window_close(void);
 
 #ifdef __cplusplus
 }
+
+#include <memory>
+#include <string>
+#include <vector>
+
+namespace Fast {
+class Fast3dWindow;
+} // namespace Fast
+
+// What MatchWindowOptions.add_windows gets: the window, to add its GUI windows to, and the names that F1's Enhancements
+// menu lists, to which it adds each window's name.
+struct MatchWindowEnhancements {
+    std::shared_ptr<Fast::Fast3dWindow> window;
+    std::vector<std::string> names;
+};
 #endif
 
 #endif

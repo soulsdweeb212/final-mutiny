@@ -114,6 +114,34 @@ void game_sdk_set_sound_voices(const struct MusicVoices *voices);
 struct Music;
 struct Music *game_sdk_music(void);
 
+/* ---- The Sound Player's hold on the songs (src/dev/sound_player_game.h) ----
+ * The game's screens ask for their song at every frame through func_80017C64, the song requester, which tells the port
+ * first (port_song_asked). While the Sound Player plays a song it holds the songs: the game's own requests then return
+ * at once, without touching the requester's state, and the game's own libmus calls neither start a song, nor stop the
+ * songs with MusStop, nor stop a held song with MusHandleStop. The Sound Player's own requests run between
+ * game_sdk_player_calls(1) and (0), as a screen's would. Nothing is held unless the Sound Player is used. */
+
+/* The most song handles held at once: the requester's song or jingle, and the four parts of a layered song. */
+#define GAME_SDK_HELD_SONGS 5
+
+/* 1: holds the songs, from the screen the game is on now; 0: gives them back. Either forgets the held handles. */
+void game_sdk_hold_songs(int hold);
+/* 1 around the Sound Player's own calls into the game, which are let through; 0 after them. */
+void game_sdk_player_calls(int on);
+/* The handles of the Sound Player's song (count of them, at most GAME_SDK_HELD_SONGS), which the game's MusHandleStop
+ * leaves alone while held; game_sdk_held_songs gives them back and returns their count. */
+void game_sdk_set_held_songs(const int32_t *handles, int count);
+int game_sdk_held_songs(int32_t handles[GAME_SDK_HELD_SONGS]);
+/* 1 when, since the hold started, the game's screens have asked for another song than the first they asked for: a new
+ * screen, whose own song should then play again. 0 while nothing is held. (The Sound Player also watches the overlays
+ * and the screens' own variables, which only a program with the game's code has.) */
+int game_sdk_scene_changed(void);
+/* The song the game's screens last asked for (0 to 0x4F), the Sound Player's requests left out; -1 before the first. */
+int32_t game_sdk_song_asked(void);
+/* For the tests (final-mutiny --dev-boot ... --fault song-hold): the game's requests go on while the songs are held, as
+ * in Turnbuckle Dive's hold, which No Mercy's layered menu songs break. */
+void game_sdk_plant_song_hold_fault(void);
+
 /* ---- The save file (src/game_saves.c) ----
  * The cartridge's 128 KiB flash chip kept in one file: the chip's bytes in the N64's order, as the game writes them.
  * A program that wants one calls game_saves_use_file before the game runs, and game_saves_flush at each frame's end

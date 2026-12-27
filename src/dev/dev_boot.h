@@ -38,7 +38,9 @@ typedef struct {
                                  * the numbers drawn */
     const char *fault;          /* for the tests: at frame 100, "crash" crashes on purpose, as the developer match does,
                                  * and "fatal" stops the program with port_fatal; "save-write" stops it in the middle
-                                 * of the first write of the save file (game_saves_plant_write_fault); NULL: none */
+                                 * of the first write of the save file (game_saves_plant_write_fault); "song-hold" lets
+                                 * the game's song requests go on while the Sound Player holds the songs
+                                 * (game_sdk_plant_song_hold_fault); NULL: none */
     const char *save_file;      /* the save file (src/game_saves.c): this file; NULL for the default, DEV_BOOT_SAVE_FILE
                                  * in the program's folder in a window, and none in a run without a window or one whose
                                  * buttons come from a pad file, a pad script or --random-pads */
@@ -51,6 +53,9 @@ typedef struct {
     const char *splash_picture; /* for the tests: save the splash's frame SPLASH_PICTURE_FRAME to this PNG file */
     int logos_check;            /* for the tests: check that BOOT_LOGOS_END is the first frame with the Asmik Ace logo
                                  * fully shown (--logos-check) */
+    const char *window_commands; /* for the tests: commands of the window's console, each run after its frame has been
+                                  * drawn, as "FRAME COMMAND; FRAME COMMAND", such as "700 play_song 14; 900 stop_song";
+                                  * NULL: none */
 } DevBootOptions;
 
 /* The first frame of the boot after the legal screen and the THQ and JAKKS logos: the Asmik Ace logo fully shown. The

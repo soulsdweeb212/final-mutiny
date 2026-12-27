@@ -76,6 +76,11 @@ void port_heap_free(void *block);
  * use where the game reads no freed block: the developer match between two matches (src/game_heap.c). */
 void port_heap_release_freed(void);
 
+/* func_80017C64, the song requester, calls this with each song a screen asks for, before it acts on it. 1 while the
+ * Sound Player holds the songs and the call is the game's own: the requester then returns at once (src/game_sdk.c,
+ * game_sdk_hold_songs). */
+int32_t port_song_asked(int32_t song);
+
 /* How many times the game has called port_res_loaded since the program started (src/port.c). */
 uint32_t port_res_loaded_count(void);
 /* The id of the last of them; 0 before the first. */

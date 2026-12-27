@@ -61,6 +61,7 @@
 #include <windows.h> /* stay_on_one_core */
 #endif
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 #include <time.h>
 
@@ -71,6 +72,7 @@
 #include "dev/man_records.h"
 #include "dev/match_window.h"
 #include "splash_faces.h"
+#include "dev/sound_player.h"
 #endif
 #include "error_log.h"
 #include "game.h"
@@ -363,6 +365,61 @@ static int show_splash(const DevBootOptions *options) {
 }
 #endif
 
+#ifdef FM_WINDOW
+/* One command of --window-commands at *at: its frame and its text (cut to size bytes). Moves *at past it and its ';'.
+ * Returns 1, 0 at the end of the list, or -1 if it has no frame or no text. */
+static int next_window_command(const char **at, uint32_t *frame, char *text, size_t size) {
+    const char *start = *at;
+    const char *stop;
+    char *after_number;
+    unsigned long number;
+    size_t length;
+
+    while (*start == ' ' || *start == ';') {
+        start++;
+    }
+    if (*start == '\0') {
+        return 0;
+    }
+    number = strtoul(start, &after_number, 10);
+    if (after_number == start) {
+        return -1;
+    }
+    while (*after_number == ' ') {
+        after_number++;
+    }
+    stop = strchr(after_number, ';');
+    length = stop != NULL ? (size_t)(stop - after_number) : strlen(after_number);
+    while (length > 0 && after_number[length - 1] == ' ') {
+        length--;
+    }
+    if (length == 0) {
+        return -1;
+    }
+    if (length >= size) {
+        length = size - 1;
+    }
+    memcpy(text, after_number, length);
+    text[length] = '\0';
+    *frame = (uint32_t)number;
+    *at = stop != NULL ? stop + 1 : after_number + strlen(after_number);
+    return 1;
+}
+
+/* --window-commands (for the tests): runs each command whose frame has just been drawn, in the order given. */
+static void run_window_commands(uint32_t drawn) {
+    const char *at = g.options->window_commands;
+    uint32_t frame;
+    char text[128];
+
+    while (next_window_command(&at, &frame, text, sizeof(text)) == 1) {
+        if (frame == drawn && !match_window_command(text)) {
+            fail("a command of --window-commands failed");
+        }
+    }
+}
+#endif
+
 /* ---- The hooks (src/game_sdk.h) ---- */
 
 static void on_draw(void *user, const GameSdkTask *task) {
@@ -385,6 +442,9 @@ static void on_draw(void *user, const GameSdkTask *task) {
 
         if (!match_window_task(task, picture)) {
             fail("the picture could not be saved");
+        }
+        if (task->last && g.options->window_commands != NULL) {
+            run_window_commands(frame);
         }
         window_back();
     }
@@ -585,6 +645,31 @@ static int open_save_file(const DevBootOptions *options) {
     return 0;
 }
 
+#ifdef FM_WINDOW
+/* --window-commands: each a frame and a command, in a run with a window. Says why not. */
+static int window_commands_valid(const DevBootOptions *options) {
+    const char *at = options->window_commands;
+    uint32_t frame;
+    char text[128];
+    int got;
+
+    if (!options->window) {
+        printf("dev-boot: FAIL: --window-commands needs the window (no --headless)\n");
+        return 0;
+    }
+    do {
+        got = next_window_command(&at, &frame, text, sizeof(text));
+    } while (got == 1);
+    if (got < 0) {
+        printf("dev-boot: FAIL: --window-commands \"%s\": each command is a frame and a command, such as "
+               "\"700 play_song 14\", with ';' between two\n",
+               options->window_commands);
+        return 0;
+    }
+    return 1;
+}
+#endif
+
 /* Opens the window, the pad files and the logs, in that order: where there is no screen, the run is skipped and leaves
  * no empty file behind. Returns 0 to go on, else the exit code. */
 static int open_all(const DevBootOptions *options) {
@@ -601,6 +686,7 @@ static int open_all(const DevBootOptions *options) {
         window.pictures = options->capture != NULL || options->splash_picture != NULL;
         window.read_men = man_records_read;
         window.boot_menu = 1;
+        window.add_windows = sound_player_add_windows;
         const int opened = match_window_open(&window);
 
         if (opened == MATCH_WINDOW_NO_SCREEN) {
@@ -611,6 +697,9 @@ static int open_all(const DevBootOptions *options) {
             printf("dev-boot: FAIL: the window could not be opened\n");
             return 1;
         }
+    }
+    if (options->window_commands != NULL && !window_commands_valid(options)) {
+        return 1;
     }
 #endif
     if (!dev_pads_open(options->replay_pads, options->record_pads, options->pad_script, 0, why, sizeof(why))) {
@@ -700,6 +789,9 @@ int dev_boot_run(const Rom *rom, const DevBootOptions *options) {
         close_all();
         close_error_log();
         return opened;
+    }
+    if (fault_is("song-hold")) {
+        game_sdk_plant_song_hold_fault();
     }
     /* Controller 1, unless the window's controllers say otherwise (window_pads); all four for the random buttons. */
     g.random = options->random_pads;
