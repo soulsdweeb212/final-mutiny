@@ -593,6 +593,15 @@ if(BUILD_TESTING)
         # The same test with one byte of resource 0x1EF, a compressed one, changed after it is loaded: it must fail on
         # the digest, which shows that rom_loader's comparison really looks at the bytes of the resources.
         add_test(NAME rom_loader_detects_change COMMAND rom_loader --flip 0x1EF)
+        # The splash screen's cube faces, made from Kane's masks in the user's ROM (tests/splash_faces/main.c says what
+        # it checks). The control expects other hues, so it must fail. Skipped (77) without the ROM.
+        add_executable(test_splash_faces tests/splash_faces/main.c src/splash_faces.c)
+        target_link_libraries(test_splash_faces PRIVATE fm_resources $<$<PLATFORM_ID:Linux>:m>)
+        fm_strict(test_splash_faces)
+        add_test(NAME splash_faces COMMAND test_splash_faces)
+        add_test(NAME splash_faces_shifted COMMAND test_splash_faces shifted)
+        set_tests_properties(splash_faces splash_faces_shifted PROPERTIES SKIP_RETURN_CODE 77)
+        set_tests_properties(splash_faces_shifted PROPERTIES PASS_REGULAR_EXPRESSION "FAIL: face 1 \\(blue side\\)")
         set_tests_properties(rom_loader_detects_change PROPERTIES
             SKIP_RETURN_CODE 77
             PASS_REGULAR_EXPRESSION "FAIL: the digest of the 19458 resources of .* is [0-9a-f]+, expected")
@@ -650,14 +659,15 @@ if(FM_BUILD_HELLO)
     # here (src/opengl_check.cpp), the game picture's size, matrices and read-back (src/frame.cpp), the F1 menu bar
     # (src/debug.cpp) and its graphics settings (src/graphics_settings.cpp), one picture from a frame's graphics tasks
     # (src/frame_chain.cpp), a port of its own for each game pad and the pads' rumble (src/pad_ports.cpp), the window
-    # of the developer match (src/dev/match_window.cpp) and its Match Inspector (src/dev/match_inspector.cpp), which CI
-    # compiles here too. PUBLIC: what links fm_window also
+    # of the developer match (src/dev/match_window.cpp), its Match Inspector (src/dev/match_inspector.cpp) and the boot's
+    # splash screen (src/splash.cpp), which CI compiles here too. PUBLIC: what links fm_window also
     # gets LibUltraShip and these settings. LibUltraShip keeps its GBI choice private; code that builds display lists
     # must use the same one. Its headers include <windows.h> on Windows, whose min and max macros would break std::min
     # and std::max. f3d_o2r: the programs open f3d.o2r, LibUltraShip's shaders, when they start.
     add_library(fm_window STATIC src/context.cpp src/frame.cpp src/opengl_check.cpp src/debug.cpp
                                  src/graphics_settings.cpp src/frame_chain.cpp src/pad_ports.cpp
-                                 src/dev/match_window.cpp src/dev/match_inspector.cpp src/audio/sound_output.cpp)
+                                 src/dev/match_window.cpp src/dev/match_inspector.cpp src/splash.cpp
+                                 src/audio/sound_output.cpp)
     target_link_libraries(fm_window PUBLIC libultraship PRIVATE fm_core)
     target_include_directories(fm_window PUBLIC src)
     target_compile_definitions(fm_window PUBLIC F3DEX_GBI_2 $<$<PLATFORM_ID:Windows>:NOMINMAX>)

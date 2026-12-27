@@ -31,6 +31,12 @@
 // then has the Match Inspector (src/dev/match_inspector.h). Its pause holds the frame in match_window_task as the Gfx
 // Debugger does, and its slow motion makes the retraces come slower (src/dev/retrace_clock.h).
 //
+// ---- The splash screen ----
+// In the program that boots the game, F1's Enhancements menu has the Boot setting (MatchWindowOptions.boot_menu): the
+// original's logos or the splash screen in their place (src/splash.h), from the next start. The developer boot shows
+// the splash before the game starts (match_window_splash) and then has the game's first frames made unseen
+// (match_window_unseen), as Turnbuckle Dive's inspector leaves out the frames it skips.
+//
 // ---- The controllers ----
 // LibUltraShip's control deck reads the keyboard and the game pads, each pad on a port of its own (src/pad_ports.h).
 // The game's Rumble Pak motors (src/game_sdk.c) start and stop the rumble of the pad on the controller's port. While
@@ -50,6 +56,7 @@
 #include <SDL3/SDL.h>
 #include <imgui.h>
 
+#include "audio/sound_output.h"
 #include "context.h"
 #include "debug.h"
 #include "dev/match_inspector.h"
@@ -66,6 +73,7 @@
 #include "pad_ports.h"
 #include "ship/core/Context.h"
 #include "ship/debug/Console.h"
+#include "splash.h"
 
 namespace {
 
@@ -77,6 +85,9 @@ constexpr int kWindowHeight = 480;
 // frame again and again; the retraces pace the game.
 constexpr int kPictures = 60;
 constexpr int kPicturesFullSpeed = 10000;
+
+// The settings file's name for the Boot setting (match_window_boot_screen), Turnbuckle Dive's name.
+constexpr const char* kBootScreen = "gBootScreen";
 
 // The time spent in one part of the program's work, in nanoseconds.
 struct Part {
@@ -95,6 +106,7 @@ struct MatchWindow {
     bool testRun = false; // at full speed or saving pictures: the graphics settings' starting values
     fm::FrameChain frame;
     RetraceClock clock = {};
+    bool unseen = false; // match_window_unseen
     // What match_window_close prints.
     uint32_t pictures = 0;
     uint32_t retraces = 0;
@@ -152,6 +164,38 @@ void DrawSettings() {
         ChooseVsync(); // a change of the VSync item takes effect at once
         ImGui::EndMenu();
     }
+}
+
+// The F1 menu's Enhancements menu, in the program that boots the game: how it boots, read when the program starts.
+void DrawEnhancements() {
+    if (!ImGui::BeginMenu("Boot")) {
+        return;
+    }
+    int boot = CVarGetInteger(kBootScreen, MATCH_WINDOW_BOOT_FINAL_MUTINY);
+    const char* original = "Original: the legal screen and the THQ and JAKKS logos";
+    const char* cube = "Final Mutiny: the spinning cube";
+    const bool originalChosen = ImGui::RadioButton(original, &boot, MATCH_WINDOW_BOOT_ORIGINAL);
+    const bool cubeChosen = ImGui::RadioButton(cube, &boot, MATCH_WINDOW_BOOT_FINAL_MUTINY);
+    if (originalChosen || cubeChosen) {
+        CVarSetInteger(kBootScreen, boot);
+        CVarSave();
+    }
+    ImGui::TextDisabled("From the next start");
+    ImGui::EndMenu();
+}
+
+// Whether a button of the window's controllers is down, for the splash.
+bool AnyButtonDown() {
+    GamePad pads[4];
+    unsigned rumblePaks = 0;
+
+    match_window_pads(pads, &rumblePaks);
+    for (const GamePad& pad : pads) {
+        if (pad.buttons != 0) {
+            return true;
+        }
+    }
+    return false;
 }
 
 // Draws the frame's list and shows the picture. The same steps as Fast3dWindow::DrawAndRunGraphicsCommands, with a
@@ -224,7 +268,11 @@ extern "C" int match_window_open(const MatchWindowOptions* options) {
         fm::AddMatchInspector(lus.window, options->read_men);
         debugWindows.push_back(fm::kMatchInspectorWindow);
     }
-    fm::AddDebugMenu(lus.window, debugWindows, { inputEditor }, {}, DrawSettings);
+    std::function<void()> drawEnhancements;
+    if (options->boot_menu) {
+        drawEnhancements = DrawEnhancements;
+    }
+    fm::AddDebugMenu(lus.window, debugWindows, { inputEditor }, {}, DrawSettings, {}, drawEnhancements);
     game_sdk_set_rumble(RumblePad);
     ChooseVsync();
     return 1;
@@ -239,6 +287,10 @@ extern "C" int match_window_task(const GameSdkTask* task, const char* picture) {
         return 1;
     }
     sWindow->lus.window->HandleEvents();
+    if (sWindow->unseen) {
+        sWindow->frame.Clear();
+        return 1;
+    }
     if (WindowIsRunning()) {
         Gfx* list = sWindow->frame.List();
 
@@ -297,6 +349,9 @@ extern "C" void match_window_retrace(void) {
     InHook hook;
 
     sWindow->lus.window->HandleEvents();
+    if (sWindow->unseen) {
+        return;
+    }
     if (!sWindow->options.full_speed) {
         sWindow->clock.slow = fm::MatchInspectorSlowMotion();
         const uint64_t now = Now();
@@ -338,6 +393,37 @@ extern "C" int match_window_command(const char* command) {
         return 0;
     }
     return 1;
+}
+
+extern "C" int match_window_boot_screen(void) {
+    return CVarGetInteger(kBootScreen, MATCH_WINDOW_BOOT_FINAL_MUTINY);
+}
+
+extern "C" int match_window_splash(const uint8_t* faces, const char* picture, int picture_frame) {
+    bool saved = true;
+    auto savePicture = [&](int frame) {
+        if (picture != nullptr && frame == picture_frame) {
+            saved = SavePicture(picture);
+        }
+    };
+    const bool open = fm::RunSplash(sWindow->lus.window, faces, AnyButtonDown, savePicture);
+
+    if (!saved) {
+        std::printf("dev-boot: the splash's picture %s could not be saved\n", picture);
+    }
+    return open ? 1 : 0;
+}
+
+extern "C" void match_window_unseen(int unseen) {
+    // F8 during the splash may have turned the Match Inspector's slow motion on, which keeps the sound muted after.
+    const bool slowMotion = fm::MatchInspectorSlowMotion() > 1;
+
+    sWindow->unseen = unseen != 0;
+    fm::MuteSoundOutput(sWindow->unseen || slowMotion);
+    if (!sWindow->unseen) {
+        sWindow->clock.running = 0; // the next retrace is due a 60th of a second from then
+        sWindow->gameTime = 0;      // the unseen frames' work is not the next picture's
+    }
 }
 
 extern "C" int match_window_is_open(void) {

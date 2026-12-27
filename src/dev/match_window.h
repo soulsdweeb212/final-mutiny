@@ -20,7 +20,14 @@ typedef struct {
     /* The Match Inspector's reader of the game (src/dev/man_records.h), in a program that has the game's code: with it,
      * F1's Debug menu has the Match Inspector (src/dev/match_inspector.h). NULL: no inspector. */
     InspectorReadMen read_men;
+    /* 1: F1's Enhancements menu has the Boot setting (match_window_boot_screen), in the program that boots the game */
+    int boot_menu;
 } MatchWindowOptions;
+
+/* How the game boots (F1, Enhancements, Boot; the settings file's gBootScreen): with the original's legal screen and
+ * THQ and JAKKS logos, or with the splash screen in their place (src/splash.h). */
+#define MATCH_WINDOW_BOOT_ORIGINAL 0
+#define MATCH_WINDOW_BOOT_FINAL_MUTINY 1
 
 /* What match_window_open returns when there is no screen to open the window on, or no OpenGL that can draw on it. */
 #define MATCH_WINDOW_NO_SCREEN 2
@@ -63,6 +70,22 @@ void match_window_hold(uint32_t milliseconds);
 /* For tests: runs a command of the window's console (F1, Debug, Console), such as the Match Inspector's "slowmo 2" or
  * "step 50". Returns 0 after printing why if there is no such command or it fails. */
 int match_window_command(const char *command);
+
+/* The Boot setting, read from the settings file: MATCH_WINDOW_BOOT_FINAL_MUTINY (the default) or
+ * MATCH_WINDOW_BOOT_ORIGINAL. */
+int match_window_boot_screen(void);
+
+/* Shows the splash screen (src/splash.h) with faces, the cube's pictures (src/splash_faces.h), until it has run its
+ * course or a button of the window's controllers has ended it. When picture is not NULL, it saves the splash's frame
+ * picture_frame there as a PNG file (the window must have been opened with MatchWindowOptions.pictures). Returns 0
+ * when the player closed the window during the splash, else 1. */
+int match_window_splash(const uint8_t *faces, const char *picture, int picture_frame);
+
+/* 1: the game's frames are made unseen, as fast as the game makes them: no picture is drawn, the retraces do not wait,
+ * and the sound is thrown away (src/audio/sound_output.h). The window's events are still answered, so it can be
+ * closed. 0: as before; the retraces are counted from that moment on. The splash leaves the game's first frames, the
+ * logos it takes the place of, unseen. */
+void match_window_unseen(int unseen);
 
 /* Closes the window and prints how fast the game ran. Nothing happens if none is open. */
 void match_window_close(void);

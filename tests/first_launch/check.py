@@ -29,7 +29,8 @@ decompilation's baserom.z64, and without $FM_ROM unless it says so.
     logs/final-mutiny-previous.log, and the new one says the archive was written.
 12. Steam's "Exit game": the game in its window with no frame limit gets SIGTERM once it has made its new save; SDL
     turns it into a request to quit, so the window closes, the run ends with exit code 0 and the save file is whole
-    (no FILE.new left).
+    (no FILE.new left). With no frame limit and no settings file, the game starts with the splash screen (F1's Boot
+    setting's default), its pictures made from the archive.
 13. No $SHIP_HOME, the program (linked with its f3d.o2r and game pad list into a folder of its own, as a player
     installs it) started from another current folder: every file beside the program, none in the current folder.
 14. The same program folder made read-only, $HOME a folder of the test's: every file in ~/.local/share/final-mutiny
@@ -87,6 +88,7 @@ PREVIOUS_CONSOLE_LOG = os.path.join("logs", "final-mutiny-previous.log")
 PLAYER_FILES = (ARCHIVE, SAVE_FILE, "final-mutiny-errors.log", "final-mutiny.cfg.json", "imgui.ini", CONSOLE_LOG)
 NOT_WRITABLE = "cannot be written to, so the game keeps its archive, your save, its settings and its logs in"
 NO_WINDOW = "The game cannot start: there is no screen"
+SPLASH = "The splash screen (F1, Enhancements, Boot)"  # src/dev/dev_boot.c, as the splash starts
 
 
 def launch_env(folder, rom_variable=None, window=False, home=None, appimage=None, extra_env=None):
@@ -279,6 +281,8 @@ def check_steam_exit(program, folder, rom, control=None):
           "save is whole",
           stopped is not None and stopped[0] == 0 and "the window was closed" in stopped[1]
           and os.path.getsize(save) == FLASH_BYTES and has_header_page(save) and not os.path.exists(save + ".new"))
+    check("the game in its window with no frame limit starts with the splash screen, made from the archive",
+          stopped is not None and SPLASH in stopped[1])
 
 
 def check_other_folder(program, folder, rom, control=None):

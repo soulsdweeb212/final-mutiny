@@ -50,12 +50,12 @@
 #define VERSION_LINE_BYTES 128
 
 static const char USAGE[] =
-    "Usage: final-mutiny [--headless --frames N] [ROM]\n"
+    "Usage: final-mutiny [--headless --frames N] [--no-splash] [ROM]\n"
     "       final-mutiny --extract FILE [ROM]\n"
     "       final-mutiny[-match] --archive FILE [any other option, in place of the ROM]\n"
-    "       final-mutiny --dev-boot FRAMES [--headless] [--full-speed] [--no-idle-randoms] [--res-log FILE]\n"
-    "                    [--error-log FILE] [--save-file FILE] [--seed-log FILE] [--hand-over FILE]\n"
-    "                    [--seed-at-menus SEED] [--sound-log FILE]\n"
+    "       final-mutiny --dev-boot FRAMES [--headless] [--full-speed] [--no-splash] [--no-idle-randoms]\n"
+    "                    [--res-log FILE] [--error-log FILE] [--save-file FILE] [--seed-log FILE]\n"
+    "                    [--hand-over FILE] [--seed-at-menus SEED] [--sound-log FILE]\n"
     "                    [--pad-script FILE] [--record-pads FILE] [--replay-pads FILE] [--random-pads SEED]\n"
     "                    [--capture FOLDER --capture-frames N,N-N,...] [--sound-wav FILE] [ROM]\n"
     "       final-mutiny-match [--res ID] [ROM]\n"
@@ -66,7 +66,8 @@ static const char USAGE[] =
     "                    [--players N] [--pad-script FILE] [--pad-bot SEED] [--record-pads FILE] [--replay-pads FILE]\n"
     "                    [--capture FOLDER --capture-frames N,N-N,...] [--sound-wav FILE] [ROM]\n"
     "With no developer option, final-mutiny starts the game in its window, from its archive, which the first launch\n"
-    "writes from the ROM; --headless runs it without the window for N frames (--frames N), for the tests.\n";
+    "writes from the ROM; --headless runs it without the window for N frames (--frames N), for the tests.\n"
+    "--no-splash boots with the original's logos, whatever F1's Enhancements, Boot says.\n";
 
 /* Reads a resource id written in hex with 0x (0x4C02) or in decimal (19458). Returns 0 if the text is not one. */
 static uint32_t parse_res_id(const char *text) {
@@ -259,11 +260,11 @@ static int match_option(int argc, char **argv, int *i, DevMatchOptions *match, i
  * a DevMatchOptions). Returns 0, after saying why, if one of them is the developer match's alone. */
 static int boot_options(const DevMatchOptions *match, int players, uint32_t frames, int headless,
                         DevBootOptions *boot) {
-    /* The boot knows three planted faults, for the tests: the developer match's crash, a stop by port_fatal, and a stop
-     * in the middle of writing the save file. */
+    /* The boot knows four planted faults, for the tests: the developer match's crash, a stop by port_fatal, a stop in
+     * the middle of writing the save file, and --logos-check one frame early. */
     const int boot_fault = match->fault != NULL &&
                            (strcmp(match->fault, "crash") == 0 || strcmp(match->fault, "fatal") == 0 ||
-                            strcmp(match->fault, "save-write") == 0);
+                            strcmp(match->fault, "save-write") == 0 || strcmp(match->fault, "logos-end-early") == 0);
     const int match_only = match->match_file != NULL || match->matches != 0 || match->has_seed ||
                            match->frame_cap != 0 || match->stop_after != 0 || match->match_log != NULL ||
                            match->men_log != NULL || players || match->pad_bot != 0 || match->hold != 0 ||
@@ -273,8 +274,8 @@ static int boot_options(const DevMatchOptions *match, int players, uint32_t fram
     if (match_only) {
         fprintf(stderr, "--dev-boot takes --headless, --full-speed, --no-idle-randoms, --res-log, --error-log, "
                         "--save-file, --seed-log, --hand-over, --seed-at-menus, --sound-log, --pad-script, --record-pads, "
-                        "--replay-pads, --random-pads, --fault crash, fatal or save-write, --capture and "
-                        "--capture-frames; the others are the developer match's\n");
+                        "--replay-pads, --random-pads, --fault crash, fatal or save-write, --capture, "
+                        "--capture-frames and --no-splash; the others are the developer match's\n");
         return 0;
     }
     if ((match->replay_pads != NULL) + (match->pad_script != NULL) > 1) {
@@ -334,6 +335,10 @@ int main(int argc, char **argv) {
     const char *archive_arg = NULL; /* --archive FILE: the game's archive instead of the ROM */
     const char *extract_arg = NULL; /* --extract FILE: write the game's archive from the ROM and stop */
     int has_menus_seed = 0;       /* --seed-at-menus SEED */
+    int no_splash = 0;            /* --no-splash */
+    int force_splash = 0;         /* --force-splash, for the tests */
+    const char *splash_picture = NULL; /* --splash-picture FILE, for the tests */
+    int logos_check = 0;          /* --logos-check, for the tests */
     uint32_t menus_seed = 0;
     DevMatchOptions match;
     DevBootOptions boot;
@@ -410,6 +415,14 @@ int main(int argc, char **argv) {
                 return 1;
             }
             has_menus_seed = 1;
+        } else if (strcmp(argv[i], "--no-splash") == 0) {
+            no_splash = 1;
+        } else if (strcmp(argv[i], "--force-splash") == 0) { /* for the tests (src/dev/dev_boot.h), not in USAGE */
+            force_splash = 1;
+        } else if (strcmp(argv[i], "--splash-picture") == 0 && i + 1 < argc) { /* for the tests too */
+            splash_picture = argv[++i];
+        } else if (strcmp(argv[i], "--logos-check") == 0) { /* for the tests too */
+            logos_check = 1;
         } else if (strcmp(argv[i], "--dev-match") == 0) {
             dev_match = 1;
         } else if (strcmp(argv[i], "--dev-boot") == 0) {
@@ -435,7 +448,8 @@ int main(int argc, char **argv) {
         (play_frames != 0 && (dev_match || dev_boot || res_id != 0 || sound_dump_dir != NULL)) ||
         (extract_arg != NULL && (archive_arg != NULL || dev_match || dev_boot || res_id != 0 ||
                                  sound_dump_dir != NULL)) ||
-        (archive_arg != NULL && rom_arg != NULL)) {
+        (archive_arg != NULL && rom_arg != NULL) ||
+        ((force_splash || splash_picture != NULL || logos_check) && !dev_boot)) {
         fputs(USAGE, stderr);
         return 1;
     }
@@ -476,6 +490,10 @@ int main(int argc, char **argv) {
         boot.sound_log = sound_log;
         boot.has_menus_seed = has_menus_seed;
         boot.menus_seed = menus_seed;
+        boot.no_splash = no_splash;
+        boot.force_splash = force_splash;
+        boot.splash_picture = splash_picture;
+        boot.logos_check = logos_check;
     }
     if (dev_match) {
 #ifdef FM_BOOT
@@ -531,6 +549,11 @@ int main(int argc, char **argv) {
         boot.frames = play_frames;
         boot.window = !headless;
         boot.play = 1;
+        boot.no_splash = no_splash;
+    }
+    if (no_splash && !dev_boot && !play) {
+        fprintf(stderr, "--no-splash: for the game and --dev-boot, which boot it\n");
+        return 1;
     }
 
     snprintf(version_line, sizeof(version_line), "Final Mutiny %s", FM_VERSION);

@@ -8,9 +8,15 @@
 
 #include "game.h"
 
-/* Copies the game data the game keeps in its ROM (game_data_init in src/game.h), then runs the game's func_80003AB0,
- * which reads the resource table, both from the attached ROM (rom_attach). */
+/* Copies the game data the game keeps in its ROM (game_data_init in src/game.h), then opens the resource tables
+ * (res_tables_open), both from the attached ROM (rom_attach). Not in final-mutiny, whose boot fills the game's
+ * variables itself (src/resources.c says why). */
 void res_init(void);
+
+/* Runs the game's func_80003AB0 alone, which builds the resource tables from the attached ROM, without game_data_init:
+ * for the splash screen (src/splash_faces.c), which loads its pictures after the developer boot has filled the game's
+ * variables and before the game builds the tables again itself. */
+void res_tables_open(void);
 
 /* Loads resource id (1 to GAME_RES_COUNT) with the game's func_80003C94 into a new buffer of exactly the resource's
  * size, fills desc, and returns the buffer, which the caller frees with free(). */
@@ -19,5 +25,9 @@ uint8_t *res_load(uint32_t id, GameResDesc *desc);
 /* Gives back the tables res_init made. The N64 builds them once at boot and keeps them; the port's tests load several
  * ROMs in one run, so each run gives them back. */
 void res_shutdown(void);
+
+/* Gives back the tables res_tables_open made, through the game's func_8000093C, and sets their pointers back to NULL,
+ * as they are before the game builds them. res_shutdown does the same. */
+void res_tables_close(void);
 
 #endif

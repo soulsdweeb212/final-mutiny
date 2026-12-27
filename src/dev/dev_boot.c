@@ -44,8 +44,12 @@
  * 7. The player's game (final-mutiny with no developer option, options->play) is the same run, in a window with no
  *    frame limit, without the progress lines; its error log is final-mutiny-errors.log in the program's folder, beside
  *    the save file, and when that cannot be written the game runs without one.
+ * 8. The splash screen (F1, Enhancements, Boot; src/splash.h): in a window, before the game starts, Kane's masks on a
+ *    turning cube take the place of the legal screen and the THQ and JAKKS logos. The game still makes those frames,
+ *    every one, but unseen and as fast as it can (match_window_unseen), so it reaches the Asmik Ace logo,
+ *    BOOT_LOGOS_END, in the state of a boot without the splash. Only the window leaves them out.
  *
- * Adapted in part from Turnbuckle Dive's src/dev/dev_boot.c (MIT, Copyright (c) 2026 soulsdweeb212). */
+ * Adapted in part from Turnbuckle Dive's src/dev/dev_boot.c and src/main.c (MIT, Copyright (c) 2026 soulsdweeb212). */
 #define _GNU_SOURCE /* sched_setaffinity */
 #include "dev/dev_boot.h"
 
@@ -66,6 +70,7 @@
 #ifdef FM_WINDOW
 #include "dev/man_records.h"
 #include "dev/match_window.h"
+#include "splash_faces.h"
 #endif
 #include "error_log.h"
 #include "game.h"
@@ -83,6 +88,16 @@ uint32_t func_80036110(void); /* draws a random number */
 
 extern uint32_t D_80053780; /* the seed of the game's random numbers */
 extern int32_t D_800A10B0;  /* what the main loop leaves out: 1 overlay 2, 8 overlay 3, 2 the match */
+extern int32_t D_8014B6A0;  /* overlay 2's opening: the row of its table of scenes (func_801178A0_ovl2) */
+extern uint8_t D_8015C908[]; /* overlay 2's opening: the four pictures of its scene (ScenePicture) */
+
+/* A ScenePicture's size on the PC and where its alpha is (+0xEA on the N64); the decompilation's port_decls.h. */
+#define SCENE_PICTURE_BYTES 0x110
+#define SCENE_PICTURE_ALPHA 0x10A
+#define FULLY_SHOWN 0xFF
+/* The first scene's pictures: the legal screen, THQ, JAKKS, Asmik Ace. */
+#define PICTURE_JAKKS 2
+#define PICTURE_ASMIK_ACE 3
 
 /* ---- The run ---- */
 
@@ -106,6 +121,9 @@ static struct {
     FILE *sound_log;
     int sound_log_failed;
     uint32_t sound_ticks; /* the music player's ticks so far, for the sound log */
+    uint32_t unseen_until; /* the splash screen has run: the game's frames before this one are made unseen */
+    int unseen;            /* they are being made now */
+    int pads_held_back;    /* after the splash: the window's buttons stay released (window_pads_held_back) */
 } g;
 
 static void fail(const char *what) {
@@ -195,6 +213,52 @@ static void on_load(void *user, uint32_t frame, uint32_t id) {
     g.loads++;
 }
 
+/* --fault NAME was given. */
+static int fault_is(const char *name) {
+    const char *fault = g.options->fault;
+    return fault != NULL && strcmp(fault, name) == 0;
+}
+
+/* The alpha of one of the four pictures of the opening's scene. */
+static unsigned scene_picture_alpha(int picture) {
+    const uint8_t *alpha = D_8015C908 + picture * SCENE_PICTURE_BYTES + SCENE_PICTURE_ALPHA;
+    uint16_t value;
+
+    memcpy(&value, alpha, sizeof(value));
+    return value;
+}
+
+/* --logos-check: at the last task of frame, the frame before BOOT_LOGOS_END must still have the Asmik Ace logo fading
+ * in, and BOOT_LOGOS_END must show it whole, in the opening's first scene, with the JAKKS logo gone. --fault
+ * logos-end-early checks one frame early, so that the check must fail. */
+static void check_logos(uint32_t frame) {
+    const uint32_t logos_end = fault_is("logos-end-early") ? BOOT_LOGOS_END - 1 : BOOT_LOGOS_END;
+    const unsigned asmik = scene_picture_alpha(PICTURE_ASMIK_ACE);
+    const unsigned jakks = scene_picture_alpha(PICTURE_JAKKS);
+    const int scene = (int)D_8014B6A0;
+    char why[160];
+
+    if (frame + 1 != logos_end && frame != logos_end) {
+        return;
+    }
+    printf("dev-boot: frame %u: scene row %d, the Asmik Ace logo's alpha %u, the JAKKS logo's %u\n", frame, scene,
+           asmik, jakks);
+    if (frame + 1 == logos_end && asmik >= FULLY_SHOWN) {
+        snprintf(why, sizeof(why), "the Asmik Ace logo is whole before frame %u already", logos_end);
+        fail(why);
+    }
+    if (frame == logos_end) {
+        if (scene != 0 || asmik != FULLY_SHOWN || jakks != 0) {
+            snprintf(why, sizeof(why),
+                     "frame %u is not the first with the Asmik Ace logo whole and the JAKKS logo gone", logos_end);
+            fail(why);
+        } else if (!g.failed) {
+            printf("dev-boot: BOOT_LOGOS_END %u holds: the first frame with the Asmik Ace logo whole\n", logos_end);
+        }
+    }
+    fflush(stdout);
+}
+
 /* A frame has been handed over and drawn. */
 static void on_frame(void) {
     g.frames++;
@@ -246,6 +310,57 @@ static void window_pads(void) {
         game_sdk_set_rumble_paks(rumble_paks & plugged);
     }
 }
+
+/* Whether the splash screen takes the place of the game's first logos. Turnbuckle Dive's conditions (its src/main.c):
+ * a window, no --no-splash, the Boot setting on, no pad script and no pad file replayed, and nothing saved from the
+ * frames (here: no --capture). Final Mutiny's own, which keep every test's run as it was: no random buttons and no pad
+ * file recorded, not at full speed, no resource, seed, sound or hand-over log, and in the player's game no --frames,
+ * the tests' limit. --force-splash, for the tests, leaves out all but the window and --no-splash. */
+static int splash_wanted(const DevBootOptions *options) {
+    const int scripted = options->replay_pads != NULL || options->pad_script != NULL || options->random_pads != 0 ||
+                         options->record_pads != NULL;
+    const int logged = options->res_log != NULL || options->seed_log != NULL || options->sound_log != NULL ||
+                       options->hand_over != NULL;
+    const int tests_limit = options->play && options->frames != 0;
+
+    if (!options->window || options->no_splash) {
+        return 0;
+    }
+    if (options->force_splash) {
+        return 1;
+    }
+    if (scripted || logged || tests_limit || options->capture != NULL || options->full_speed) {
+        return 0;
+    }
+    return match_window_boot_screen() == MATCH_WINDOW_BOOT_FINAL_MUTINY;
+}
+
+/* The splash screen, when it is wanted: then the game's frames up to BOOT_LOGOS_END are made unseen. When the faces
+ * cannot be made (splash_faces_load says why), the boot is the original one. Returns 0 to go on, or 1 when the player
+ * closed the window during the splash. */
+static int show_splash(const DevBootOptions *options) {
+    static uint8_t faces[SPLASH_FACES * SPLASH_FACE_BYTES];
+    const char *prefix = options->play ? "" : "dev-boot: ";
+
+    if (!splash_wanted(options) || splash_faces_load(faces) != 0) {
+        return 0;
+    }
+    printf("%sThe splash screen (F1, Enhancements, Boot): frames 1 to %u, the legal screen and the THQ and JAKKS "
+           "logos, run unseen\n",
+           prefix, BOOT_LOGOS_END - 1);
+    fflush(stdout);
+    if (!match_window_splash(faces, options->splash_picture, SPLASH_PICTURE_FRAME)) {
+        printf("dev-boot: the window was closed during the splash\n");
+        fflush(stdout);
+        g.stopped = 1;
+        return 1;
+    }
+    g.unseen_until = BOOT_LOGOS_END;
+    g.unseen = 1;
+    g.pads_held_back = 1;
+    match_window_unseen(1);
+    return 0;
+}
 #endif
 
 /* ---- The hooks (src/game_sdk.h) ---- */
@@ -254,6 +369,12 @@ static void on_draw(void *user, const GameSdkTask *task) {
     const uint32_t frame = g.frames + 1; /* the frame this task belongs to */
 
     (void)user;
+#ifdef FM_WINDOW
+    if (g.unseen && frame >= g.unseen_until) {
+        match_window_unseen(0); /* this frame is the first that the window shows */
+        g.unseen = 0;
+    }
+#endif
     if (g.options->capture != NULL && !frame_capture_task(frame, task)) {
         fail(frame_capture_error());
         game_sdk_stop();
@@ -271,6 +392,9 @@ static void on_draw(void *user, const GameSdkTask *task) {
     if (task->last) {
         write_seed();
         on_frame();
+        if (g.options->logos_check) {
+            check_logos(frame); /* after on_frame, so that a failure is reported with this frame's number */
+        }
     }
 }
 
@@ -286,12 +410,6 @@ static void on_retrace(void *user, uint32_t number) {
 #endif
 }
 
-/* --fault NAME was given. */
-static int fault_is(const char *name) {
-    const char *fault = g.options->fault;
-    return fault != NULL && strcmp(fault, name) == 0;
-}
-
 /* --fault crash or fatal: a crash, or a stop by port_fatal, for the tests of the checks that must find them. */
 static void plant_fault(const char *fault) {
     if (strcmp(fault, "crash") == 0) {
@@ -301,6 +419,37 @@ static void plant_fault(const char *fault) {
     }
     port_fatal("planted by --fault fatal");
 }
+
+#ifdef FM_WINDOW
+static int any_button_down(const GamePad pads[4]) {
+    int i;
+
+    for (i = 0; i < 4; i++) {
+        if (pads[i].buttons != 0) {
+            return 1;
+        }
+    }
+    return 0;
+}
+
+/* After the splash screen: the game's frames that run unseen get no button of the window's controllers, and after them
+ * the buttons stay released for the game until every one of them has been let go. The unseen frames take a fraction
+ * of a second, so a button that ended the splash is most likely still down when the Asmik Ace logo shows; whether
+ * overlay 2 would leave its logos out on such a press is not known. Turnbuckle Dive leaves the buttons out of the
+ * unseen frames only. */
+static int window_pads_held_back(const GamePad pads[4]) {
+    const uint32_t frame = g.frames + 1;
+
+    if (!g.pads_held_back) {
+        return 0;
+    }
+    if (frame < g.unseen_until || any_button_down(pads)) {
+        return 1;
+    }
+    g.pads_held_back = 0;
+    return 0;
+}
+#endif
 
 /* The four controllers for one read: a replayed pad file gives all four; else the window's, then the pad script's
  * presses on the controllers it names. The read is recorded as the game gets it. */
@@ -323,6 +472,11 @@ static void read_pads(void *user, GamePad pads[4]) {
             dev_pads_random(&g.random, pads, 1);
         } else if (g.options->window) {
             dev_pads_window(pads);
+#ifdef FM_WINDOW
+            if (window_pads_held_back(pads)) {
+                memset(pads, 0, 4 * sizeof(pads[0]));
+            }
+#endif
         }
         dev_pads_script(g.frames, pads);
     }
@@ -444,8 +598,9 @@ static int open_all(const DevBootOptions *options) {
     if (options->window) {
         MatchWindowOptions window = { 0 };
         window.full_speed = options->full_speed;
-        window.pictures = options->capture != NULL;
+        window.pictures = options->capture != NULL || options->splash_picture != NULL;
         window.read_men = man_records_read;
+        window.boot_menu = 1;
         const int opened = match_window_open(&window);
 
         if (opened == MATCH_WINDOW_NO_SCREEN) {
@@ -533,6 +688,7 @@ int dev_boot_run(const Rom *rom, const DevBootOptions *options) {
     struct timespec start;
     struct timespec end;
     int opened;
+    int closed_in_splash = 0;
 
     memset(&g, 0, sizeof(g));
     g.options = options;
@@ -549,6 +705,10 @@ int dev_boot_run(const Rom *rom, const DevBootOptions *options) {
     g.random = options->random_pads;
     g.plugged = options->random_pads != 0 ? ALL_CONTROLLERS : CONTROLLER_1;
     game_sdk_set_plugged(g.plugged);
+#ifdef FM_WINDOW
+    /* Before the game's hooks and the resource log's watch: the splash loads its pictures with the game's loader. */
+    closed_in_splash = show_splash(options);
+#endif
     dev_pads_match_start(); /* the pad files from their first read */
     res_log_watch(on_load, NULL);
     port_overlay_set_hook(on_overlay);
@@ -563,7 +723,9 @@ int dev_boot_run(const Rom *rom, const DevBootOptions *options) {
     }
 
     timespec_get(&start, TIME_UTC);
-    game_sdk_run(func_80026888, func_80000F8C());
+    if (!closed_in_splash) {
+        game_sdk_run(func_80026888, func_80000F8C());
+    }
     timespec_get(&end, TIME_UTC);
     game_saves_flush(); /* the writes of a frame that the run did not finish */
 

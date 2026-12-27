@@ -168,3 +168,42 @@ foreach(kind missing:missing-no-option damaged:damaged-whole-size round-trip:rou
                                                    $<TARGET_FILE:final-mutiny>)
     set_tests_properties(dev_boot_save_${name} dev_boot_save_${control} PROPERTIES SKIP_RETURN_CODE 77 TIMEOUT 600)
 endforeach()
+# BOOT_LOGOS_END (src/dev/dev_boot.h), where the splash screen hands over to the game: the first frame with the Asmik Ace
+# logo whole, the frame before it with the logo still fading in. The control checks one frame early, so it must fail.
+# Each with an error log of its own: on Windows two runs cannot write one file at once.
+add_test(NAME dev_boot_logos_end COMMAND ${boot} 320 --headless --logos-check
+                                         --error-log ${CMAKE_BINARY_DIR}/dev_boot_logos_end_errors.log)
+add_test(NAME dev_boot_logos_end_detects_early COMMAND ${boot} 320 --headless --logos-check --fault logos-end-early
+                                                       --error-log ${CMAKE_BINARY_DIR}/dev_boot_logos_early_errors.log)
+set_tests_properties(dev_boot_logos_end PROPERTIES SKIP_RETURN_CODE 77
+                     PASS_REGULAR_EXPRESSION "BOOT_LOGOS_END 319 holds")
+set_tests_properties(dev_boot_logos_end_detects_early PROPERTIES SKIP_RETURN_CODE 77
+                     PASS_REGULAR_EXPRESSION "FAIL: frame 318: ")
+# The splash screen in the boot's window (tests/dev_boot/splash.py says what each kind checks): the game the same with
+# it and without it, its picture, the Boot setting, and the window closed during it. Each kind's control must fail the
+# check. Linux only, as LibUltraShip reads the test's settings folder ($SHIP_HOME) there only.
+if(FM_BUILD_HELLO AND CMAKE_SYSTEM_NAME STREQUAL "Linux")
+    set(splash ${Python3_EXECUTABLE} -B ${CMAKE_CURRENT_LIST_DIR}/splash.py)
+    set(splash_dir ${CMAKE_BINARY_DIR}/dev_boot_splash)
+    # The boot to overlay 3, the menus, which loads at frame 4167; the sanitizers make the drawing slow.
+    set(splash_frames 4200)
+    if(FM_SANITIZE)
+        set(splash_frames 700)
+    endif()
+    foreach(kind "same|same-other-seed|the seed.log files are the same"
+                 "picture|picture-no-splash|the splash's frame 147 is saved"
+                 "setting|setting-wrong-name|gBootScreen 0: the splash does not show"
+                 "closed|closed-late|the program says that the window was closed during the splash")
+        string(REPLACE "|" ";" kind "${kind}")
+        list(GET kind 0 name)
+        list(GET kind 1 control)
+        list(GET kind 2 message)
+        add_test(NAME dev_boot_splash_${name}
+                 COMMAND ${splash} ${name} ${splash_dir}/${name} $<TARGET_FILE:final-mutiny> ${splash_frames})
+        add_test(NAME dev_boot_splash_${control}
+                 COMMAND ${expect} 1 "^FAIL: ${message}" ${splash} ${control} ${splash_dir}/${control}
+                         $<TARGET_FILE:final-mutiny> ${splash_frames})
+        set_tests_properties(dev_boot_splash_${name} dev_boot_splash_${control} PROPERTIES SKIP_RETURN_CODE 77
+                             TIMEOUT 600)
+    endforeach()
+endif()

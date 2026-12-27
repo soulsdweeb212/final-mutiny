@@ -45,7 +45,32 @@ typedef struct {
     int play;                   /* 1: the player's game rather than the developer boot: no progress lines, and the
                                  * error log is PLAY_ERROR_LOG in the program's folder, or none when it cannot be
                                  * written there */
+    int no_splash;              /* 1: the original boot, whatever F1's Boot setting says (--no-splash) */
+    int force_splash;           /* for the tests: the splash screen in a window even in a run that leaves it out (at
+                                 * full speed, with logs or scripted buttons), whatever the Boot setting says */
+    const char *splash_picture; /* for the tests: save the splash's frame SPLASH_PICTURE_FRAME to this PNG file */
+    int logos_check;            /* for the tests: check that BOOT_LOGOS_END is the first frame with the Asmik Ace logo
+                                 * fully shown (--logos-check) */
 } DevBootOptions;
+
+/* The first frame of the boot after the legal screen and the THQ and JAKKS logos: the Asmik Ace logo fully shown. The
+ * splash screen takes the place of the frames before it, which the game still makes, unseen. They are all one scene of
+ * overlay 2's opening (row 0 of D_8013046C), whose four pictures cross-fade (func_801190D4_ovl2, case 2):
+ *     frames   1-94  the legal screen
+ *             95-126 the legal screen out, THQ in
+ *            127-190 THQ
+ *            191-222 THQ out, JAKKS in
+ *            223-286 JAKKS
+ *            287-318 JAKKS out, Asmik Ace in
+ *            319-382 Asmik Ace, then from 394 the next scene, Asmik Ace into AKI
+ * No sound plays before frame 574, where the intro's song starts. These are the PC's frames: the PC runs some 32
+ * frames behind the N64 by then (an open timing gap), so a fix of that gap would move this. The test
+ * dev_boot_logos_end (--logos-check) finds that. */
+#define BOOT_LOGOS_END 319
+
+/* For the tests: the splash's frame that --splash-picture saves. The cube has turned about 225 degrees by then, with
+ * two sides and the top in view, and "PRESS START" shows. */
+#define SPLASH_PICTURE_FRAME 147
 
 #define DEV_BOOT_ERROR_LOG "dev_boot_errors.log"
 #define PLAY_ERROR_LOG "final-mutiny-errors.log"

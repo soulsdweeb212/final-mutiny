@@ -226,7 +226,9 @@ up.
 **In the window.** F1 shows and hides the menu bar (`src/debug.cpp`, Turnbuckle Dive's). Its Settings menu opens the
 Input Editor (below) and the graphics settings ([below](#graphics-settings)); its Debug menu the Match Inspector
 ([below](#the-match-inspector)) and LibUltraShip's Console, Stats and Gfx Debugger, as in the asset viewer
-([VIEWER.md](VIEWER.md)). An Enhancements menu, for what the port adds to the game, shows once it has something in it.
+([VIEWER.md](VIEWER.md)). Its Enhancements menu, for what the port adds to the game, has the Boot setting in the game's
+program, `final-mutiny` ([below](#the-splash-screen)); the developer match has nothing there, so it shows no
+Enhancements menu.
 Quit, at the right end, ends the program, as does closing the window or Ctrl+C in the terminal. The program then ends
 with exit code 0 if no check has failed. The
 window's settings (`final-mutiny.cfg.json`) and LibUltraShip's log (`logs/final-mutiny.log`) lie beside the program;
@@ -728,8 +730,9 @@ into a segment that is not set, and one that never ends.
 `final-mutiny` started with no developer option is the game as a player starts it, by double-clicking it or from a
 terminal: from a natural boot, in its window at the N64's speed, with its sound, until the window is closed. It is the
 developer boot ([below](#the-developer-boot)) with no frame limit, no progress lines, the game's controllers from the
-window, and its save file. It runs from the game's archive, `nomercy.o2r`, which it writes itself, once, from the
-player's ROM (`src/first_launch.h`, `src/first_launch.cpp`; done Turnbuckle Dive's way):
+window, its save file, and the splash screen ([below](#the-splash-screen)). It runs from the game's archive,
+`nomercy.o2r`, which it writes itself, once, from the player's ROM (`src/first_launch.h`, `src/first_launch.cpp`; done
+Turnbuckle Dive's way):
 
 1. **The folder.** The port keeps its files in LibUltraShip's app folder: the folder that holds the program, or
    `$SHIP_HOME` on Linux when it is set (Windows always keeps the program's folder). The archive, the save file
@@ -832,6 +835,9 @@ decompilation for its own checks. The match program and its tests stay as they w
 
 What it does (`src/dev/dev_boot.c`):
 
+- In a window, the splash screen comes first, in place of the legal screen and the THQ and JAKKS logos, unless
+  `--no-splash` is given or F1's Boot setting says otherwise; runs with logs, pad files, pad scripts, random buttons,
+  `--capture` or `--full-speed` leave it out ([below](#the-splash-screen)).
 - The main loop loads overlay 1 into slot 1 and overlay 2 into slot 2 and runs overlay 1's entry, which runs overlay 2's
   screens. `src/overlay.c` gives each overlay its variables at its load and remembers which overlay each slot holds;
   `func_800007AC` asks it which entry to call (the decompilation's `port_loaded_overlay`).
@@ -930,6 +936,84 @@ soak runs are the same command with more frames:
 python3 tests/dev_boot/soak.py soak build/soak ./build/asan/final-mutiny --dev-boot 10000 --headless \
     --random-pads 1
 ```
+
+### The splash screen
+
+F1, Enhancements, Boot chooses how the game starts in its window: the player's launch and `--dev-boot`. The settings
+file keeps the choice as `gBootScreen` (Turnbuckle Dive's name). It applies from the next start; `--no-splash` gives
+the original boot for one start, whatever the setting says. Done Turnbuckle Dive's way (its `src/splash.cpp`,
+`src/splash_faces.c` and Boot setting), for No Mercy's logos.
+
+| Choice | Value | What happens |
+| :-- | :-- | :-- |
+| Original: the legal screen and the THQ and JAKKS logos | 0 | As on the N64: the legal screen, THQ, JAKKS, then Asmik Ace and AKI. |
+| Final Mutiny: the spinning cube | 1 (the default) | The port's splash screen in place of the legal screen and the THQ and JAKKS logos; then Asmik Ace and AKI. |
+
+**What it shows.** It fades in from black and shows a cube turning and rocking above the words "FINAL MUTINY" and "A
+NATIVE PORT", with "PRESS START" blinking, on Turnbuckle Dive's dark-blue bands, then fades out to black. It lasts 240
+window frames at 60 a second (four seconds), its two fades of 20 frames included. Any button of any controller starts
+the fade-out early; a button already held when the splash starts counts only once it has been let go. Closing the window
+during the splash ends the program before the game starts ("the window was closed during the splash"), with exit code 0;
+a `--dev-boot FRAMES` run with a frame limit fails then, as when its window is closed at any other moment. The splash is
+not part of the game: it is the port's own drawing (`src/splash.cpp`), one display list per window frame that Fast3D
+runs in the game's 480x240 picture: the bands, the cube in perspective with a depth buffer, each side shaded by how much
+it faces a light in front, above and to the left, and the text in a 5x7 dot font of the port's own.
+
+**The cube's pictures** (`src/splash_faces.c`) are made from your ROM each time the program starts; nothing of the ROM
+is in the repository. Kane is wrestler 4. The game loads his mask as texture 0x2652 with palette 0x2651 for his
+costumes 0, 2 and 3 (red, black and silver) and as 0x2650 with 0x264F for costume 1 (mostly red); which body part each
+one is was read from the pictures, not traced in the code. Both are CI4 textures, 32 texels wide and 64 high,
+transparent around the mask. The four sides wear 0x2652: in its own red, and in blue (hue 220 degrees), green (120)
+and purple (280). The top, which the cube's tilt always shows, wears 0x2650 in its own red, and the bottom, which it
+never shows, the same. The colour changes in the palette alone, so the mask keeps its shading: each palette colour
+whose saturation is above 0.25 (the reds) takes the side's hue and keeps its saturation and value, and the greys, the
+blacks and the silver stay. Each side is 64x64: the mask in the middle 32 columns, and around it and in its transparent
+texels a dark tint of the side's colour. The textures are loaded with the game's own loader: the resource tables are
+built for it (`res_tables_open`, the game's `func_80003AB0`) and given back afterwards, with the heap blocks the loader
+freed, so the game starts with the heap as it would without the splash; the game builds the tables again itself when
+its main loop starts. If a texture is not what the splash expects, the program prints why and the boot is the
+original.
+
+**What happens after it.** The game then starts from its boot and makes every frame, as without the splash, but the
+window leaves out its frames 1 to 318 (`BOOT_LOGOS_END` 319, `src/dev/dev_boot.h`): they run unseen, as fast as the
+game makes them (a fraction of a second), with nothing drawn, no wait for the retraces and the sound thrown away
+(`match_window_unseen`). They are all one scene of overlay 2's opening, whose four pictures cross-fade:
+
+| Frames | What the game shows |
+| :-- | :-- |
+| 1 to 94 | the legal screen |
+| 95 to 126 | its cross-fade into the THQ logo |
+| 127 to 190 | the THQ logo |
+| 191 to 222 | its cross-fade into the JAKKS logo |
+| 223 to 286 | the JAKKS logo |
+| 287 to 318 | its cross-fade into the Asmik Ace logo |
+| 319 to 382 | the Asmik Ace logo, then its cross-fade into AKI |
+
+No sound plays before frame 574, where the intro's song starts. So the Asmik Ace logo follows the splash, and the game
+is in the state it would be in without it: the same overlays at the same frames, the same random seed, the same save
+and error log. During the unseen frames the game gets no button of the window's controllers, and after them the
+buttons stay released for the game until every one has been let go, so that the button that ended the splash does not
+press on the Asmik Ace logo (Turnbuckle Dive only leaves them out of the unseen frames). These are the PC's frames: the
+PC runs some 32 frames behind the N64 by then, so a fix of that timing gap would move `BOOT_LOGOS_END`.
+
+**When there is none.** Besides the setting and `--no-splash`, the boot leaves the splash out of every run that a test
+or a comparison makes, so that their runs stay as they were: without a window, with a pad script, a replayed or
+recorded pad file or random buttons (Turnbuckle Dive's conditions are a window, the setting, no pad script and no
+replay), with `--capture`, at `--full-speed`, with a resource, seed, sound or hand-over log, and in the player's launch
+with `--frames`.
+
+**The tests.** `dev_boot_logos_end` (`--logos-check`, for the tests) checks at the last task of frames 318 and 319 that
+319 is the first frame with the Asmik Ace logo whole, in the opening's first scene, with the JAKKS logo gone; its
+control `dev_boot_logos_end_detects_early` (`--fault logos-end-early`) checks one frame early and must fail.
+`splash_faces` (`tests/splash_faces/main.c`) checks the five faces against Kane's masks, decoded by code of its own;
+its control `splash_faces_shifted` expects other hues. `tests/dev_boot/splash.py`, on Linux in a window out of sight:
+`dev_boot_splash_same` runs the boot to overlay 3 (frame 4167; 700 frames under the sanitizers) at full speed with the
+splash (`--force-splash`, for the tests, turns it on in a run that leaves it out) and without it, and checks that the
+window showed 318 pictures fewer and that the overlay loads, the seed log, the error log and the save file are the
+same; `dev_boot_splash_picture` saves the splash's frame 147 (`--splash-picture FILE`, for the tests) and looks for the
+red top, a recoloured side and the gold name; `dev_boot_splash_setting` checks the setting's default, `gBootScreen` 0
+and `--no-splash`; `dev_boot_splash_closed` closes the window one second into the splash. Each has a control that must
+fail.
 
 ### The save file
 
