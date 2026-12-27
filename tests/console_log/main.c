@@ -9,16 +9,22 @@
  * folder: they are in the pipe once, and in each copying mode in the file once, right after the header.
  * And a second run keeps the first run's log as final-mutiny-previous.log beside the new one; while another copy of
  * the game writes the log, the open refuses it and leaves both logs as they are; and a crash report, which writes
- * straight to the file and the console, comes after every line printed before it (console_log_flush_for_crash: on
- * Windows the copying thread may still hold some of them).
- * Usage: test_console_log FOLDER [no-copy]. The control no-copy opens each copying mode as file only: the check that
- * the file has the lines must fail. */
+ * straight to the files and the console (console_log_write_crash_report), comes after every line printed before it (on
+ * Windows the copying thread may still hold some of them). Then a console that holds its writers back, a pipe that
+ * nobody reads until the test lets it go (a selection in a Windows console window, Ctrl+S in a terminal): the report
+ * still reaches the console log and the error log while it holds, after every line printed before it, and the console
+ * gets it once let go. On Windows the copying thread is then held by the console, with lines still in its pipe.
+ * Usage: test_console_log FOLDER [no-copy|console-first]. The control no-copy opens each copying mode as file only: the
+ * check that the file has the lines must fail (it leaves the held console out, where its own printing would wait). The
+ * control console-first plants the old fault (console_log_plant_crash_fault): the held console must keep the report out
+ * of the files. */
 #ifndef _WIN32
-#define _POSIX_C_SOURCE 200809L /* fileno, pipe, dup */
+#define _POSIX_C_SOURCE 200809L /* fileno, pipe, dup, nanosleep */
 #endif
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <time.h>
 
 #include "console_log.h"
 #include "log_file.h"
@@ -29,13 +35,18 @@
 #include <direct.h>
 #include <fcntl.h>
 #include <io.h>
+#include <process.h>
 #define dup _dup
 #define dup2 _dup2
 #define close _close
 #define read _read
 #define write _write
+#define fileno _fileno
 #define FILE_LINE_END "\r\n" /* the log's own line end on Windows (src/console_log.c) */
 #else
+#include <errno.h>
+#include <fcntl.h>
+#include <pthread.h>
 #include <sys/stat.h>
 #include <unistd.h>
 #define FILE_LINE_END "\n"
@@ -53,6 +64,13 @@
 #define CRASH_LINES 1000 /* more than the console tee's pipe holds, so that some are still in it at the report */
 #define CRASH_LINE "console_log: line %04d"
 #define CRASH_REPORT "console_log: the crash report"
+#define HELD_LINES 50          /* fewer than the console tee's pipe holds, so that printing them never waits */
+#define HELD_PIPE_BYTES 4096   /* the held console's pipe */
+#define HELD_FILLER_BYTES 65536 /* more than the held console's pipe holds, so that it is full */
+#define HELD_WAIT_MS 5000      /* how long the test waits for the report in the files; the copier's stop takes 1 s */
+#define HELD_STEP_MS 50
+#define HELD_SETTLE_MS 200     /* time enough for a copier that is not held to copy the lines */
+#define HELD_CONSOLE_BYTES (HELD_FILLER_BYTES + 2 * TEXT_BYTES)
 #define OLDER_LOG "Final Mutiny log: version test, the run before\n"
 #define HELD_LOG "Final Mutiny log: version test, another copy of the game\n"
 
@@ -119,31 +137,20 @@ static void print_two_lines(void) {
     fprintf(stderr, "%s\n", STDERR_LINE);
 }
 
-static void write_to_fd(int fd, const char *text) {
-    const size_t size = strlen(text);
-    size_t done = 0;
+static void write_crash_report(int error_log_fd) {
+    const char *report = CRASH_REPORT "\n";
 
-    while (fd >= 0 && done < size) {
-        const int written = (int)write(fd, text + done, (unsigned)(size - done));
-
-        if (written <= 0) {
-            return;
-        }
-        done += (size_t)written;
-    }
+    console_log_write_crash_report(report, strlen(report), error_log_fd);
 }
 
-/* As src/crash_report.c does it: the console log catches up, then the report goes straight to the real stderr and to
- * the file. */
+/* As src/crash_report.c does it, with no error log. */
 static void print_lines_then_crash_report(void) {
     int line;
 
     for (line = 0; line < CRASH_LINES; line++) {
         printf(CRASH_LINE "\n", line);
     }
-    console_log_flush_for_crash();
-    write_to_fd(console_log_stderr_fd(), CRASH_REPORT "\n");
-    write_to_fd(console_log_fd(), CRASH_REPORT "\n");
+    write_crash_report(-1);
 }
 
 /* Runs one mode with fd 1 and 2 (and on Windows the standard handles) on a pipe; what reached the file and the pipe
@@ -291,12 +298,13 @@ static void check_previous(const char *folder, ConsoleLogMode mode) {
               strstr(second.file, second_run) != NULL && strstr(second.file, first_run) == NULL);
 }
 
-/* Every line printed before the report is in text, in order, and the report comes after the last of them. */
-static int has_lines_then_report(const char *text) {
+/* Every one of the lines printed before the report is in text, in order, and the report comes after the last of
+ * them. */
+static int has_lines_then_report(const char *text, int lines) {
     const char *at = text;
     int line;
 
-    for (line = 0; line < CRASH_LINES; line++) {
+    for (line = 0; line < lines; line++) {
         char wanted[64];
 
         snprintf(wanted, sizeof(wanted), CRASH_LINE, line);
@@ -318,8 +326,312 @@ static void check_crash_report(const char *folder, ConsoleLogMode mode) {
     snprintf(path, sizeof(path), "%s/crash/final-mutiny.log", folder);
     remove(path);
     run_mode(path, opened, print_lines_then_crash_report, &captured);
-    check("crash: the file has the printed lines, and the report after them", has_lines_then_report(captured.file));
-    check("crash: the pipe has the printed lines, and the report after them", has_lines_then_report(captured.pipe));
+    check("crash: the file has the printed lines, and the report after them",
+          has_lines_then_report(captured.file, CRASH_LINES));
+    check("crash: the pipe has the printed lines, and the report after them",
+          has_lines_then_report(captured.pipe, CRASH_LINES));
+}
+
+/* ---- The held console ---- */
+
+static void sleep_ms(int ms) {
+#ifdef _WIN32
+    Sleep((DWORD)ms);
+#else
+    struct timespec wait;
+
+    wait.tv_sec = ms / 1000;
+    wait.tv_nsec = (long)(ms % 1000) * 1000000L;
+    nanosleep(&wait, NULL);
+#endif
+}
+
+/* Waits until the file has wanted, at most HELD_WAIT_MS. */
+static int file_gets(const char *path, const char *wanted, char *text, size_t size) {
+    int waited_ms = 0;
+
+    for (;;) {
+        read_file(path, text, size);
+        if (strstr(text, wanted) != NULL) {
+            return 1;
+        }
+        if (waited_ms >= HELD_WAIT_MS) {
+            return 0;
+        }
+        sleep_ms(HELD_STEP_MS);
+        waited_ms += HELD_STEP_MS;
+    }
+}
+
+/* The report comes after the last printed line that text has, and text has the last line printed. */
+static int has_report_after_lines(const char *text, int lines) {
+    char last[64];
+    const char *report = strstr(text, CRASH_REPORT);
+    const char *last_at;
+
+    snprintf(last, sizeof(last), CRASH_LINE, lines - 1);
+    last_at = strstr(text, last);
+    return report != NULL && last_at != NULL && last_at < report && strstr(report, "console_log: line") == NULL;
+}
+
+typedef struct HeldConsole {
+    int ends[2];
+    int error_log_fd;
+    char console[HELD_CONSOLE_BYTES]; /* what the console got once let go */
+} HeldConsole;
+
+static HeldConsole g_held;
+
+#ifdef _WIN32
+typedef HANDLE Thread;
+
+static unsigned __stdcall run_crash_report(void *unused) {
+    (void)unused;
+    write_crash_report(g_held.error_log_fd);
+    return 0;
+}
+
+static unsigned __stdcall read_held_console(void *unused) {
+    (void)unused;
+    read_pipe(g_held.ends[0], g_held.console, sizeof(g_held.console));
+    return 0;
+}
+
+/* A write bigger than the pipe holds, which waits until someone reads it: every write after it waits too. */
+static unsigned __stdcall fill_held_console(void *unused) {
+    static char filler[HELD_FILLER_BYTES];
+    const HANDLE console = (HANDLE)_get_osfhandle(g_held.ends[1]);
+    DWORD written = 0;
+
+    (void)unused;
+    memset(filler, '.', sizeof(filler));
+    WriteFile(console, filler, (DWORD)sizeof(filler), &written, NULL);
+    return 0;
+}
+
+static Thread start_thread(unsigned(__stdcall *function)(void *)) {
+    return (HANDLE)_beginthreadex(NULL, 0, function, NULL, 0, NULL);
+}
+
+static void join_thread(Thread thread) {
+    if (thread != NULL) {
+        WaitForSingleObject(thread, INFINITE);
+        CloseHandle(thread);
+    }
+}
+
+static int make_held_pipe(int ends[2]) {
+    return _pipe(ends, HELD_PIPE_BYTES, _O_BINARY);
+}
+
+/* The console holds from the start: the copier is held writing the first line, which is in the file by then. */
+static Thread hold_console(void) {
+    const Thread filler = start_thread(fill_held_console);
+    const HANDLE pipe_read = (HANDLE)_get_osfhandle(g_held.ends[0]);
+    DWORD available = 0;
+    int waited_ms = 0;
+
+    while (waited_ms < HELD_WAIT_MS && PeekNamedPipe(pipe_read, NULL, 0, NULL, &available, NULL) && available == 0) {
+        sleep_ms(HELD_STEP_MS);
+        waited_ms += HELD_STEP_MS;
+    }
+    return filler;
+}
+
+/* Waits until the copier has written something of the first line to the file, at most HELD_WAIT_MS: the C library
+ * may write an unbuffered stream's first character on its own. */
+static void wait_for_first_piece(const char *path) {
+    static char text[TEXT_BYTES];
+    int waited_ms = 0;
+
+    for (;;) {
+        const char *header_end;
+
+        read_file(path, text, sizeof(text));
+        header_end = strstr(text, FILE_LINE_END);
+        if (header_end != NULL && header_end[strlen(FILE_LINE_END)] != '\0') {
+            return;
+        }
+        if (waited_ms >= HELD_WAIT_MS) {
+            return;
+        }
+        sleep_ms(HELD_STEP_MS);
+        waited_ms += HELD_STEP_MS;
+    }
+}
+
+/* Prints the lines while the console holds: the copier writes the first piece to the file and is then held writing it
+ * to the console, so the rest stays in its pipe. Whether it did. */
+static int print_lines_while_held(const char *path) {
+    static char text[TEXT_BYTES];
+    char last[64];
+    int line;
+
+    snprintf(last, sizeof(last), CRASH_LINE, HELD_LINES - 1);
+    printf(CRASH_LINE "\n", 0);
+    wait_for_first_piece(path);
+    for (line = 1; line < HELD_LINES; line++) {
+        printf(CRASH_LINE "\n", line);
+    }
+    sleep_ms(HELD_SETTLE_MS);
+    read_file(path, text, sizeof(text));
+    return strstr(text, last) == NULL;
+}
+#else
+typedef pthread_t *Thread;
+
+static pthread_t g_threads[3];
+static int g_thread_count;
+
+static void *run_crash_report(void *unused) {
+    (void)unused;
+    write_crash_report(g_held.error_log_fd);
+    return NULL;
+}
+
+static void *read_held_console(void *unused) {
+    (void)unused;
+    read_pipe(g_held.ends[0], g_held.console, sizeof(g_held.console));
+    return NULL;
+}
+
+static Thread start_thread(void *(*function)(void *)) {
+    pthread_t *thread = &g_threads[g_thread_count];
+
+    if (g_thread_count >= 3 || pthread_create(thread, NULL, function, NULL) != 0) {
+        return NULL;
+    }
+    g_thread_count++;
+    return thread;
+}
+
+static void join_thread(Thread thread) {
+    if (thread != NULL) {
+        pthread_join(*thread, NULL);
+    }
+}
+
+static int make_held_pipe(int ends[2]) {
+    return pipe(ends);
+}
+
+/* The pipe filled to the last byte, without waiting, so that the next write to it waits. Whether it is full. */
+static int hold_console(void) {
+    static char filler[HELD_PIPE_BYTES];
+    const int flags = fcntl(g_held.ends[1], F_GETFL);
+    int full;
+
+    memset(filler, '.', sizeof(filler));
+    fcntl(g_held.ends[1], F_SETFL, flags | O_NONBLOCK);
+    while (write(g_held.ends[1], filler, sizeof(filler)) > 0) {
+    }
+    while (write(g_held.ends[1], filler, 1) > 0) {
+    }
+    full = errno == EAGAIN;
+    fcntl(g_held.ends[1], F_SETFL, flags);
+    return full;
+}
+
+/* The tee writes each line to the terminal itself, so the lines come first, and then the hold. Whether it holds. */
+static int print_lines_while_held(const char *path) {
+    int line;
+
+    (void)path;
+    for (line = 0; line < HELD_LINES; line++) {
+        printf(CRASH_LINE "\n", line);
+    }
+    return hold_console();
+}
+#endif
+
+/* A crash while the console holds its writers back: the report reaches the console log and the error log while it
+ * holds, after every line printed before it; the console gets it once let go. On Windows the console holds from the
+ * start, on Linux from after the lines. */
+static void check_crash_report_held(const char *folder, ConsoleLogMode mode) {
+    static char file_while_held[TEXT_BYTES];
+    static char errors_while_held[TEXT_BYTES];
+    char path[PATH_BYTES];
+    char errors_path[PATH_BYTES];
+    FILE *errors;
+    int saved_stdout_fd;
+    int saved_stderr_fd;
+    int opened;
+    int held = 0;
+    int report_in_file = 0;
+    Thread filler = NULL;
+    Thread crash = NULL;
+    Thread reader;
+#ifdef _WIN32
+    const HANDLE saved_stdout_handle = GetStdHandle(STD_OUTPUT_HANDLE);
+    const HANDLE saved_stderr_handle = GetStdHandle(STD_ERROR_HANDLE);
+#endif
+
+    snprintf(path, sizeof(path), "%s/held/final-mutiny.log", folder);
+    snprintf(errors_path, sizeof(errors_path), "%s/held/final-mutiny-errors.log", folder);
+    remove(path);
+    remove(errors_path);
+    fflush(stdout);
+    fflush(stderr);
+    if (make_held_pipe(g_held.ends) != 0) {
+        check("crash, held console: a pipe for the test", 0);
+        return;
+    }
+    saved_stdout_fd = dup(1);
+    saved_stderr_fd = dup(2);
+    dup2(g_held.ends[1], 1);
+    dup2(g_held.ends[1], 2);
+#ifdef _WIN32
+    SetStdHandle(STD_OUTPUT_HANDLE, (HANDLE)_get_osfhandle(1));
+    SetStdHandle(STD_ERROR_HANDLE, (HANDLE)_get_osfhandle(2));
+    filler = hold_console();
+#endif
+
+    opened = console_log_open_mode(path, VERSION, mode);
+    errors = fopen(errors_path, "wb");
+    g_held.error_log_fd = errors != NULL ? fileno(errors) : -1;
+    if (opened) {
+        held = print_lines_while_held(path);
+        crash = start_thread(run_crash_report);
+        report_in_file = file_gets(path, CRASH_REPORT, file_while_held, sizeof(file_while_held));
+        read_file(errors_path, errors_while_held, sizeof(errors_while_held));
+    }
+
+    /* The console let go: everything waiting for it goes on, and the pipe ends once every writer has closed it. */
+    reader = start_thread(read_held_console);
+    if (opened) {
+        join_thread(crash);
+        console_log_close();
+    }
+    fflush(stdout);
+    fflush(stderr);
+    dup2(saved_stdout_fd, 1);
+    dup2(saved_stderr_fd, 2);
+    close(saved_stdout_fd);
+    close(saved_stderr_fd);
+#ifdef _WIN32
+    SetStdHandle(STD_OUTPUT_HANDLE, saved_stdout_handle);
+    SetStdHandle(STD_ERROR_HANDLE, saved_stderr_handle);
+#endif
+    join_thread(filler);
+    close(g_held.ends[1]);
+    join_thread(reader);
+    close(g_held.ends[0]);
+    if (errors != NULL) {
+        fclose(errors);
+    }
+
+    if (!opened) {
+        printf("console_log_open_mode: %s\n", console_log_error());
+    }
+    check("crash, held console: the log opens", opened);
+    check("crash, held console: the console holds its writers back when the report comes, with lines printed before",
+          held);
+    check("crash, held console: the file has the printed lines and the report while the console holds",
+          report_in_file && has_lines_then_report(file_while_held, HELD_LINES));
+    check("crash, held console: the error log has the report while the console holds",
+          strstr(errors_while_held, CRASH_REPORT) != NULL);
+    check("crash, held console: once let go, the console gets the report after the last line printed",
+          has_report_after_lines(g_held.console, HELD_LINES));
 }
 
 static void write_text(const char *path, const char *text) {
@@ -378,12 +690,16 @@ int main(int argc, char **argv) {
     const Expected copied = {1, 1};
     const Expected file_only = {0, 1};
 
-    if (argc < 2 || argc > 3 || (argc == 3 && strcmp(argv[2], "no-copy") != 0)) {
-        fprintf(stderr, "usage: test_console_log FOLDER [no-copy]\n");
+    if (argc < 2 || argc > 3 || (argc == 3 && strcmp(argv[2], "no-copy") != 0 &&
+                                 strcmp(argv[2], "console-first") != 0)) {
+        fprintf(stderr, "usage: test_console_log FOLDER [no-copy|console-first]\n");
         return 2;
     }
     folder = argv[1];
-    g_no_copy = argc == 3;
+    g_no_copy = argc == 3 && strcmp(argv[2], "no-copy") == 0;
+    if (argc == 3 && strcmp(argv[2], "console-first") == 0) {
+        console_log_plant_crash_fault();
+    }
 #ifdef _WIN32
     _mkdir(folder);
 #else
@@ -396,10 +712,16 @@ int main(int argc, char **argv) {
     check_mode(folder, "console_tee", CONSOLE_LOG_CONSOLE_TEE, copied);
     check_previous(folder, CONSOLE_LOG_REDIRECT);
     check_crash_report(folder, CONSOLE_LOG_CONSOLE_TEE);
+    if (!g_no_copy) {
+        check_crash_report_held(folder, CONSOLE_LOG_CONSOLE_TEE);
+    }
 #else
     check_mode(folder, "tee", CONSOLE_LOG_TEE, copied);
     check_previous(folder, CONSOLE_LOG_TEE);
     check_crash_report(folder, CONSOLE_LOG_TEE);
+    if (!g_no_copy) {
+        check_crash_report_held(folder, CONSOLE_LOG_TEE);
+    }
 #endif
     check_mode(folder, "file_only", CONSOLE_LOG_FILE_ONLY, file_only);
     check_busy(folder);
@@ -408,6 +730,7 @@ int main(int argc, char **argv) {
     }
     printf("PASS: the console log copies the output into its file in each mode, keeps it where it went, puts the "
            "lines printed before it opened after its header, keeps the last run's log, leaves the logs of another copy "
-           "of the game alone, and puts a crash report after what was printed before it\n");
+           "of the game alone, and puts a crash report after what was printed before it, in the files even while the "
+           "console holds its writers back\n");
     return 0;
 }

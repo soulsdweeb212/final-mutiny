@@ -359,7 +359,9 @@ if(BUILD_TESTING)
 
     # The console log's ways of copying the output into its file (tests/console_log/main.c says what it checks): no ROM
     # needed. The control no-copy opens each copying mode as file only, which the test must report, for the lines
-    # printed while the log is open and for those printed before it opened.
+    # printed while the log is open and for those printed before it opened. The control console-first plants the old
+    # order of a crash report (the console before the files), so that a console that holds its writers back must keep
+    # the report out of the file.
     add_executable(test_console_log tests/console_log/main.c)
     target_link_libraries(test_console_log PRIVATE fm_core)
     fm_strict(test_console_log)
@@ -368,6 +370,10 @@ if(BUILD_TESTING)
     string(CONCAT console_log_no_copy_failures "FAIL: [a-z_]+: the file has the printed lines(.|\n)*"
                   "FAIL: [a-z_]+: the file has the lines printed before the open")
     set_tests_properties(console_log_no-copy PROPERTIES PASS_REGULAR_EXPRESSION "${console_log_no_copy_failures}")
+    add_test(NAME console_log_console-first
+             COMMAND test_console_log ${CMAKE_BINARY_DIR}/console_log_console_first console-first)
+    set_tests_properties(console_log_console-first PROPERTIES PASS_REGULAR_EXPRESSION
+                         "FAIL: crash, held console: the file has the printed lines and the report while the console")
 
     # The port's Nintendo and sound functions without game code (tests/game_sdk/main.c says what it checks): no ROM
     # needed. Each of its controls plants a fault, which the test must report or the port must stop at.

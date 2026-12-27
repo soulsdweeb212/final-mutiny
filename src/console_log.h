@@ -47,15 +47,20 @@ int console_log_started(void);
 /* For the crash report, which may only call write(): the log's file descriptor, or -1 while none is open. */
 int console_log_fd(void);
 
-/* For the crash report, before it writes. With the Windows console tee the copying thread stops between two pieces, and
- * what is still in the pipe goes to the file and the console here, so the lines printed before the crash come before
- * the report and are not lost when the system ends the program (abort() ends it at once, with no thread let finish).
- * It waits at most a second for the thread. The other modes write each line to the file as it is printed. */
-void console_log_flush_for_crash(void);
+/* For the crash report, which may only call write(): writes the report (size bytes) to the error log (error_log_fd, -1
+ * for none), to the console log when one is open, and then to the real stderr (the console's own handle with the
+ * Windows console tee, none with the Windows redirect). The files come first: a console can hold its writers back (a
+ * selection in a Windows console window, Ctrl+S in a terminal), and the report must still reach them. Every line
+ * printed before the crash comes before the report in each: with the Windows console tee the copying thread is first
+ * asked to stop between two pieces (it waits at most a second for it), what is still in its pipe goes to the file,
+ * and the console gets it after the files have the report, before the report itself. abort() ends the program at
+ * once, with no thread let finish, so those lines would be lost otherwise. The other modes write each line to the file
+ * as it is printed. */
+void console_log_write_crash_report(const char *report, size_t size, int error_log_fd);
 
-/* For the crash report: the file descriptor of the real stderr. 2, but the console's own while the Windows console tee
- * has 2 in its pipe, and -1 with the Windows redirect, where there is no stderr but the file. */
-int console_log_stderr_fd(void);
+/* For tests/console_log's control: from now on a crash report goes to the console before the files, and the pipe's last
+ * lines to the file and the console at once, as before the console could no longer keep it out of the files. */
+void console_log_plant_crash_fault(void);
 
 /* Writes what is still waiting, gives stdout and stderr back and closes the file. Also called at exit. */
 void console_log_close(void);

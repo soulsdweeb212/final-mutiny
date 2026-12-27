@@ -44,6 +44,7 @@
 #define COPIER_WAIT_MS 2000
 #define CRASH_WAIT_MS 1000 /* how long a crash report waits for the copier to stop */
 #define CRASH_TRY_MS 10
+#define CRASH_KEPT_BYTES 65536 /* what a crash report takes out of the pipe, kept for the console */
 #else
 #define LINE_END "\n"
 #endif
@@ -69,11 +70,15 @@ typedef struct ConsoleLog {
     unsigned copier_id;
     volatile LONG copier_stopping;      /* set by a crash report */
     volatile LONG copier_stopped;       /* set by the copier as it ends: it writes nothing more */
+    volatile LONG copier_writing;       /* set by the copier while it copies a piece it has read: it is not reading */
     char crash_piece[PIPE_CHUNK_BYTES]; /* not on the stack, which a crash may have used up */
+    char crash_kept[CRASH_KEPT_BYTES];  /* the pipe's last lines, for the console once the report is in the files */
+    size_t crash_kept_size;
 #else
     FILE *saved_stdout;
     FILE *saved_stderr;
 #endif
+    int crash_fault; /* tests/console_log's control: a crash report as before, the console first */
 } ConsoleLog;
 
 static ConsoleLog g_log = {
@@ -400,7 +405,9 @@ static unsigned __stdcall copy_pipe(void *unused) {
         if (!read_ok || got == 0) {
             break;
         }
+        InterlockedExchange(&g_log.copier_writing, 1);
         copy_piece(bytes, got);
+        InterlockedExchange(&g_log.copier_writing, 0);
     }
     InterlockedExchange(&g_log.copier_stopped, 1);
     return 0;
@@ -431,6 +438,7 @@ static int start_console_tee(void) {
     }
     g_log.copier_stopping = 0;
     g_log.copier_stopped = 0;
+    g_log.copier_writing = 0;
     copier = _beginthreadex(NULL, 0, copy_pipe, NULL, 0, &g_log.copier_id);
     if (copier == 0) {
         return 0;
@@ -457,29 +465,41 @@ static void stop_pipe(void) {
     g_log.console = NULL;
 }
 
-/* For a crash report: the copier stops between two pieces. A read that waits for the pipe is cancelled; so may be a
- * write to a console that holds it back. 0 if it has not stopped in time, or if the crash is in the copier itself. It
- * waits for the copier's flag, not for the thread's end: a thread's end waits for the loader lock, which the crashed
- * thread may hold. */
+/* For a crash report: the copier stops between two pieces. A read that waits for the pipe is cancelled; a write to a
+ * console that holds it back may not be (Windows did not cancel it for the pipe that stands for the console in
+ * tests/console_log), and then the copier stops once the console lets it go. It waits at most CRASH_WAIT_MS, and not
+ * when the crash is in the copier itself. It waits for the copier's flag, not for the thread's end: a thread's end
+ * waits for the loader lock, which the crashed thread may hold.
+ * 1 if the crash report may read the pipe: the copier has stopped, the crash is in it, or it is held writing a piece
+ * that is in the file already (copy_piece writes there first) and will read no more. A copier that is reading, or
+ * about to, keeps the pipe: a second reader could wait for ever, or put lines out of order. */
 static int stop_copier_for_crash(void) {
     int waited_ms = 0;
 
     if (GetCurrentThreadId() == g_log.copier_id) {
-        return 0;
+        return 1;
     }
     InterlockedExchange(&g_log.copier_stopping, 1);
-    while (!g_log.copier_stopped) {
-        if (waited_ms >= CRASH_WAIT_MS) {
-            return 0;
-        }
+    while (!g_log.copier_stopped && waited_ms < CRASH_WAIT_MS) {
         CancelSynchronousIo(g_log.copier);
         Sleep(CRASH_TRY_MS);
         waited_ms += CRASH_TRY_MS;
     }
-    return 1;
+    return g_log.copier_stopped || g_log.copier_writing;
 }
 
-/* What is still in the pipe, once the copier has stopped. */
+/* What does not fit is in the file only. */
+static void keep_for_console(const char *bytes, DWORD size) {
+    const size_t room = sizeof(g_log.crash_kept) - g_log.crash_kept_size;
+    const size_t kept = size < room ? size : room;
+
+    memcpy(g_log.crash_kept + g_log.crash_kept_size, bytes, kept);
+    g_log.crash_kept_size += kept;
+}
+
+/* What is still in the pipe, once the copier reads no more: into the file now, and kept for the console, which gets it
+ * once the report is in the files. A console that holds its writers back (a selection in its window) must not keep the
+ * report out of them. */
 static void copy_what_is_left(void) {
     DWORD available = 0;
 
@@ -490,8 +510,20 @@ static void copy_what_is_left(void) {
         if (!ReadFile(g_log.pipe_read, g_log.crash_piece, wanted, &got, NULL) || got == 0) {
             return;
         }
-        copy_piece(g_log.crash_piece, got);
+        if (g_log.crash_fault) {
+            copy_piece(g_log.crash_piece, got);
+        } else {
+            write_all(g_log.fd, g_log.crash_piece, got);
+            keep_for_console(g_log.crash_piece, got);
+        }
     }
+}
+
+static void write_kept_to_console(void) {
+    if (g_log.console != NULL) {
+        write_all_to_handle(g_log.console, g_log.crash_kept, (DWORD)g_log.crash_kept_size);
+    }
+    g_log.crash_kept_size = 0;
 }
 
 static ConsoleLogMode mode_for_this_output(void) {
@@ -599,19 +631,22 @@ int console_log_fd(void) {
     return g_log.fd;
 }
 
-void console_log_flush_for_crash(void) {
+/* With the Windows console tee: the copier stops, or is held by the console, and what is still in the pipe goes to the
+ * file. */
+static void flush_for_crash(void) {
 #ifdef _WIN32
     if (g_log.mode != CONSOLE_LOG_CONSOLE_TEE || g_log.copier == NULL || g_log.pipe_read == NULL) {
         return;
     }
-    if (!stop_copier_for_crash()) {
-        return; /* still writing to a console that holds it back: the pipe stays the copier's */
+    if (stop_copier_for_crash()) {
+        copy_what_is_left();
     }
-    copy_what_is_left();
 #endif
 }
 
-int console_log_stderr_fd(void) {
+/* The real stderr: 2, but the console's own while the Windows console tee has 2 in its pipe, and none (-1) with the
+ * Windows redirect, where there is no stderr but the file. */
+static int crash_stderr_fd(void) {
 #ifdef _WIN32
     if (g_log.mode == CONSOLE_LOG_REDIRECT) {
         return -1;
@@ -621,6 +656,34 @@ int console_log_stderr_fd(void) {
     }
 #endif
     return 2;
+}
+
+static void write_to_fd(int fd, const char *bytes, size_t size) {
+    if (fd >= 0) {
+        write_all(fd, bytes, size);
+    }
+}
+
+void console_log_write_crash_report(const char *report, size_t size, int error_log_fd) {
+    const int stderr_fd = crash_stderr_fd();
+
+    flush_for_crash();
+    if (g_log.crash_fault) {
+        write_to_fd(stderr_fd, report, size);
+        write_to_fd(error_log_fd, report, size);
+        write_to_fd(g_log.fd, report, size);
+        return;
+    }
+    write_to_fd(error_log_fd, report, size);
+    write_to_fd(g_log.fd, report, size);
+#ifdef _WIN32
+    write_kept_to_console();
+#endif
+    write_to_fd(stderr_fd, report, size);
+}
+
+void console_log_plant_crash_fault(void) {
+    g_log.crash_fault = 1;
 }
 
 void console_log_close(void) {

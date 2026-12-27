@@ -316,8 +316,9 @@ static void window_pads(void) {
 /* Whether the splash screen takes the place of the game's first logos. Turnbuckle Dive's conditions (its src/main.c):
  * a window, no --no-splash, the Boot setting on, no pad script and no pad file replayed, and nothing saved from the
  * frames (here: no --capture). Final Mutiny's own, which keep every test's run as it was: no random buttons and no pad
- * file recorded, not at full speed, no resource, seed, sound or hand-over log, and in the player's game no --frames,
- * the tests' limit. --force-splash, for the tests, leaves out all but the window and --no-splash. */
+ * file recorded, not at full speed, no resource, seed, sound or hand-over log, no --window-commands (whose frames the
+ * splash would hide), and in the player's game no --frames, the tests' limit. --force-splash, for the tests, leaves out
+ * all but the window and --no-splash. */
 static int splash_wanted(const DevBootOptions *options) {
     const int scripted = options->replay_pads != NULL || options->pad_script != NULL || options->random_pads != 0 ||
                          options->record_pads != NULL;
@@ -331,7 +332,8 @@ static int splash_wanted(const DevBootOptions *options) {
     if (options->force_splash) {
         return 1;
     }
-    if (scripted || logged || tests_limit || options->capture != NULL || options->full_speed) {
+    if (scripted || logged || tests_limit || options->capture != NULL || options->full_speed ||
+        options->window_commands != NULL) {
         return 0;
     }
     return match_window_boot_screen() == MATCH_WINDOW_BOOT_FINAL_MUTINY;

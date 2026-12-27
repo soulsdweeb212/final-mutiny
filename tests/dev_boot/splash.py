@@ -16,8 +16,9 @@ KIND:
            it stays in FOLDER, never in the repository.
            picture-no-splash: the control, the same with --no-splash, which shows no splash and saves no picture.
   setting  F1's Boot setting, in a settings file of the test's own (FOLDER/home, given in $SHIP_HOME): with no
-           settings file the boot shows the splash (the setting's default), with gBootScreen 0 it does not, and with
-           --no-splash it does not either. Each run is 30 frames in the window at the N64's speed.
+           settings file the boot shows the splash (the setting's default), with gBootScreen 0 it does not, with
+           --no-splash it does not either, and neither with --window-commands, a test's option (a command that does
+           nothing, "10 stop_song"). Each run is 30 frames in the window at the N64's speed.
            setting-wrong-name: the control, the same with the setting written under another name, which the program
            does not read, so the run with it shows the splash.
   closed   the program, with no frame limit, is asked to end one second into the splash (after the line that says it
@@ -179,7 +180,8 @@ def check_setting(program, folder, control):
     name = "gBootScreenWrong" if control else "gBootScreen"
     for label, contents, extra, shown in (("no settings file", None, [], True),
                                           ("gBootScreen 0", '{"CVars": {"%s": 0}}\n' % name, [], False),
-                                          ("--no-splash", None, ["--no-splash"], False)):
+                                          ("--no-splash", None, ["--no-splash"], False),
+                                          ("--window-commands", None, ["--window-commands", "10 stop_song"], False)):
         if os.path.exists(settings):
             os.remove(settings)
         if contents is not None:

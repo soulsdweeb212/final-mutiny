@@ -112,44 +112,12 @@ static void add_hex(Text *t, uintptr_t value) {
     add_number(t, value, 16, 1);
 }
 
-/* Writes the text to one file descriptor. */
-static void write_all(int fd, const Text *t) {
-    size_t done = 0;
-
-    while (done < t->used) {
-#ifdef _WIN32
-        int n = _write(fd, t->bytes + done, (unsigned)(t->used - done));
-#else
-        ssize_t n = write(fd, t->bytes + done, t->used - done);
-
-        if (n < 0 && errno == EINTR) {
-            continue;
-        }
-#endif
-        if (n <= 0) {
-            break;
-        }
-        done += (size_t)n;
-    }
-}
-
-/* Prints the text to stderr, to the error log when one is open (src/error_log.h) and to the console log when one is
- * open (src/console_log.h), after what the program printed before, and empties it. */
+/* Prints the text to the error log when one is open (src/error_log.h), to the console log when one is open, and then
+ * to stderr (src/console_log.h says why in that order), after what the program printed before, and empties it. */
 static void print(Text *t) {
-    const int stderr_fd = console_log_stderr_fd();
     const int error_log = error_log_fd();
-    const int console_log = console_log_fd();
 
-    console_log_flush_for_crash();
-    if (stderr_fd >= 0) {
-        write_all(stderr_fd, t);
-    }
-    if (error_log >= 0) {
-        write_all(error_log, t);
-    }
-    if (console_log >= 0) {
-        write_all(console_log, t);
-    }
+    console_log_write_crash_report(t->bytes, t->used, error_log);
     t->used = 0;
 }
 

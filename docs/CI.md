@@ -93,18 +93,23 @@ The steps below have the same names as on GitHub.
    ROM, so configure prints `ROM: none in ...` and `Game code: not built (no decompilation in ...)`, and the tests that
    need game code are not built ([GAME_CODE.md](GAME_CODE.md)), nor is the asset viewer ([VIEWER.md](VIEWER.md)).
 4. *Build*: `cmake --build --preset debug`.
-5. *Run the tests*: `ctest --preset debug`. The tests are `sha1` (known SHA-1 answers), `rom_order` (a made-up image
-   in all three byte orders), `rom_missing` (the program starts with a ROM path that does not exist and must say
-   "file not found"), `opengl_check` (how the program finds out whether OpenGL can draw, on SDL's dummy screen, which
-   has none), `game_sdk` (the port's Nintendo and sound functions), `slots` (the handle table), `game_vars_fill` and
-   `game_vars_tool` (the filling of the game's variables, on a made-up example), `res_log` and on Linux `crash_report`
-   (the tools for finding a fault), `retrace_clock` (the clock that gives the match in its window the N64's speed),
-   `frame_chain` (one picture from the several lists of drawing commands of a frame), `frame_blend` (the pictures
-   between the game's frames for 60 a second, on made-up frames), `frame_capture` (the capture of a frame's lists, on
-   made-up ones), `n64_compare` (the tool that compares a match with the original game, on
-   made-up files), with a test for each mistake that these must report, `dev_match_no_name` (an
-   option without its file name is reported) and `dev_match_not_built` (the program says that this build has no
-   match). `rom_check` needs your ROM; CI must never have one, so CTest lists it as skipped.
+5. *Run the tests*: `ctest --preset debug`. The tests are, among others (README.md's table lists them all), `sha1`
+   (known SHA-1 answers), `rom_order` (a made-up image in all three byte orders), `rom_missing` (the program starts
+   with a ROM path that does not exist and must say "file not found"), `opengl_check` (how the program finds out
+   whether OpenGL can draw, on SDL's dummy screen, which has none), `game_sdk` (the port's Nintendo and sound
+   functions), `slots` (the handle table), `game_vars_fill` and `game_vars_tool` (the filling of the game's variables,
+   on a made-up example), `res_log` and on Linux `crash_report` (the tools for finding a fault), `retrace_clock` (the
+   clock that gives the match in its window the N64's speed), `frame_chain` (one picture from the several lists of
+   drawing commands of a frame), `frame_blend` (the pictures between the game's frames for 60 a second, on made-up
+   frames), `frame_capture` (the capture of a frame's lists, on made-up ones), `n64_compare` (the tool that compares a
+   match with the original game, on made-up files), `console_log` (the player's console log in each of this system's
+   ways of copying the output into it, and a crash report in it even while the console holds its writers back),
+   `man_records` (the Match Inspector's reader of the game's men, on made-up records), `graphics_settings` (the
+   graphics settings' values in the settings file), `sound_backend` (the tests' silence: with `SDL_AUDIO_DRIVER` set,
+   LibUltraShip's SDL player) and `pad_ports` (the game pads on the controller ports, with SDL's virtual pads), with a
+   test for each mistake that these must report (those that open a window are skipped where none can open),
+   `dev_match_no_name` (an option without its file name is reported) and `dev_match_not_built` (the program says that
+   this build has no match). `rom_check` needs your ROM; CI must never have one, so CTest lists it as skipped.
 6. *Check hello's picture*: in `build/debug`, `xvfb-run ./hello --check --frames 30`. hello draws 30 frames; after the
    third it reads the picture back and checks the white markers in its corners, the shapes placed with
    `gSPForceMatrix` and `gSPModifyVertex`, and the colours of eight squares: textures read through IA16 and RGBA16
@@ -147,9 +152,11 @@ before pushing.
 5. *Configure (preset "windows-relwithdebinfo")*: LibUltraShip's CMake downloads vcpkg into `build/_vcpkg` and has it
    build (or unzip) the libraries, as static libraries (`x64-windows-static`), then everything else happens as on Linux.
 6. *Save the libraries vcpkg built*: stores the zips for the next run, even if a later step fails.
-7. *Build*, 8. *Run the tests*, 9. *Check hello's picture*: as on Linux. On Windows, hello draws with Direct3D 11
-   (Windows' software renderer): the runner has no OpenGL driver, and a program on Windows draws with OpenGL unless
-   its settings file names another backend, so the step first writes `hello.cfg.json` naming DirectX 11.
+7. *Build*, 8. *Run the tests*, 9. *Check hello's picture*: as on Linux; the tests also have `windows_subsystem`
+   (every program a console program, so that a double-click opens the console window beside the game). On Windows,
+   hello draws with Direct3D 11 (Windows' software renderer): the runner has no OpenGL driver, and a program on
+   Windows draws with OpenGL unless its settings file names another backend, so the step first writes
+   `hello.cfg.json` naming DirectX 11.
 10. *Check that hello draws with DirectX 11 where OpenGL is missing*: the same check without that settings file. hello
    must find that the runner has no OpenGL, say so, draw the same picture with Direct3D 11, and leave OpenGL in the
    settings file it writes.

@@ -176,6 +176,21 @@ dev_match_window(detects_no_frame ${expect} 1 "ended before the last frame that 
 dev_match_window(detects_list ${expect} 1 "\"3,2-1\" is no list of frames" ${window} --capture ${CMAKE_BINARY_DIR}
                               --capture-frames 3,2-1)
 
+# 60 pictures a second (src/frame_blend.h), asked for by the hidden --frame-rate 60 at full speed: a picture halfway
+# between every two frames, nearly all of them blended, and the two matches' log the same as without a window, so the
+# halfway pictures change nothing in the game. The control asks for 30. On Windows too: there LibUltraShip draws with
+# DirectX 11 (DXGI's pacing), elsewhere with OpenGL.
+dev_match_window(sixty ${look} sixty ${log}_sixty ${window} --full-speed --frame-rate 60 --match-file ${twice})
+set_tests_properties(dev_match_window_sixty PROPERTIES FIXTURES_SETUP dev_match_window_sixty)
+dev_match_window(sixty_same_match ${compare} ${log}_a.log ${log}_sixty/match.log)
+set_tests_properties(dev_match_window_sixty_same_match PROPERTIES
+    FIXTURES_REQUIRED "dev_match_logs;dev_match_window_sixty")
+dev_match_window(detects_thirty ${expect} 1 "FAIL: a picture halfway between every two frames" ${look} sixty-off
+                                ${log}_sixty_off ${window} --full-speed --frame-rate 30 --stop-after 30)
+if(FM_SANITIZE)
+    set_tests_properties(dev_match_window_sixty PROPERTIES TIMEOUT 120)
+endif()
+
 # Without a screen, or without OpenGL for it, the program says what to do and ends with 77: so on such a machine the
 # window tests are skipped rather than failed. The control is a fault of the program's own, which must still fail where
 # the program plays in its window: a link to it in a folder without LibUltraShip's f3d.o2r. SDL_VIDEO_DRIVER=none takes
@@ -210,22 +225,13 @@ if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
                                               inspector-hidden ${log}_inspector_hidden ${window} --full-speed
                                               --stop-after 30)
     # Its pause: the step command lets the match run 100 frames, then holds it until the program is asked to end. The
-    # control does not pause, so the match runs on to its end.
+    # control does not pause, so the match runs on to its end. Linux only: the check ends the held program by a signal
+    # (SIGTERM, which SDL turns into the window's close), and on Windows Python's send_signal is TerminateProcess.
     dev_match_window(pause ${look} pause ${log}_pause ${window} --window-command "step 100" --stop-after 400)
     dev_match_window(detects_no_pause ${expect} 1 "FAIL: the match holds at frame" ${look} pause ${log}_pause
                                       ${window} --window-command "slowmo 1" --stop-after 150)
-    # 60 pictures a second (src/frame_blend.h), asked for by the hidden --frame-rate 60 at full speed: a picture halfway
-    # between every two frames, nearly all of them blended, and the two matches' log the same as without a window, so
-    # the halfway pictures change nothing in the game. The control asks for 30.
-    dev_match_window(sixty ${look} sixty ${log}_sixty ${window} --full-speed --frame-rate 60 --match-file ${twice})
-    set_tests_properties(dev_match_window_sixty PROPERTIES FIXTURES_SETUP dev_match_window_sixty)
-    dev_match_window(sixty_same_match ${compare} ${log}_a.log ${log}_sixty/match.log)
-    set_tests_properties(dev_match_window_sixty_same_match PROPERTIES
-        FIXTURES_REQUIRED "dev_match_logs;dev_match_window_sixty")
-    dev_match_window(detects_thirty ${expect} 1 "FAIL: a picture halfway between every two frames" ${look} sixty-off
-                                    ${log}_sixty_off ${window} --full-speed --frame-rate 30 --stop-after 30)
     if(FM_SANITIZE)
-        set_tests_properties(dev_match_window_inspector dev_match_window_sixty PROPERTIES TIMEOUT 120)
+        set_tests_properties(dev_match_window_inspector PROPERTIES TIMEOUT 120)
     endif()
     if(NOT FM_SANITIZE)
         # The N64's speed, for ten seconds (the sanitizers make the drawing too slow for it). The control does not wait.
@@ -233,6 +239,8 @@ if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
         dev_match_window(detects_full_speed ${expect} 1 "FAIL: the speed is 60 retraces a second" ${look} speed
                                             ${log}_speed ${window} --stop-after 300 --full-speed)
         # The Match Inspector's slow motion 2, for ten seconds: 30 retraces a second. The control is the normal speed.
+        # Linux only, as the speed test above has been since the window came (64efbb9): it shares that test's check,
+        # window.py's check_speed, and has not been tried on Windows.
         dev_match_window(slow_motion ${look} slow-motion ${log}_slow ${window} --stop-after 150
                                      --window-command "slowmo 2")
         dev_match_window(detects_normal_speed ${expect} 1 "FAIL: the speed is 30 retraces a second" ${look}

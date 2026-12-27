@@ -844,17 +844,17 @@ CTest lists them as skipped.
 | `dev_match_window_log`, `..._same_match`, `..._detects_seed` | A match in the window writes the same log as without one. A log from another seed differs. |
 | `dev_match_window_kinds` | A short match of each kind in the window. |
 | `dev_match_window_plugged`, `..._detects_plugged` | With one player the window tells the game which controllers are plugged in: the keyboard's controller 1, not all four. Without a player the game keeps all four. |
-| `dev_match_window_speed`, `..._detects_full_speed` | Ten seconds of a match at 60 retraces a second, within 1%. With `--full-speed` the check must fail. Not in the asan build, which is too slow for it. |
-| `dev_match_window_slow_motion`, `..._detects_normal_speed` | The Match Inspector's slow motion 2 gives 30 retraces a second, within 1%; at 1 the check must fail. Not in the asan build. |
+| `dev_match_window_speed`, `..._detects_full_speed` | Ten seconds of a match at 60 retraces a second, within 1%. With `--full-speed` the check must fail. Linux only, and not in the asan build, which is too slow for it. |
+| `dev_match_window_slow_motion`, `..._detects_normal_speed` | The Match Inspector's slow motion 2 gives 30 retraces a second, within 1%; at 1 the check must fail. Linux only, as the speed check it shares, and not in the asan build. |
 | `dev_match_window_inspector`, `..._inspector_same_match`, `..._detects_hidden_inspector` | With a settings file of its own (in `$SHIP_HOME`) that shows the Match Inspector, it shows in every picture and reads the match in each, and the two matches write the same log as without a window. A settings file that does not show it must fail the check. Linux only, where LibUltraShip reads `$SHIP_HOME`. |
-| `dev_match_window_sixty`, `..._sixty_same_match`, `..._detects_thirty` | At 60 pictures a second (`--frame-rate 60`), a picture halfway between every two frames, nine in ten of them blended, and the two matches write the same log as without a window. At 30 the check must fail. |
+| `dev_match_window_sixty`, `..._sixty_same_match`, `..._detects_thirty` | At 60 pictures a second (`--frame-rate 60`), a picture halfway between every two frames, nine in ten of them blended, and the two matches write the same log as without a window. At 30 the check must fail. On Windows too, where LibUltraShip draws with DirectX 11. |
 | `dev_match_window_sixty_setting`, `..._detects_setting_30` | F1's Frame rate at 60, from a settings file of its own (in `$SHIP_HOME`), at the N64's speed for ten seconds: the halfway pictures, 60 retraces a second within 1%, as at 30, and the clock never started again. The setting at 30 must fail the check. Linux only, and not in the asan build. |
-| `dev_match_window_pause`, `..._detects_no_pause` | The Match Inspector's `step 100` lets the match run 100 frames, then holds it while the program goes on; asked to end then, it ends with exit code 0. Without the pause the check must fail. |
+| `dev_match_window_pause`, `..._detects_no_pause` | The Match Inspector's `step 100` lets the match run 100 frames, then holds it while the program goes on; asked to end then, it ends with exit code 0. Without the pause the check must fail. Linux only: the check asks the program to end by a signal (SIGTERM), and on Windows Python's `send_signal` ends it at once (TerminateProcess). |
 | `dev_match_window_hold`, `..._detects_hang` | A window held for 12 seconds does not set off the check for a hang. A game that stands still for as long does. |
-| `dev_match_window_close`, `..._detects_no_close` | Closing the window ends the program with exit code 0. A program without a window must fail the check. |
-| `dev_match_window_all_cores`, `..._detects_one_core`, `..._headless_one_core` | Every thread may use every core in a window, and not without one. |
+| `dev_match_window_close`, `..._detects_no_close` | Closing the window ends the program with exit code 0. A program without a window must fail the check. Linux only (a signal closes it). |
+| `dev_match_window_all_cores`, `..._detects_one_core`, `..._headless_one_core` | Every thread may use every core in a window, and not without one. Linux only. |
 | `dev_match_window_capture`, `..._detects_white`, `..._detects_no_frame`, `..._detects_list` | Captured frames: the same lists with and without a window, and pictures that show something. The first frame, which is white, must fail. So must a frame that never comes, and a wrong list. |
-| `dev_match_window_crash` | The crash report also works with a window. |
+| `dev_match_window_crash` | The crash report also works with a window. Linux only, and not in the asan build. |
 | `dev_match_window_no_screen`, `..._detects_no_archive` | Without a screen the program says so and ends with 77, as on a machine without a screen or without OpenGL, where CTest lists the window tests as skipped. A fault of the program's own, a missing `f3d.o2r`, must fail instead. |
 
 The window tests show no window: SDL draws out of sight (`SDL_VIDEO_DRIVER=offscreen`). A test gives the Match
@@ -922,9 +922,11 @@ Turnbuckle Dive's way):
    - Windows, a console (a double-click, which opens the program's console window beside the game as in v0.0.1; a
      terminal; Visual Studio 2022): `final-mutiny.exe` is a console program in every build. stdout and stderr go into
      a pipe, and a thread of the log's copies what comes out of it to the file and to the console, so the console shows
-     the lines as they are printed. A crash report first stops the thread and copies what is still in the pipe, so the
-     lines printed before the crash come before the report. Closing the console window ends the game, as Windows ends
-     any console program then.
+     the lines as they are printed. A crash report first stops the thread and copies what is still in the pipe into
+     the file, so the lines printed before the crash come before the report; then it writes the report to the error
+     log and the console log, and only then to the console, which gets those last lines first. A console can hold
+     its writers back (a selection in its window, or Pause), and the report still reaches both files then. Closing the
+     console window ends the game, as Windows ends any console program then.
    - Windows, started without a console of its own (no standard output at all): stdout and stderr go into the file.
    - Windows, stdout a pipe or a file (the tests, a redirect): the output is left as it is; the file gets its header and
      a crash report, and not the lines printed before it opened either.
@@ -956,8 +958,11 @@ for Linux: elsewhere it is skipped (77), and the Windows player's launch is chec
 message without a ROM). The test `console_log` (`tests/console_log/main.c`, no ROM) checks each way of copying the
 output into the file on its own system, Linux's tee, and Windows' redirect and console tee, that the lines printed
 before the log opened come right after its header, and that a crash report comes after every line printed before it,
-with its control `console_log_no-copy`; on Windows, `windows_subsystem` (`tests/windows_subsystem/check.py`) checks that
-`final-mutiny.exe` and the developer programs are console programs in every build, with its controls
+also in the console log and the error log while the console holds its writers back (a pipe that nobody reads until the
+test lets it go), with its controls `console_log_no-copy` and `console_log_console-first` (the old order, the console
+before the files, planted: the held console keeps the report out of the files); on Windows, `windows_subsystem`
+(`tests/windows_subsystem/check.py`) checks that `final-mutiny.exe` and the developer programs are console programs in
+every build, with its controls
 `windows_subsystem_wrong` (a GUI `final-mutiny.exe` expected) and `windows_subsystem_planted-gui` (a copy of
 `final-mutiny.exe` made a GUI program).
 
@@ -984,7 +989,7 @@ What it does (`src/dev/dev_boot.c`):
 
 - In a window, the splash screen comes first, in place of the legal screen and the THQ and JAKKS logos, unless
   `--no-splash` is given or F1's Boot setting says otherwise; runs with logs, pad files, pad scripts, random buttons,
-  `--capture` or `--full-speed` leave it out ([below](#the-splash-screen)).
+  `--capture`, `--full-speed` or `--window-commands` leave it out ([below](#the-splash-screen)).
 - The main loop loads overlay 1 into slot 1 and overlay 2 into slot 2 and runs overlay 1's entry, which runs overlay 2's
   screens. `src/overlay.c` gives each overlay its variables at its load and remembers which overlay each slot holds;
   `func_800007AC` asks it which entry to call (the decompilation's `port_loaded_overlay`).
@@ -1146,8 +1151,8 @@ PC runs some 32 frames behind the N64 by then, so a fix of that timing gap would
 **When there is none.** Besides the setting and `--no-splash`, the boot leaves the splash out of every run that a test
 or a comparison makes, so that their runs stay as they were: without a window, with a pad script, a replayed or
 recorded pad file or random buttons (Turnbuckle Dive's conditions are a window, the setting, no pad script and no
-replay), with `--capture`, at `--full-speed`, with a resource, seed, sound or hand-over log, and in the player's launch
-with `--frames`.
+replay), with `--capture`, at `--full-speed`, with `--window-commands`, with a resource, seed, sound or hand-over log,
+and in the player's launch with `--frames`.
 
 **The tests.** `dev_boot_logos_end` (`--logos-check`, for the tests) checks at the last task of frames 318 and 319 that
 319 is the first frame with the Asmik Ace logo whole, in the opening's first scene, with the JAKKS logo gone; its
@@ -1158,9 +1163,9 @@ its control `splash_faces_shifted` expects other hues. `tests/dev_boot/splash.py
 splash (`--force-splash`, for the tests, turns it on in a run that leaves it out) and without it, and checks that the
 window showed 318 pictures fewer and that the overlay loads, the seed log, the error log and the save file are the
 same; `dev_boot_splash_picture` saves the splash's frame 147 (`--splash-picture FILE`, for the tests) and looks for the
-red top, a recoloured side and the gold name; `dev_boot_splash_setting` checks the setting's default, `gBootScreen` 0
-and `--no-splash`; `dev_boot_splash_closed` closes the window one second into the splash. Each has a control that must
-fail.
+red top, a recoloured side and the gold name; `dev_boot_splash_setting` checks the setting's default, `gBootScreen` 0,
+`--no-splash` and `--window-commands`; `dev_boot_splash_closed` closes the window one second into the splash. Each has
+a control that must fail.
 
 ### The save file
 
