@@ -325,6 +325,13 @@ jobs:
           (4:3, black bars at the sides). The Deck's own controls play controller 1, no keyboard needed; quit with the
           Steam button, "Exit game". Your save is kept when the game quits that way.
 
+          **In the game:** F1 opens a menu bar with the controls (Input Editor), the graphics settings (fullscreen,
+          VSync, 30 or 60 pictures a second, internal resolution, anti-aliasing, texture filter), the Match Inspector
+          (F5 to F8: show it, pause, step and slow a match), the Sound Player, and Boot: the port's splash screen,
+          Kane's mask on a turning cube in place of the legal screen and the THQ and JAKKS logos, or the original's
+          logos. No game pad button opens it; on a Steam Deck in Game Mode, give a spare button (a back grip, say) the
+          keyboard's F1 in Steam's controller layout for the game.
+
           The AppImage needs a Linux system with glibc 2.39 or newer (SteamOS 3.7 and later, Ubuntu 24.04, Fedora 40,
           Debian 13, Arch). THIRD-PARTY-NOTICES.txt inside it, and in the zip, gives the licences: the program as a
           whole is under the GPL-3.0, and its source is in the two repositories at the commits below. To read the

@@ -2,7 +2,7 @@
 cmake_minimum_required(VERSION 3.25)
 
 project(final-mutiny
-    VERSION 0.0.1
+    VERSION 0.0.2
     DESCRIPTION "Native PC port of No Mercy (Nintendo 64) built on LibUltraShip"
     LANGUAGES C CXX)
 
