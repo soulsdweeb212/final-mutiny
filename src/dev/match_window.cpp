@@ -26,6 +26,11 @@
 // N64's Z. The tests' runs, at full speed or saving pictures, start with the graphics settings' starting values and
 // leave the settings file as it was, so that a player's choices never reach a test's pictures.
 //
+// ---- The Match Inspector ----
+// A program that has the game's code gives the window a reader of it (MatchWindowOptions.read_men), and F1's Debug menu
+// then has the Match Inspector (src/dev/match_inspector.h). Its pause holds the frame in match_window_task as the Gfx
+// Debugger does, and its slow motion makes the retraces come slower (src/dev/retrace_clock.h).
+//
 // ---- The controllers ----
 // LibUltraShip's control deck reads the keyboard and the game pads, each pad on a port of its own (src/pad_ports.h).
 // The game's Rumble Pak motors (src/game_sdk.c) start and stop the rumble of the pad on the controller's port. While
@@ -40,12 +45,14 @@
 #include <cstdio>
 #include <cstring>
 #include <string>
+#include <vector>
 
 #include <SDL3/SDL.h>
 #include <imgui.h>
 
 #include "context.h"
 #include "debug.h"
+#include "dev/match_inspector.h"
 #include "dev/retrace_clock.h"
 #include "fast/Fast3dWindow.h"
 #include "fast/debug/GfxDebugger.h"
@@ -58,6 +65,7 @@
 #include "libultraship/window/gui/InputEditorWindow.h"
 #include "pad_ports.h"
 #include "ship/core/Context.h"
+#include "ship/debug/Console.h"
 
 namespace {
 
@@ -211,7 +219,12 @@ extern "C" int match_window_open(const MatchWindowOptions* options) {
     const char* inputEditor = "Input Editor";
     lus.window->GetGui()->AddGuiWindow(std::make_shared<LUS::InputEditorWindow>(
         "gInputEditorShown", inputEditor, lus.ctx->GetChildren().GetFirst<LUS::ControlDeck>(), lus.window));
-    fm::AddDebugMenu(lus.window, {}, { inputEditor }, {}, DrawSettings);
+    std::vector<std::string> debugWindows;
+    if (options->read_men != nullptr) {
+        fm::AddMatchInspector(lus.window, options->read_men);
+        debugWindows.push_back(fm::kMatchInspectorWindow);
+    }
+    fm::AddDebugMenu(lus.window, debugWindows, { inputEditor }, {}, DrawSettings);
     game_sdk_set_rumble(RumblePad);
     ChooseVsync();
     return 1;
@@ -240,9 +253,11 @@ extern "C" int match_window_task(const GameSdkTask* task, const char* picture) {
             ok = SavePicture(picture);
         }
         auto debugger = sWindow->lus.window->GetGfxDebugger();
-        const bool held = debugger != nullptr && debugger->IsDebuggingRequested();
-        game_sdk_hold_rumble(held);
+        const bool debugging = debugger != nullptr && debugger->IsDebuggingRequested();
+        game_sdk_hold_rumble(debugging);
         fm::HoldForGfxDebugger(sWindow->lus.window, list);
+        game_sdk_hold_rumble(fm::MatchInspectorHolds());
+        fm::HoldWhilePaused(sWindow->lus.window, list);
         game_sdk_hold_rumble(0);
     }
     sWindow->frame.Clear();
@@ -283,6 +298,7 @@ extern "C" void match_window_retrace(void) {
 
     sWindow->lus.window->HandleEvents();
     if (!sWindow->options.full_speed) {
+        sWindow->clock.slow = fm::MatchInspectorSlowMotion();
         const uint64_t now = Now();
         const uint64_t due = retrace_clock_next(&sWindow->clock, now);
 
@@ -303,6 +319,24 @@ extern "C" int match_window_app_path(const char* name, char* path, size_t size) 
         return 0;
     }
     std::memcpy(path, found.c_str(), found.size() + 1);
+    return 1;
+}
+
+extern "C" int match_window_command(const char* command) {
+    auto console = sWindow->lus.ctx->GetChildren().GetFirst<Ship::Console>();
+    const std::string text = command;
+    const std::string name = text.substr(0, text.find(' '));
+
+    if (console == nullptr || !console->HasCommand(name)) {
+        std::printf("dev-match: the window's console has no command \"%s\"\n", name.c_str());
+        return 0;
+    }
+    std::string output;
+    const int32_t result = console->Run(text, &output);
+    if (result != 0) {
+        std::printf("dev-match: the window's command \"%s\" failed: %s\n", command, output.c_str());
+        return 0;
+    }
     return 1;
 }
 
@@ -327,6 +361,12 @@ extern "C" void match_window_close(void) {
                     "drawing (at most %.1f)\n",
                     (double)sWindow->game.sum / pictures / ms, (double)sWindow->game.longest / ms,
                     (double)sWindow->drawing.sum / pictures / ms, (double)sWindow->drawing.longest / ms);
+    }
+    const uint32_t inspectorPictures = fm::MatchInspectorPicturesShown();
+    if (inspectorPictures != 0) {
+        const uint32_t inMatch = fm::MatchInspectorPicturesInMatch();
+        std::printf("dev-match: window: the Match Inspector showed in %u pictures, %u of them in a match\n",
+                    inspectorPictures, inMatch);
     }
     // The game's motors are let go first, so that none is started again; StopLibUltraShip stops the pads.
     game_sdk_set_rumble_paks(0);

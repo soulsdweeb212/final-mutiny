@@ -59,7 +59,7 @@ fm_strict(fm_boot_vars)
 # The program: src/main.c with FM_BOOT, which runs the player's launch and --dev-boot. Its own objects come before every
 # library, so the link takes the variables from fm_boot_vars and never looks for them elsewhere.
 add_executable(final-mutiny src/main.c src/dev/dev_boot.c src/dev/dev_pads.c src/dev/frame_capture.c
-    src/dev/hand_over.c
+    src/dev/hand_over.c src/dev/man_records.c
     $<TARGET_OBJECTS:fm_match_game> $<TARGET_OBJECTS:fm_boot_game>
     $<TARGET_OBJECTS:fm_boot_vars>)
 fm_strict(final-mutiny)

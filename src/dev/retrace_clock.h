@@ -26,11 +26,16 @@ typedef struct {
     uint64_t count;    /* how many have come since then */
     int running;
     uint32_t restarts; /* how often it started again because the game was too far behind */
+    /* The slow motion, which the caller sets (the Match Inspector, src/dev/match_inspector.h): each retrace takes this
+     * many times as long. 0 and 1 are the normal speed. */
+    uint32_t slow;
+    uint32_t counted_slow; /* the slow motion that count was counted at */
 } RetraceClock;
 
 /* Takes the next retrace. now is the time in nanoseconds, from any moment on, and never goes back. Returns the moment
  * the retrace is due: the caller waits until then, and not at all when it has passed. The first one is due a 60th of a
- * second after the call. */
+ * second after the call (times clock->slow). When clock->slow has changed, the counting starts again from the moment
+ * the last retrace was due, without counting it as a restart. */
 uint64_t retrace_clock_next(RetraceClock *clock, uint64_t now);
 
 #ifdef __cplusplus

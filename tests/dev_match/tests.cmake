@@ -197,11 +197,37 @@ if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
     # Closing the window ends the program. The control is a program without a window, which the signal kills.
     dev_match_window(close ${look} close ${log}_close ${window})
     dev_match_window(detects_no_close ${expect} 1 "FAIL: exit code -15" ${look} close ${log}_close ${match})
+
+    # The Match Inspector (src/dev/match_inspector.h), shown by a settings file of its own in $SHIP_HOME, which
+    # LibUltraShip reads on Linux only: it shows in every picture and reads the match in each, and the two matches' log
+    # is the same as without a window, so it only reads. The control is a settings file that does not show it.
+    dev_match_window(inspector ${look} inspector ${log}_inspector ${window} --full-speed --match-file ${twice})
+    set_tests_properties(dev_match_window_inspector PROPERTIES FIXTURES_SETUP dev_match_window_inspector)
+    dev_match_window(inspector_same_match ${compare} ${log}_a.log ${log}_inspector/match.log)
+    set_tests_properties(dev_match_window_inspector_same_match PROPERTIES
+        FIXTURES_REQUIRED "dev_match_logs;dev_match_window_inspector")
+    dev_match_window(detects_hidden_inspector ${expect} 1 "FAIL: the Match Inspector showed in every picture" ${look}
+                                              inspector-hidden ${log}_inspector_hidden ${window} --full-speed
+                                              --stop-after 30)
+    # Its pause: the step command lets the match run 100 frames, then holds it until the program is asked to end. The
+    # control does not pause, so the match runs on to its end.
+    dev_match_window(pause ${look} pause ${log}_pause ${window} --window-command "step 100" --stop-after 400)
+    dev_match_window(detects_no_pause ${expect} 1 "FAIL: the match holds at frame" ${look} pause ${log}_pause
+                                      ${window} --window-command "slowmo 1" --stop-after 150)
+    if(FM_SANITIZE)
+        set_tests_properties(dev_match_window_inspector PROPERTIES TIMEOUT 80)
+    endif()
     if(NOT FM_SANITIZE)
         # The N64's speed, for ten seconds (the sanitizers make the drawing too slow for it). The control does not wait.
         dev_match_window(speed ${look} speed ${log}_speed ${window} --stop-after 300)
         dev_match_window(detects_full_speed ${expect} 1 "FAIL: the speed is 60 retraces a second" ${look} speed
                                             ${log}_speed ${window} --stop-after 300 --full-speed)
+        # The Match Inspector's slow motion 2, for ten seconds: 30 retraces a second. The control is the normal speed.
+        dev_match_window(slow_motion ${look} slow-motion ${log}_slow ${window} --stop-after 150
+                                     --window-command "slowmo 2")
+        dev_match_window(detects_normal_speed ${expect} 1 "FAIL: the speed is 30 retraces a second" ${look}
+                                              slow-motion ${log}_slow ${window} --stop-after 150
+                                              --window-command "slowmo 1")
         # The program's own crash report, with the functions, also with a window.
         dev_match_window(crash ${expect} -11 "Where: frame 101, " ${window} --full-speed --fault crash)
     endif()

@@ -23,10 +23,11 @@ extern "C" {
 namespace {
 
 std::shared_ptr<Ship::AudioPlayer> sPlayer;
+bool sMuted = false; // set and read on the game's thread, which makes the sound
 
 void PlaySubFrame(void* context, const int16_t* samples, int frames) {
     (void)context;
-    if (sPlayer == nullptr || !sPlayer->IsInitialized()) {
+    if (sMuted || sPlayer == nullptr || !sPlayer->IsInitialized()) {
         return;
     }
     const int32_t queued = sPlayer->Buffered();
@@ -62,6 +63,10 @@ bool OpenSoundOutput(const std::shared_ptr<Ship::Context>& ctx) {
 void CloseSoundOutput() {
     sound_set_output(nullptr, nullptr);
     sPlayer = nullptr;
+}
+
+void MuteSoundOutput(bool muted) {
+    sMuted = muted;
 }
 
 } // namespace fm

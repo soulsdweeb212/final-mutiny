@@ -224,10 +224,11 @@ After a longer stop, such as a window that is held, the game goes on at its norm
 up.
 
 **In the window.** F1 shows and hides the menu bar (`src/debug.cpp`, Turnbuckle Dive's). Its Settings menu opens the
-Input Editor (below) and the graphics settings ([below](#graphics-settings)); its Debug menu LibUltraShip's Console,
-Stats and Gfx Debugger, as in the asset viewer ([VIEWER.md](VIEWER.md)). An Enhancements menu, for what the port adds
-to the game, shows once it has something in it. Quit, at the right end, ends the program, as does closing the window
-or Ctrl+C in the terminal. The program then ends with exit code 0 if no check has failed. The
+Input Editor (below) and the graphics settings ([below](#graphics-settings)); its Debug menu the Match Inspector
+([below](#the-match-inspector)) and LibUltraShip's Console, Stats and Gfx Debugger, as in the asset viewer
+([VIEWER.md](VIEWER.md)). An Enhancements menu, for what the port adds to the game, shows once it has something in it.
+Quit, at the right end, ends the program, as does closing the window or Ctrl+C in the terminal. The program then ends
+with exit code 0 if no check has failed. The
 window's settings (`final-mutiny.cfg.json`) and LibUltraShip's log (`logs/final-mutiny.log`) lie beside the program;
 in the player's launch that log is the console log ([below](#the-players-launch)).
 
@@ -281,6 +282,77 @@ More details:
   and that no file of `src` turns on the controller navigation (above); `graphics_settings_window` and
   `graphics_settings_window_test-run` start the window with such a file and check what Fast3D draws with, and that
   LibUltraShip reads the navigation as off.
+
+### The Match Inspector
+
+F1, Debug, Match Inspector shows the match as data: the four men in a table, the match's own values and a map of the
+ring from above. It can also pause the game, run it a frame at a time and slow it down (`src/dev/match_inspector.cpp`,
+adapted from Turnbuckle Dive's). It is in both programs that show the game, `final-mutiny-match --dev-match` and the
+player's `final-mutiny`, where the table fills whenever a match is played: the attract demo, an exhibition, a
+championship. Elsewhere it says that there is no match, and its pause and step still work.
+
+| Key | What it does |
+| :-- | :-- |
+| F5 | Shows or hides the inspector. |
+| F6 | Pauses or resumes the game. "PAUSED" shows at the top left while it is paused. |
+| F7 | Runs one frame, then pauses. |
+| F8 | Changes the slow motion: each retrace takes 1, 2, 4 or 8 times as long, then back to 1. |
+
+The keys are the keyboard's only, and work with the inspector hidden too. No game pad button opens or drives it: on a
+Steam Deck, open it from F1 ([above](#a-match-in-a-window)) and use its buttons. The same three actions are buttons at
+the top of the inspector, with the slow motion beside them (`x1`, `x2`...), and commands of LibUltraShip's Console (F1,
+Debug, Console): `pause`, `step` or `step 10` (that many frames, then pause), and `slowmo 4` (1 to 16; 1 is the normal
+speed). Whether the inspector shows is saved in the settings file (`gMatchInspectorShown`); the pause and the slow
+motion are not, so each start is at the normal speed.
+
+**What it shows.** The top line has the game's frame since the program started, the match's frame (`D_80144CAC`), its
+phase (`D_801591FC`: 0 and 1 the start, 2 the match, 3 the decision, 4 decided) and the seed of the random numbers
+(`D_80053780`). The next has how many men the match has (`D_80158F10`), the match's flags (`D_80097EC0`: 0x1000
+singles, 0x20C0 a tag team match, 0x4000 one man after another...), the ring or backstage area (`D_80159628`) and the
+game's pause menu, when it is open (`D_80151EDC`, `D_80151EDE`). The table has a column for each of the four men,
+from their records `D_80159990` (`src/dev/man_record.h` lays the record out; `tools/gdb/man.py` shows the same in
+gdb, except that its place is the body's, +0x120); an empty place stays blank:
+
+| Row | What it shows | Offset |
+| :-- | :-- | :-- |
+| wrestler | the wrestler's id (1 The Rock, 2 Steve Austin...) | +0xA0 |
+| plays | the computer or a player; a referee, a manager or run-in, the other team | +0xE9 |
+| state, step | the state in hexadecimal, with a name for the few that are identified (`src/dev/man_states.h`), and the step in it | +0x14, +0x18 |
+| animation, frames left | the animation's id in hexadecimal and its frame; the frames it has left | +0xA6, +0xA4, +0xA2 |
+| x y z | where he stands; y is 90 on the mat, and the ring's corners are at x and z of 230 and -230 | +0xFC |
+| angle | the way he faces, from 0 to 0xFFF (the game counts a full turn as 0x1000), and in degrees | +0x10C |
+| place | in the ring or on the apron; other values in hexadecimal | +0x82 |
+| health | health over its upper limit, both 255 at the start | +0xAA, +0xAC |
+| spirit | the meter, or SPECIAL and its amount while that is on | +0xAE, +0xB0, +0xEE |
+| body | five values that start at 50 and fall with hits; which part is which is not known | +0x2C4 |
+| opponent, distance, partner | the opponent's number and the distance to him; the partner's number (his own in singles) | +0x08, +0x2B8, +0x0C |
+| held by, 2nd attacker | marked "(inferred)": the record's first two numbers, taken to be these from Turnbuckle Dive's game, where they come in the same order. A grapple in a match will prove or disprove it. | +0x00, +0x04 |
+
+The map shows x to the right and z up, from -460 to 460, with the ring's inside (-230 to 230) lighter. Each man is a
+dot in the colour of his column, with a line where he faces. Which way angle 0 faces is not established: the line
+takes Turnbuckle Dive's, 0 towards z and 0x400 towards x (inferred). Backstage the map still shows the ring.
+
+**How it works.** The window draws in the hook of the frame's last graphics task, on the game's thread, while the
+game's own threads stand still (`src/game_sdk.h`). So the records do not change while the inspector reads them, and it
+only reads: a match with the inspector showing writes the same log as without it. The window's code is built without
+the game's (CI builds it alone), so it reads the game through a function that the programs give it
+(`man_records_read` in `src/dev/man_records.c`, `MatchWindowOptions.read_men`). Outside overlay 4 the records still hold
+the last match's values, so the reader then gives nothing but the frame.
+
+- **The pause** keeps the game in that hook: the window draws the same frame again and again, as the Gfx Debugger
+  does when it holds a frame (and the Gfx Debugger still works while it is paused). The game's memory, which the frame's
+  drawing commands point into, stays as it is, no retrace comes and the pads are not read, so the game and its sound
+  stand still, and the pads do not rumble. After the pause the retraces' clock starts again from that moment, as after
+  any long stop ([above](#a-match-in-a-window)), so the game does not race to catch up. A step lets the asked number of
+  frames run, then holds the next one.
+- **The slow motion** makes each retrace take that many times as long (`RetraceClock.slow` in
+  `src/dev/retrace_clock.h`). The game still counts one retrace at a time, so it plays exactly as at the normal speed,
+  only slower. Its sound is muted meanwhile (`fm::MuteSoundOutput` in `src/audio/sound_output.h`): the synthesizer and
+  the music go on as before, but make too little sound a second to play without breaks. At full speed (the tests'
+  `--full-speed`) there is no clock to slow.
+
+Not brought over from Turnbuckle Dive: its draw switches and draw order, which belong to Revenge's scene system, its
+Player Console, and Reset, which Final Mutiny does not have.
 
 ### Playing with a game pad or the keyboard
 
@@ -626,6 +698,9 @@ CTest lists them as skipped.
 | `dev_match_window_kinds` | A short match of each kind in the window. |
 | `dev_match_window_plugged`, `..._detects_plugged` | With one player the window tells the game which controllers are plugged in: the keyboard's controller 1, not all four. Without a player the game keeps all four. |
 | `dev_match_window_speed`, `..._detects_full_speed` | Ten seconds of a match at 60 retraces a second, within 1%. With `--full-speed` the check must fail. Not in the asan build, which is too slow for it. |
+| `dev_match_window_slow_motion`, `..._detects_normal_speed` | The Match Inspector's slow motion 2 gives 30 retraces a second, within 1%; at 1 the check must fail. Not in the asan build. |
+| `dev_match_window_inspector`, `..._inspector_same_match`, `..._detects_hidden_inspector` | With a settings file of its own (in `$SHIP_HOME`) that shows the Match Inspector, it shows in every picture and reads the match in each, and the two matches write the same log as without a window. A settings file that does not show it must fail the check. Linux only, where LibUltraShip reads `$SHIP_HOME`. |
+| `dev_match_window_pause`, `..._detects_no_pause` | The Match Inspector's `step 100` lets the match run 100 frames, then holds it while the program goes on; asked to end then, it ends with exit code 0. Without the pause the check must fail. |
 | `dev_match_window_hold`, `..._detects_hang` | A window held for 12 seconds does not set off the check for a hang. A game that stands still for as long does. |
 | `dev_match_window_close`, `..._detects_no_close` | Closing the window ends the program with exit code 0. A program without a window must fail the check. |
 | `dev_match_window_all_cores`, `..._detects_one_core`, `..._headless_one_core` | Every thread may use every core in a window, and not without one. |
@@ -633,15 +708,18 @@ CTest lists them as skipped.
 | `dev_match_window_crash` | The crash report also works with a window. |
 | `dev_match_window_no_screen`, `..._detects_no_archive` | Without a screen the program says so and ends with 77, as on a machine without a screen or without OpenGL, where CTest lists the window tests as skipped. A fault of the program's own, a missing `f3d.o2r`, must fail instead. |
 
-The window tests show no window: SDL draws out of sight (`SDL_VIDEO_DRIVER=offscreen`). They make no sound either:
+The window tests show no window: SDL draws out of sight (`SDL_VIDEO_DRIVER=offscreen`). A test gives the Match
+Inspector's commands with `--window-command`, for the tests only, which runs one command of the window's console when
+the window opens. They make no sound either:
 they set `SDL_AUDIO_DRIVER=dummy`, as CI and the Windows host build do, which only LibUltraShip's SDL sound player
 obeys. So whenever `SDL_AUDIO_DRIVER` is set, `StartLibUltraShip` (`src/context.cpp`) starts the SDL player, on
 Windows too, where LibUltraShip would otherwise play through WASAPI, and leaves the settings file naming the player
 it named before (`Window.AudioBackend`, or none); a player who never sets the variable gets LibUltraShip's own
 choice. The test `sound_backend` checks it. The window tests that run at full speed or capture frames also start
 with the graphics settings' starting values ([above](#graphics-settings)), whatever the build folder's settings file
-holds. `tests/dev_match/window.py` makes those checks that look at the program from outside. Three tests need no ROM:
-`retrace_clock` runs the clock with a time of its own, on displays of several refresh rates, `frame_chain` chains
+holds. `tests/dev_match/window.py` makes those checks that look at the program from outside. Four tests need no ROM:
+`retrace_clock` runs the clock with a time of its own, on displays of several refresh rates and in slow motion,
+`man_records` reads made-up men's records as the Match Inspector does, `frame_chain` chains
 made-up lists, and `frame_capture` captures made-up lists, among them broken ones that it must refuse: one that leads
 into a segment that is not set, and one that never ends.
 

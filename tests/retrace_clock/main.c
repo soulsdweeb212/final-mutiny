@@ -5,12 +5,16 @@
  * - the game gets 60 retraces a second, whatever the display's refresh rate is, also when a frame takes up to 30
  *   milliseconds of work, and after three hours;
  * - a frame that is late by less than 100 milliseconds is made up for;
- * - after a stop of ten seconds the game goes on at its speed and does not run fast to catch up.
+ * - after a stop of ten seconds the game goes on at its speed and does not run fast to catch up;
+ * - in the Match Inspector's slow motion (RetraceClock.slow) the retraces come that many times slower, from the moment
+ *   it changes on, without a restart or a rush, and the normal speed is back after it; slow 0 and 1 give the same
+ *   moments.
  *
  * retrace_clock FAULT plants a fault, which the test must report:
  *     no-wait  the program does not wait for the retraces
  *     drift    each retrace is counted from the one before, when it came, and not from the clock's start
- *     catch-up the clock does not start again after a long stop */
+ *     catch-up the clock does not start again after a long stop
+ *     not-slow the program does not give the clock the slow motion */
 #include <stdint.h>
 #include <stdio.h>
 #include <string.h>
@@ -87,6 +91,41 @@ static int near(double value, double wanted) {
     return value > wanted * 0.999 && value < wanted * 1.001;
 }
 
+/* The Match Inspector's slow motion, switched on and off while the game runs. */
+static void check_slow_motion(void) {
+    RetraceClock normal;
+    RetraceClock zero;
+    int same = 1;
+    double got;
+    char what[128];
+    uint64_t now;
+    Run r;
+
+    memset(&r, 0, sizeof(r));
+    speed(&r, 300, 5 * MS, 5 * MS);
+    r.clock.slow = fault("not-slow") ? 1 : 2;
+    got = speed(&r, 300, 5 * MS, 5 * MS);
+    snprintf(what, sizeof(what), "30 retraces a second in slow motion 2: %.3f", got);
+    check(near(got, 30.0) && r.clock.restarts == 0, what);
+    r.clock.slow = fault("not-slow") ? 1 : 8;
+    got = speed(&r, 100, 5 * MS, 30 * MS);
+    snprintf(what, sizeof(what), "7.5 retraces a second in slow motion 8: %.3f", got);
+    check(near(got, 7.5) && r.clock.restarts == 0, what);
+    r.clock.slow = 1;
+    got = speed(&r, 300, 5 * MS, 5 * MS);
+    snprintf(what, sizeof(what), "60 a second again after the slow motion: %.3f, %u restarts", got, r.clock.restarts);
+    check(near(got, 60.0) && r.clock.restarts == 0, what);
+
+    /* slow 0, a clock that was never given one, and slow 1 give the same moments. */
+    memset(&normal, 0, sizeof(normal));
+    memset(&zero, 0, sizeof(zero));
+    normal.slow = 1;
+    for (now = 0; now < 100 * (uint64_t)SECOND; now += SECOND / 61) {
+        same &= retrace_clock_next(&normal, now) == retrace_clock_next(&zero, now);
+    }
+    check(same, "slow motion 0 and 1 give the same moments for 100 seconds");
+}
+
 int main(int argc, char **argv) {
     static const uint32_t rates[] = { 0, 50, 60, 75, 120, 144, 165 };
     Run r;
@@ -130,5 +169,7 @@ int main(int argc, char **argv) {
     got = speed(&r, 300, 50 * MS, 50 * MS);
     snprintf(what, sizeof(what), "frames that all take 50 milliseconds: %.1f retraces a second", got);
     check(got > 37.0 && got < 41.0, what);
+
+    check_slow_motion();
     return g_failed;
 }

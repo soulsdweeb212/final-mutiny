@@ -298,8 +298,8 @@ if(FM_GAME_CODE)
         # The match's game files (src/dev/dev_match.c). The game's ROM loader is among those files, so it must not link
         # fm_resources as well, only the code that calls the loader.
         target_sources(final-mutiny-match PRIVATE src/resources.c src/dev/dev_match.c src/dev/dev_memory.c
-                                                  src/dev/dev_pads.c src/dev/frame_capture.c src/dev/match_log.c
-                                                  src/dev/match_setup.c src/dev/men_log.c)
+                                                  src/dev/dev_pads.c src/dev/frame_capture.c src/dev/man_records.c
+                                                  src/dev/match_log.c src/dev/match_setup.c src/dev/men_log.c)
         target_link_libraries(final-mutiny-match PRIVATE fm_match)
         target_compile_definitions(final-mutiny-match PRIVATE FM_GAME_CODE FM_MATCH)
     else()
@@ -425,6 +425,17 @@ if(BUILD_TESTING)
     fm_control(retrace_clock no-wait "FAIL: 60 retraces a second on a display of 60 Hz: 120")
     fm_control(retrace_clock drift "FAIL: 60 retraces a second on a display of 60 Hz: 40")
     fm_control(retrace_clock catch-up "FAIL: no rush after a stop of ten seconds: 400")
+    fm_control(retrace_clock not-slow "FAIL: 30 retraces a second in slow motion 2: 60")
+
+    # The Match Inspector's reader of the game's men (tests/man_records/main.c says what it checks), on records of the
+    # test's own: it is compiled alone, with the game's variables and the two port functions it calls given by the test.
+    # Each control plants a fault in the test's records, which the test must report.
+    add_executable(man_records tests/man_records/main.c src/dev/man_records.c)
+    target_include_directories(man_records PRIVATE src)
+    fm_strict(man_records)
+    add_test(NAME man_records COMMAND man_records)
+    fm_control(man_records shifted "FAIL: man 2's health")
+    fm_control(man_records stale "FAIL: outside a match every place is empty")
 
     # The capture of single frames (tests/frame_capture/main.c says what it checks) on display lists of the test's own,
     # into a folder of the build folder: a list that is whole, the control, and broken ones that it must refuse. It
@@ -638,14 +649,15 @@ if(FM_BUILD_HELLO)
     # What the programs that open a LibUltraShip window share: its start-up (src/context.cpp), whether OpenGL can draw
     # here (src/opengl_check.cpp), the game picture's size, matrices and read-back (src/frame.cpp), the F1 menu bar
     # (src/debug.cpp) and its graphics settings (src/graphics_settings.cpp), one picture from a frame's graphics tasks
-    # (src/frame_chain.cpp), a port of its own for each game pad and the pads' rumble (src/pad_ports.cpp) and the window
-    # of the developer match (src/dev/match_window.cpp), which CI compiles here too. PUBLIC: what links fm_window also
+    # (src/frame_chain.cpp), a port of its own for each game pad and the pads' rumble (src/pad_ports.cpp), the window
+    # of the developer match (src/dev/match_window.cpp) and its Match Inspector (src/dev/match_inspector.cpp), which CI
+    # compiles here too. PUBLIC: what links fm_window also
     # gets LibUltraShip and these settings. LibUltraShip keeps its GBI choice private; code that builds display lists
     # must use the same one. Its headers include <windows.h> on Windows, whose min and max macros would break std::min
     # and std::max. f3d_o2r: the programs open f3d.o2r, LibUltraShip's shaders, when they start.
     add_library(fm_window STATIC src/context.cpp src/frame.cpp src/opengl_check.cpp src/debug.cpp
                                  src/graphics_settings.cpp src/frame_chain.cpp src/pad_ports.cpp
-                                 src/dev/match_window.cpp src/audio/sound_output.cpp)
+                                 src/dev/match_window.cpp src/dev/match_inspector.cpp src/audio/sound_output.cpp)
     target_link_libraries(fm_window PUBLIC libultraship PRIVATE fm_core)
     target_include_directories(fm_window PUBLIC src)
     target_compile_definitions(fm_window PUBLIC F3DEX_GBI_2 $<$<PLATFORM_ID:Windows>:NOMINMAX>)

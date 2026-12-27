@@ -64,6 +64,7 @@
 #include "dev/frame_capture.h"
 #include "dev/hand_over.h"
 #ifdef FM_WINDOW
+#include "dev/man_records.h"
 #include "dev/match_window.h"
 #endif
 #include "error_log.h"
@@ -444,6 +445,7 @@ static int open_all(const DevBootOptions *options) {
         MatchWindowOptions window = { 0 };
         window.full_speed = options->full_speed;
         window.pictures = options->capture != NULL;
+        window.read_men = man_records_read;
         const int opened = match_window_open(&window);
 
         if (opened == MATCH_WINDOW_NO_SCREEN) {

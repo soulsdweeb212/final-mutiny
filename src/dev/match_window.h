@@ -7,6 +7,7 @@
 #include <stddef.h>
 #include <stdint.h>
 
+#include "dev/inspector_data.h"
 #include "game_sdk.h"
 
 #ifdef __cplusplus
@@ -16,6 +17,9 @@ extern "C" {
 typedef struct {
     int full_speed; /* 1: never wait for a retrace or for the display, for tests */
     int pictures;   /* 1: match_window_task will be asked to save pictures (Fast3D then draws at twice the size) */
+    /* The Match Inspector's reader of the game (src/dev/man_records.h), in a program that has the game's code: with it,
+     * F1's Debug menu has the Match Inspector (src/dev/match_inspector.h). NULL: no inspector. */
+    InspectorReadMen read_men;
 } MatchWindowOptions;
 
 /* What match_window_open returns when there is no screen to open the window on, or no OpenGL that can draw on it. */
@@ -26,12 +30,13 @@ typedef struct {
 int match_window_open(const MatchWindowOptions *options);
 
 /* Takes one graphics task. After the frame's last one it shows the frame, as one picture, and saves it as a PNG file
- * at picture if that is not NULL. The Gfx Debugger (F1, Debug) may then hold the frame: this returns when it lets go.
+ * at picture if that is not NULL. The Gfx Debugger (F1, Debug) or the Match Inspector's pause may then hold the frame:
+ * this returns when they let go.
  * Returns 0 after printing why if the picture could not be saved. */
 int match_window_task(const GameSdkTask *task, const char *picture);
 
-/* Waits for the next retrace, at 60 a second by a clock of its own (src/dev/retrace_clock.h), and answers the window's
- * events. */
+/* Waits for the next retrace, at 60 a second by a clock of its own (src/dev/retrace_clock.h), or slower in the Match
+ * Inspector's slow motion, and answers the window's events. */
 void match_window_retrace(void);
 
 /* The path of the file name in LibUltraShip's app folder, the folder that holds the program (or $SHIP_HOME on Linux
@@ -54,6 +59,10 @@ unsigned match_window_pads(GamePad pads[4], unsigned *rumble_paks);
 /* For tests: keeps the program in the window's code for this long, as a window does that the player drags (on Windows)
  * or whose frame the Gfx Debugger holds. */
 void match_window_hold(uint32_t milliseconds);
+
+/* For tests: runs a command of the window's console (F1, Debug, Console), such as the Match Inspector's "slowmo 2" or
+ * "step 50". Returns 0 after printing why if there is no such command or it fails. */
+int match_window_command(const char *command);
 
 /* Closes the window and prints how fast the game ran. Nothing happens if none is open. */
 void match_window_close(void);

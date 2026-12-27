@@ -242,6 +242,8 @@ static int match_option(int argc, char **argv, int *i, DevMatchOptions *match, i
         text = &match->capture_frames;
     } else if (strcmp(option, "--fault") == 0) { /* for the tests (src/dev/dev_match.c), so it is not in USAGE */
         text = &match->fault;
+    } else if (strcmp(option, "--window-command") == 0) { /* for the tests, so it is not in USAGE either */
+        text = &match->window_command;
     } else {
         return 0;
     }
@@ -265,6 +267,7 @@ static int boot_options(const DevMatchOptions *match, int players, uint32_t fram
     const int match_only = match->match_file != NULL || match->matches != 0 || match->has_seed ||
                            match->frame_cap != 0 || match->stop_after != 0 || match->match_log != NULL ||
                            match->men_log != NULL || players || match->pad_bot != 0 || match->hold != 0 ||
+                           match->window_command != NULL ||
                            (match->fault != NULL && !boot_fault);
 
     if (match_only) {

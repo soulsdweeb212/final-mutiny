@@ -10,6 +10,14 @@ CHECK:
              into the same request as the window's close button: the program says so and ends with exit code 0 within
              ten seconds.
   speed      the game gets 60 retraces a second, within 1%.
+  slow-motion  the Match Inspector's slow motion 2 (--window-command "slowmo 2"): 30 retraces a second, within 1%.
+  pause      the Match Inspector's step command (--window-command "step N") lets the match run N frames and then holds
+             it: the match log stops growing at frame N or N + 1 while the program goes on. Asked to end then, the
+             program says so and ends with exit code 0 within ten seconds.
+  inspector  the Match Inspector shows (its own settings file in FOLDER/home, given in $SHIP_HOME, says so) in every
+             picture of the run and reads the match in each, and the run's match log is the same as without it:
+             FOLDER/match.log.
+             inspector-hidden: the control, the same with a settings file that does not show it.
   capture    frames 100 and 130 are captured with the window and without one: the display lists are the same text, and
              the two pictures show something, and not the same. capture-white: the same with the frames 1 and 130.
   no-screen  where no window can open, the program says so and ends with exit code 77, which CTest reports as a skipped
@@ -135,12 +143,63 @@ def check_close(program, folder):
                                                                              time.monotonic() - start))
 
 
-def check_speed(program):
+def check_speed(program, wanted):
     code, text = run(program)
     expect(code == 0, 'exit code %d' % code)
     found = re.search(r'retraces in [\d.]+ seconds, ([\d.]+) a second', text)
     speed = float(found.group(1)) if found else 0.0
-    expect(59.4 <= speed <= 60.6, 'the speed is 60 retraces a second within 1%%: %.2f' % speed)
+    expect(wanted * 0.99 <= speed <= wanted * 1.01,
+           'the speed is %d retraces a second within 1%%: %.2f' % (wanted, speed))
+
+
+def frames_in_log(path):
+    """The frames in the match log so far: every line but the match's two first ones."""
+    with open(path) as f:
+        return sum(1 for _ in f) - 2
+
+
+def check_pause(program, folder):
+    command = program[program.index('--window-command') + 1].split()
+    steps = int(command[1]) if command[0] == 'step' else -1
+    match = Match(program, folder)
+    log = os.path.join(folder, 'match.log')
+    frames, still_since = -1, time.monotonic()
+    for _ in range(600):
+        now = frames_in_log(log)
+        if now != frames:
+            frames, still_since = now, time.monotonic()
+        elif time.monotonic() - still_since > 3.0:
+            break
+        time.sleep(0.05)
+    going = match.process.poll() is None
+    expect(going and steps <= frames <= steps + 1,
+           'the match holds at frame %d (step %d asked) for 3 seconds while the program goes on' % (frames, steps))
+    start = time.monotonic()
+    match.process.send_signal(signal.SIGTERM)
+    text = match.end()
+    expect(re.search(r'^dev-match: the window was closed in match 1, after frame \d+$', text, re.M) is not None,
+           'the program says that the window was closed')
+    expect(match.process.returncode == 0, 'exit code %d, %.1f seconds later' % (match.process.returncode,
+                                                                             time.monotonic() - start))
+
+
+def check_inspector(program, folder, shown):
+    home = os.path.join(folder, 'home')
+    os.makedirs(home)
+    with open(os.path.join(home, 'final-mutiny.cfg.json'), 'w') as f:
+        f.write('{"CVars": {"gMatchInspectorShown": 1}}\n' if shown else '{"CVars": {}}\n')
+    os.environ['SHIP_HOME'] = home
+    code, text = run(program, '--match-log', os.path.join(folder, 'match.log'))
+    expect(code == 0, 'exit code %d' % code)
+    pictures = re.search(r'^dev-match: window: (\d+) pictures;', text, re.M)
+    shown = re.search(r'^dev-match: window: the Match Inspector showed in (\d+) pictures, (\d+) of them in a match$',
+                      text, re.M)
+    expect(pictures is not None and shown is not None and shown.group(1) == pictures.group(1),
+           'the Match Inspector showed in every picture (%s of %s)' % (shown and shown.group(1),
+                                                                       pictures and pictures.group(1)))
+    expect(pictures is not None and shown is not None and shown.group(2) == pictures.group(1),
+           'the Match Inspector read the match in every picture (%s of %s)' % (shown and shown.group(2),
+                                                                               pictures and pictures.group(1)))
 
 
 def read_png(path):
@@ -218,7 +277,13 @@ def main():
     elif check == 'close':
         check_close(program, folder)
     elif check == 'speed':
-        check_speed(program)
+        check_speed(program, 60)
+    elif check == 'slow-motion':
+        check_speed(program, 30)
+    elif check == 'pause':
+        check_pause(program, folder)
+    elif check in ('inspector', 'inspector-hidden'):
+        check_inspector(program, folder, check == 'inspector')
     elif check in ('capture', 'capture-white'):
         check_capture(program, folder, 100 if check == 'capture' else 1)
     elif check == 'no-screen':
