@@ -8,6 +8,7 @@
 #include <stdint.h>
 
 #include "dev/inspector_data.h"
+#include "frame_scene.h"
 #include "game_sdk.h"
 
 #ifdef __cplusplus
@@ -28,6 +29,12 @@ typedef struct {
     /* Adds the program's own windows to F1's Enhancements menu, such as the Sound Player (src/dev/sound_player.h):
      * called once while the window opens. NULL: none. */
     void (*add_windows)(struct MatchWindowEnhancements *enhancements);
+    /* The reader of where everything 3D is (src/frame_scene.h), in a program that has the game's code: with it, F1's
+     * Settings, Graphics, Frame rate 60 draws a picture between every two of the game's frames (src/frame_blend.h).
+     * NULL: 30 pictures a second, whatever the setting. */
+    FrameSceneRead read_scene;
+    /* For tests: 60 draws those pictures whatever the setting, at full speed too; 0 follows the setting. */
+    int forced_frame_rate;
 } MatchWindowOptions;
 
 /* How the game boots (F1, Enhancements, Boot; the settings file's gBootScreen): with the original's legal screen and
@@ -43,8 +50,9 @@ typedef struct {
 int match_window_open(const MatchWindowOptions *options);
 
 /* Takes one graphics task. After the frame's last one it shows the frame, as one picture, and saves it as a PNG file
- * at picture if that is not NULL. The Gfx Debugger (F1, Debug) or the Match Inspector's pause may then hold the frame:
- * this returns when they let go.
+ * at picture if that is not NULL. At 60 pictures a second, the picture halfway from the frame before comes first, a
+ * 60th of a second before the frame's own. The Gfx Debugger (F1, Debug) or the Match Inspector's pause may then hold
+ * the frame: this returns when they let go.
  * Returns 0 after printing why if the picture could not be saved. */
 int match_window_task(const GameSdkTask *task, const char *picture);
 

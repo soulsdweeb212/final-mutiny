@@ -56,6 +56,8 @@ typedef struct {
     const char *window_commands; /* for the tests: commands of the window's console, each run after its frame has been
                                   * drawn, as "FRAME COMMAND; FRAME COMMAND", such as "700 play_song 14; 900 stop_song";
                                   * NULL: none */
+    uint32_t frame_rate;        /* for the tests: 60 pictures a second in the window whatever F1's Frame rate says,
+                                 * also at full speed (MatchWindowOptions.forced_frame_rate); 0: the setting */
 } DevBootOptions;
 
 /* The first frame of the boot after the legal screen and the THQ and JAKKS logos: the Asmik Ace logo fully shown. The

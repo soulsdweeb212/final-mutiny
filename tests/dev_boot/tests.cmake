@@ -206,4 +206,16 @@ if(FM_BUILD_HELLO AND CMAKE_SYSTEM_NAME STREQUAL "Linux")
         set_tests_properties(dev_boot_splash_${name} dev_boot_splash_${control} PROPERTIES SKIP_RETURN_CODE 77
                              TIMEOUT 600)
     endforeach()
+    # Route 1 in the window at 60 pictures a second (src/frame_blend.h), asked for by the hidden --frame-rate 60: the
+    # route check passes as it does without a window, so the game is the original's with the halfway pictures too, and
+    # the window drew them. The sanitizers make the drawing too slow for 5460 frames drawn twice.
+    if(NOT FM_SANITIZE)
+        add_test(NAME dev_boot_route_sixty COMMAND ${route} route1 ${route_dir}_sixty $<TARGET_FILE:final-mutiny>
+                                           --dev-boot 5460 --full-speed --frame-rate 60)
+        set_tests_properties(dev_boot_route_sixty PROPERTIES SKIP_RETURN_CODE 77 TIMEOUT 600
+            RESOURCE_LOCK dev_match_window
+            ENVIRONMENT "SDL_VIDEO_DRIVER=offscreen;SDL_AUDIO_DRIVER=dummy"
+            PASS_REGULAR_EXPRESSION "halfway between frames, [1-9][0-9]* of them blended.*ok: route1: the overlays"
+            FAIL_REGULAR_EXPRESSION "FAIL: ")
+    endif()
 endif()

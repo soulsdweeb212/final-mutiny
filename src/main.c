@@ -223,6 +223,16 @@ static int match_option(int argc, char **argv, int *i, DevMatchOptions *match, i
     if (strcmp(option, "--hold") == 0) { /* for the tests (src/dev/dev_match.c), so it is not in USAGE */
         return option_number(argc, argv, i, 1, &match->hold) ? 1 : -1;
     }
+    if (strcmp(option, "--frame-rate") == 0) { /* for the tests (src/frame_blend.h), so it is not in USAGE either */
+        if (!option_number(argc, argv, i, 1, &match->frame_rate)) {
+            return -1;
+        }
+        if (match->frame_rate != 30 && match->frame_rate != 60) {
+            fprintf(stderr, "--frame-rate %u: 30 or 60\n", match->frame_rate);
+            return -1;
+        }
+        return 1;
+    }
     if (strcmp(option, "--match-file") == 0) {
         text = &match->match_file;
     } else if (strcmp(option, "--match-log") == 0) {
@@ -300,6 +310,7 @@ static int boot_options(const DevMatchOptions *match, int players, uint32_t fram
     boot->capture = match->capture;
     boot->capture_frames = match->capture_frames;
     boot->random_pads = match->random_pads;
+    boot->frame_rate = match->frame_rate;
     boot->fault = boot_fault ? match->fault : NULL;
     return 1;
 }
@@ -556,6 +567,10 @@ int main(int argc, char **argv) {
         boot.window = !headless;
         boot.play = 1;
         boot.no_splash = no_splash;
+    }
+    if (match.frame_rate != 0 && (headless || (!dev_boot && !dev_match))) {
+        fprintf(stderr, "--frame-rate: for --dev-boot and --dev-match in a window\n");
+        return 1;
     }
     if (no_splash && !dev_boot && !play) {
         fprintf(stderr, "--no-splash: for the game and --dev-boot, which boot it\n");

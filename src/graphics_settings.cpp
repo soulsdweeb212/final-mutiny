@@ -12,6 +12,7 @@
 #include "fast/Fast3dWindow.h"
 #include "fast/backends/gfx_rendering_api.h"
 #include "fast/interpreter.h"
+#include "frame_blend.h"
 #include "ship/config/Config.h"
 #include "ship/config/ConsoleVariable.h"
 #include "ship/core/Context.h"
@@ -151,6 +152,29 @@ void DrawVsync(Fast::Fast3dWindow& window, Ship::ConsoleVariable& cvars) {
     }
 }
 
+// 30 or 60 pictures a second. The game's window reads it at each of the game's frames, so it takes effect at once.
+void DrawFrameRate(Fast::Fast3dWindow& window, Ship::ConsoleVariable& cvars) {
+    int rate = ValidFrameRate(cvars.GetInteger(kFrameRate, kDefaultFrameRate));
+    const uint32_t screenRate = window.GetCurrentRefreshRate();
+
+    ImGui::TextUnformatted("Frame rate");
+    ImGui::SetItemTooltip("The game makes 30 pictures a second. With 60, a picture halfway between is drawn between\n"
+                          "every two of them, so movement is smoother. The game runs at its own speed either way.\n"
+                          "60 costs twice the drawing, needs a screen that shows 60 a second, and shows each of\n"
+                          "the game's own pictures a 60th of a second later.");
+    const bool thirtyChosen = ImGui::RadioButton("30 (the game's)", &rate, kDefaultFrameRate);
+    ImGui::SameLine();
+    const bool sixtyChosen = ImGui::RadioButton("60", &rate, kSixtyFrameRate);
+    const bool slowScreen = screenRate != 0 && screenRate < kLeastScreenFor60;
+    if (rate == kSixtyFrameRate && slowScreen) {
+        ImGui::TextDisabled("This screen shows %u pictures a second, so the game stays at 30", screenRate);
+    }
+    if (thirtyChosen || sixtyChosen) {
+        cvars.SetInteger(kFrameRate, rate);
+        cvars.Save();
+    }
+}
+
 // Where there is more than one (Windows). It takes effect from the next start, which StartLibUltraShip
 // (src/context.cpp) makes with the settings file's renderer; where OpenGL cannot draw, with DirectX 11 in its place.
 void DrawRenderer(Fast::Fast3dWindow& window, Ship::Config& config) {
@@ -220,6 +244,13 @@ int ValidTextureFilter(int value) {
     return (int)Fast::FILTER_THREE_POINT;
 }
 
+int ValidFrameRate(int value) {
+    // Halfway between the two, so that a hand-edited 50 or 100 is read as the nearer one.
+    constexpr int kBetween = 45;
+
+    return value >= kBetween ? kSixtyFrameRate : kDefaultFrameRate;
+}
+
 void CheckGraphicsSettings(Ship::ConsoleVariable& cvars) {
     using Type = Ship::ConsoleVariableType;
 
@@ -237,6 +268,9 @@ void CheckGraphicsSettings(Ship::ConsoleVariable& cvars) {
     }
     if (auto filter = cvars.Get(kTextureFilter); filter != nullptr && filter->Type == Type::Integer) {
         cvars.SetInteger(kTextureFilter, ValidTextureFilter(filter->Integer));
+    }
+    if (auto rate = cvars.Get(kFrameRate); rate != nullptr && rate->Type == Type::Integer) {
+        cvars.SetInteger(kFrameRate, ValidFrameRate(rate->Integer));
     }
 }
 
@@ -280,6 +314,7 @@ void DrawGraphicsSettings(const std::shared_ptr<Fast::Fast3dWindow>& window) {
 
     DrawFullscreen(*window, *cvars);
     DrawVsync(*window, *cvars);
+    DrawFrameRate(*window, *cvars);
     ImGui::Separator();
     DrawResolution(*window, *cvars);
     DrawAntiAliasing(*window, *cvars);

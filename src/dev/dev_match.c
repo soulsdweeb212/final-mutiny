@@ -860,6 +860,8 @@ int dev_match_run(const Rom *rom, const DevMatchOptions *options) {
         window.pictures = options->capture != NULL;
         window.read_men = man_records_read;
         window.boot_menu = 0; /* the developer match has no boot */
+        window.read_scene = frame_scene_read;
+        window.forced_frame_rate = (int)options->frame_rate;
         const int opened = match_window_open(&window);
 
         if (opened == MATCH_WINDOW_NO_SCREEN) {

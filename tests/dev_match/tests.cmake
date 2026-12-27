@@ -214,8 +214,18 @@ if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
     dev_match_window(pause ${look} pause ${log}_pause ${window} --window-command "step 100" --stop-after 400)
     dev_match_window(detects_no_pause ${expect} 1 "FAIL: the match holds at frame" ${look} pause ${log}_pause
                                       ${window} --window-command "slowmo 1" --stop-after 150)
+    # 60 pictures a second (src/frame_blend.h), asked for by the hidden --frame-rate 60 at full speed: a picture halfway
+    # between every two frames, nearly all of them blended, and the two matches' log the same as without a window, so
+    # the halfway pictures change nothing in the game. The control asks for 30.
+    dev_match_window(sixty ${look} sixty ${log}_sixty ${window} --full-speed --frame-rate 60 --match-file ${twice})
+    set_tests_properties(dev_match_window_sixty PROPERTIES FIXTURES_SETUP dev_match_window_sixty)
+    dev_match_window(sixty_same_match ${compare} ${log}_a.log ${log}_sixty/match.log)
+    set_tests_properties(dev_match_window_sixty_same_match PROPERTIES
+        FIXTURES_REQUIRED "dev_match_logs;dev_match_window_sixty")
+    dev_match_window(detects_thirty ${expect} 1 "FAIL: a picture halfway between every two frames" ${look} sixty-off
+                                    ${log}_sixty_off ${window} --full-speed --frame-rate 30 --stop-after 30)
     if(FM_SANITIZE)
-        set_tests_properties(dev_match_window_inspector PROPERTIES TIMEOUT 80)
+        set_tests_properties(dev_match_window_inspector dev_match_window_sixty PROPERTIES TIMEOUT 120)
     endif()
     if(NOT FM_SANITIZE)
         # The N64's speed, for ten seconds (the sanitizers make the drawing too slow for it). The control does not wait.
@@ -228,6 +238,11 @@ if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
         dev_match_window(detects_normal_speed ${expect} 1 "FAIL: the speed is 30 retraces a second" ${look}
                                               slow-motion ${log}_slow ${window} --stop-after 150
                                               --window-command "slowmo 1")
+        # F1's Frame rate setting at 60, from a settings file of its own, at the N64's speed for ten seconds: the
+        # halfway pictures, and the game's speed the same as at 30. The control is the setting at 30.
+        dev_match_window(sixty_setting ${look} sixty-setting ${log}_sixty_setting ${window} --stop-after 300)
+        dev_match_window(detects_setting_30 ${expect} 1 "FAIL: a picture halfway between every two frames" ${look}
+                                            sixty-setting-30 ${log}_sixty_setting_30 ${window} --stop-after 60)
         # The program's own crash report, with the functions, also with a window.
         dev_match_window(crash ${expect} -11 "Where: frame 101, " ${window} --full-speed --fault crash)
     endif()

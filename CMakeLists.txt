@@ -268,6 +268,14 @@ if(FM_GAME_CODE)
     target_include_directories(fm_game_check PRIVATE src)
     add_dependencies(fm_game fm_game_check)
 
+    # The reader of where everything 3D is in a frame, for 60 pictures a second (src/frame_scene.h). It reads the game's
+    # records by their types, so it has the game's settings, plus the warnings the port's own code is held to. The two
+    # game programs link it; the window gets it as a function (MatchWindowOptions.read_scene).
+    add_library(fm_frame_scene OBJECT src/frame_scene.c)
+    fm_game_code(fm_frame_scene)
+    target_include_directories(fm_frame_scene PRIVATE src)
+    target_compile_options(fm_frame_scene PRIVATE ${FM_GAME_WARNINGS})
+
     # Our code that calls the game's loader, used by the program and the rom_loader test. WHOLE_ARCHIVE: every game
     # file in fm_game goes into each program that uses game code, even a file that nothing calls yet, so the link names
     # every function or variable that a game file needs and the build does not have yet. From a plain static library
@@ -299,7 +307,8 @@ if(FM_GAME_CODE)
         # fm_resources as well, only the code that calls the loader.
         target_sources(final-mutiny-match PRIVATE src/resources.c src/dev/dev_match.c src/dev/dev_memory.c
                                                   src/dev/dev_pads.c src/dev/frame_capture.c src/dev/man_records.c
-                                                  src/dev/match_log.c src/dev/match_setup.c src/dev/men_log.c)
+                                                  src/dev/match_log.c src/dev/match_setup.c src/dev/men_log.c
+                                                  $<TARGET_OBJECTS:fm_frame_scene>)
         target_link_libraries(final-mutiny-match PRIVATE fm_match)
         target_compile_definitions(final-mutiny-match PRIVATE FM_GAME_CODE FM_MATCH)
     else()
@@ -659,7 +668,8 @@ if(FM_BUILD_HELLO)
 
     # What the programs that open a LibUltraShip window share: its start-up (src/context.cpp), whether OpenGL can draw
     # here (src/opengl_check.cpp), the game picture's size, matrices and read-back (src/frame.cpp), the F1 menu bar
-    # (src/debug.cpp) and its graphics settings (src/graphics_settings.cpp), one picture from a frame's graphics tasks
+    # (src/debug.cpp) and its graphics settings (src/graphics_settings.cpp), the pictures between the game's frames
+    # for 60 a second (src/frame_blend.cpp), one picture from a frame's graphics tasks
     # (src/frame_chain.cpp), a port of its own for each game pad and the pads' rumble (src/pad_ports.cpp), the window
     # of the developer match (src/dev/match_window.cpp), its Match Inspector (src/dev/match_inspector.cpp) and the boot's
     # splash screen (src/splash.cpp), which CI compiles here too. PUBLIC: what links fm_window also
@@ -667,7 +677,7 @@ if(FM_BUILD_HELLO)
     # must use the same one. Its headers include <windows.h> on Windows, whose min and max macros would break std::min
     # and std::max. f3d_o2r: the programs open f3d.o2r, LibUltraShip's shaders, when they start.
     add_library(fm_window STATIC src/context.cpp src/frame.cpp src/opengl_check.cpp src/debug.cpp
-                                 src/graphics_settings.cpp src/frame_chain.cpp src/pad_ports.cpp
+                                 src/graphics_settings.cpp src/frame_blend.cpp src/frame_chain.cpp src/pad_ports.cpp
                                  src/dev/match_window.cpp src/dev/match_inspector.cpp src/splash.cpp
                                  src/audio/sound_output.cpp)
     target_link_libraries(fm_window PUBLIC libultraship PRIVATE fm_core)
@@ -846,6 +856,15 @@ if(FM_BUILD_HELLO)
         target_link_libraries(test_opengl_check PRIVATE fm_window)
         fm_strict(test_opengl_check)
         add_test(NAME opengl_check COMMAND test_opengl_check)
+
+        # The pictures between the game's frames for 60 a second (src/frame_blend.h), with frames of the test's own: no
+        # screen and no ROM needed. Each control plants a fault in those frames, which the test must report.
+        add_executable(frame_blend tests/frame_blend/main.cpp)
+        target_link_libraries(frame_blend PRIVATE fm_window)
+        fm_strict(frame_blend)
+        add_test(NAME frame_blend COMMAND frame_blend)
+        fm_control(frame_blend swapped "FAILED: none of the way")
+        fm_control(frame_blend one-overlay "FAILED: nothing is blended after another overlay loaded")
 
         # One picture from a frame's graphics tasks (src/frame_chain.h), with lists of the test's own: no screen needed.
         # Each control plants a fault, which the test must report.

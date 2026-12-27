@@ -31,6 +31,16 @@
 // then has the Match Inspector (src/dev/match_inspector.h). Its pause holds the frame in match_window_task as the Gfx
 // Debugger does, and its slow motion makes the retraces come slower (src/dev/retrace_clock.h).
 //
+// ---- 60 pictures a second ----
+// With F1's Settings, Graphics, Frame rate at 60 (src/frame_blend.h), each of the game's frames is drawn twice at its
+// last task, while the game still stands still: first halfway from the frame before, then as the game made it. Both
+// must be drawn there: once the hook returns, the game changes the vertices and lists the frame points at.
+// LibUltraShip's own pacing (kPictures) holds the frame's own picture until a 60th of a second after the halfway one,
+// so it shows that much later than at 30; the retraces' clock is not moved, so the game keeps its speed, and a frame
+// that came behind the clock is drawn once (kMostLateForHalfway). Only the frame's own picture is saved, held by the
+// Gfx Debugger or the Match Inspector's pause, or drawn in slow motion. The tests' runs at full speed or saving
+// pictures draw once, unless a test asks for 60 (MatchWindowOptions.forced_frame_rate).
+//
 // ---- The splash screen ----
 // In the program that boots the game, F1's Enhancements menu has the Boot setting (MatchWindowOptions.boot_menu): the
 // original's logos or the splash screen in their place (src/splash.h), from the next start. The developer boot shows
@@ -69,6 +79,7 @@
 #include "fast/debug/GfxDebugger.h"
 #include "fast/interpreter.h"
 #include "frame.h"
+#include "frame_blend.h"
 #include "frame_chain.h"
 #include "graphics_settings.h"
 #include "libultraship/controller/controldeck/ControlDeck.h"
@@ -85,10 +96,27 @@ namespace {
 constexpr int kWindowWidth = 640;
 constexpr int kWindowHeight = 480;
 
-// How many pictures a second LibUltraShip's own pacing lets through. It only holds while the Gfx Debugger draws one
-// frame again and again; the retraces pace the game.
+// How many pictures a second LibUltraShip's own pacing lets through. It only holds while the Gfx Debugger or the
+// Match Inspector's pause draws one frame again and again, and at 60 pictures a second between a frame's halfway
+// picture and its own; the retraces pace the game.
 constexpr int kPictures = 60;
 constexpr int kPicturesFullSpeed = 10000;
+
+// The game takes two retraces for each frame it draws; a frame that comes after more waited without drawing in between.
+constexpr uint32_t kRetracesPerFrame = 2;
+
+// The halfway picture's place between the frame before and the frame now.
+constexpr float kHalfway = 0.5f;
+
+// A frame whose last retrace came later than this behind the retraces' clock is drawn once, so that the game catches up:
+// half a retrace, in nanoseconds. Drawing twice takes a 60th of a second of the game's 30th, so a frame of heavy work
+// (as the menus' loads) would otherwise leave the game further behind with each frame, until the clock started again.
+constexpr uint64_t kMostLateForHalfway = 1000000000u / RETRACES_PER_SECOND / 2;
+
+constexpr double kNanosecondsPerMillisecond = 1e6;
+
+// The frame's own matrices: no replacement.
+const fm::Matrices kOwnMatrices;
 
 // The settings file's name for the Boot setting (match_window_boot_screen), Turnbuckle Dive's name.
 constexpr const char* kBootScreen = "gBootScreen";
@@ -118,6 +146,15 @@ struct MatchWindow {
     uint64_t lastRetrace = 0;
     Part game;    // from one picture to the next, without the waits for the retraces
     Part drawing; // of a picture, without the wait for the display
+    // 60 pictures a second (src/frame_blend.h).
+    fm::FrameBlender blender;
+    fm::FrameRate frameRate;
+    uint32_t retracesAtLastFrame = 0;
+    uint64_t lastRetraceLate = 0; // how far behind the clock the latest retrace came, in nanoseconds; 0 in time
+    uint32_t framesDrawnOnceLate = 0; // frames at 60 drawn once, because they came behind the clock
+    uint32_t halfwayPictures = 0;
+    uint32_t blendedPictures = 0; // of the halfway pictures, those that moved something; the others are the frame's own
+    Part halfwayDrawing;
     uint64_t left = 0;     // when the game went on last
     uint64_t gameTime = 0; // the game's work since the last picture
 };
@@ -202,19 +239,94 @@ bool AnyButtonDown() {
     return false;
 }
 
-// Draws the frame's list and shows the picture. The same steps as Fast3dWindow::DrawAndRunGraphicsCommands, with a
-// look at the clock before the one that waits for the display.
-void Draw(Gfx* list) {
+// Draws the frame's list, with matrices in place of the list's own, and shows the picture. The same steps as
+// Fast3dWindow::DrawAndRunGraphicsCommands, with a look at the clock before the one that waits for the display, whose
+// time goes to drawingTime.
+void Draw(Gfx* list, const fm::Matrices& matrices, Part* drawingTime) {
     auto window = sWindow->lus.window;
     const uint64_t start = Now();
 
     window->GetMouseStateManager()->StartFrame();
     window->GetGui()->StartDraw();
     window->StartFrame();
-    window->GetInterpreterWeak().lock()->Run(list, {});
+    window->GetInterpreterWeak().lock()->Run(list, matrices);
     window->GetGui()->EndDraw();
-    sWindow->drawing.Add(Now() - start);
+    drawingTime->Add(Now() - start);
     window->EndFrame();
+}
+
+// Whether the frame now is to be drawn twice: F1's Frame rate setting, or a test's. The tests' other runs, at full
+// speed or saving pictures, draw once, as with the graphics settings' starting values; so do the Match Inspector's slow
+// motion and a program without a reader of the scene.
+bool SixtyWanted() {
+    if (sWindow->options.read_scene == nullptr) {
+        return false;
+    }
+    if (fm::MatchInspectorSlowMotion() > 1) {
+        return false;
+    }
+    if (sWindow->options.forced_frame_rate != 0) {
+        return sWindow->options.forced_frame_rate == fm::kSixtyFrameRate;
+    }
+    if (sWindow->testRun) {
+        return false;
+    }
+    const int setting = CVarGetInteger(fm::kFrameRate, fm::kDefaultFrameRate);
+
+    return fm::ValidFrameRate(setting) == fm::kSixtyFrameRate;
+}
+
+// Keeps the frame the game handed over, to blend the next one with, and says whether this one is drawn twice. A frame
+// that comes more than two retraces after the one kept has nothing to be blended with: the game waited without drawing
+// in between, as while it loads, and a node's address may then hold another node. A frame that came behind the clock is
+// kept, and drawn once.
+bool ReadFrameForBlending() {
+    const uint32_t retraces = sWindow->retraces;
+    const bool follows = retraces - sWindow->retracesAtLastFrame == kRetracesPerFrame;
+    sWindow->retracesAtLastFrame = retraces;
+
+    const bool wanted = SixtyWanted();
+    const bool forced = sWindow->options.forced_frame_rate != 0;
+    const bool askScreen = wanted && !forced;
+    const uint32_t screenRate = askScreen ? sWindow->lus.window->GetCurrentRefreshRate() : 0;
+    const bool sixty = sWindow->frameRate.Sixty(wanted, screenRate);
+    if (!sixty) {
+        sWindow->blender.Forget();
+        return false;
+    }
+    if (!follows) {
+        sWindow->blender.Forget();
+    }
+    sWindow->options.read_scene(&sWindow->blender.Scene());
+    sWindow->blender.Next();
+    if (sWindow->lastRetraceLate > kMostLateForHalfway) {
+        sWindow->framesDrawnOnceLate++;
+        return false;
+    }
+    return true;
+}
+
+// How many pictures a second LibUltraShip's own pacing lets through in this run.
+int PicturesPerSecond() {
+    return sWindow->options.full_speed ? kPicturesFullSpeed : kPictures;
+}
+
+// The picture halfway from the frame before to the frame now. Where nothing can be blended it is the frame's own, so
+// that each of the game's frames still shows for two pictures. It shows as soon as it is drawn; LibUltraShip's pacing
+// then holds the frame's own picture until a 60th of a second after it. That pacing counts from the picture before,
+// the frame before's own, so left on it would hold the halfway one back as well, by as much as the game's work left
+// over, and the frame's own picture with it.
+void DrawHalfway(Gfx* list) {
+    const fm::Matrices halfway = sWindow->blender.Blend(kHalfway);
+    auto window = sWindow->lus.window;
+
+    if (!halfway.empty()) {
+        sWindow->blendedPictures++;
+    }
+    window->SetTargetFps(kPicturesFullSpeed);
+    Draw(list, halfway, &sWindow->halfwayDrawing);
+    window->SetTargetFps(PicturesPerSecond());
+    sWindow->halfwayPictures++;
 }
 
 // The control deck, or null when the window is gone.
@@ -262,7 +374,7 @@ extern "C" int match_window_open(const MatchWindowOptions* options) {
     sWindow->options = *options;
     sWindow->testRun = testRun;
     fm::ShowGamePicture(lus.window, options->pictures != 0);
-    lus.window->SetTargetFps(options->full_speed ? kPicturesFullSpeed : kPictures);
+    lus.window->SetTargetFps(PicturesPerSecond());
     // The Input Editor, in F1's Settings menu: which keys and pad buttons play each controller, and its rumble.
     const char* inputEditor = "Input Editor";
     lus.window->GetGui()->AddGuiWindow(std::make_shared<LUS::InputEditorWindow>(
@@ -297,6 +409,7 @@ extern "C" int match_window_task(const GameSdkTask* task, const char* picture) {
     }
     sWindow->lus.window->HandleEvents();
     if (sWindow->unseen) {
+        sWindow->blender.Forget();
         sWindow->frame.Clear();
         return 1;
     }
@@ -306,7 +419,16 @@ extern "C" int match_window_task(const GameSdkTask* task, const char* picture) {
         if (sWindow->pictures % kPictures == 0) {
             ChooseVsync(); // the window may have gone to another display
         }
-        Draw(list);
+        const uint64_t start = Now();
+        const bool sixty = ReadFrameForBlending();
+        if (sixty) {
+            DrawHalfway(list);
+        }
+        Draw(list, kOwnMatrices, &sWindow->drawing);
+        if (sixty && !sWindow->options.full_speed) {
+            const double took = (double)(Now() - start) / kNanosecondsPerMillisecond;
+            sWindow->frameRate.FrameTook(took);
+        }
         sWindow->pictures++;
         sWindow->game.Add(sWindow->gameTime);
         sWindow->gameTime = 0;
@@ -369,6 +491,7 @@ extern "C" void match_window_retrace(void) {
         if (due > now) {
             SDL_DelayPrecise(due - now);
         }
+        sWindow->lastRetraceLate = now > due ? now - due : 0;
     }
     sWindow->lastRetrace = Now();
     if (sWindow->retraces++ == 0) {
@@ -456,6 +579,12 @@ extern "C" void match_window_close(void) {
                     "drawing (at most %.1f)\n",
                     (double)sWindow->game.sum / pictures / ms, (double)sWindow->game.longest / ms,
                     (double)sWindow->drawing.sum / pictures / ms, (double)sWindow->drawing.longest / ms);
+    }
+    if (sWindow->halfwayPictures != 0) {
+        const double halfwayDrawing = (double)sWindow->halfwayDrawing.sum / sWindow->halfwayPictures / ms;
+        std::printf("dev-match: window: %u pictures halfway between frames, %u of them blended; %.2f ms of drawing "
+                    "each; %u frames drawn once, behind the clock\n",
+                    sWindow->halfwayPictures, sWindow->blendedPictures, halfwayDrawing, sWindow->framesDrawnOnceLate);
     }
     const uint32_t inspectorPictures = fm::MatchInspectorPicturesShown();
     if (inspectorPictures != 0) {

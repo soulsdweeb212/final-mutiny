@@ -687,6 +687,8 @@ static int open_all(const DevBootOptions *options) {
         window.read_men = man_records_read;
         window.boot_menu = 1;
         window.add_windows = sound_player_add_windows;
+        window.read_scene = frame_scene_read;
+        window.forced_frame_rate = (int)options->frame_rate;
         const int opened = match_window_open(&window);
 
         if (opened == MATCH_WINDOW_NO_SCREEN) {

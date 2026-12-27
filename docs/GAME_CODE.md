@@ -256,6 +256,7 @@ one listed in its row, and the window draws as it did before the menu had them.
 | Fullscreen (F11) | `Window.Fullscreen.Enabled` | off, on | at once |
 | Borderless fullscreen | `gSdlWindowedFullscreen` | off, on. Shown only where the renderer has the choice (OpenGL): DirectX 11's fullscreen is always borderless. | the next time fullscreen is turned on |
 | VSync | `gVsyncWanted` | on, off. Greyed out where the renderer cannot turn it off. | at once |
+| Frame rate | `gFrameRate` | 30 (the game's), 60 ([below](#60-pictures-a-second)) | at once |
 | Internal resolution | `gInternalResolution` | 100 %; from 50 % to 200 % of the picture's size in the window, in steps of 25 % | at once |
 | Anti-aliasing (MSAA) | `gMSAAValue` | off, 2, 4 or 8 samples a pixel. A graphics card that cannot do that many does as many as it can. | at once |
 | Texture filter | `gTextureFilter` | three-point (the N64's), linear, none | from the next start |
@@ -279,11 +280,91 @@ More details:
   settings the window reads when it starts (resolution, anti-aliasing, texture filter, borderless fullscreen, VSync),
   whatever the settings file holds, and leave the file as it was (`StartGraphics::Defaults` in `src/context.h`). So a
   player's or a developer's choices never reach a test's pictures, though the tests share the build folder's settings
-  file.
+  file. They also draw one picture for each frame, as at the frame rate 30, unless the test asks for 60 with the
+  hidden option `--frame-rate 60`.
 - The test `graphics_settings` checks the corrections and the tests' starting values with a settings file of its own,
   and that no file of `src` turns on the controller navigation (above); `graphics_settings_window` and
   `graphics_settings_window_test-run` start the window with such a file and check what Fast3D draws with, and that
   LibUltraShip reads the navigation as off.
+
+### 60 pictures a second
+
+The game makes 30 frames a second: its render thread waits for two retraces before each frame (`func_80003138`), on
+every screen, and on the PC every frame takes exactly two. Everything in the game is timed by those frames, so the
+port goes on making 30. With F1, Settings, Graphics, Frame rate at 60, the window draws each frame twice: first a
+picture with every 3D thing halfway between where the frame before drew it and where this frame draws it, then the
+frame as the game made it (`src/frame_scene.c` and `src/frame_blend.cpp`, adapted from Turnbuckle Dive's). The game
+never sees any of it: only the drawing changes, so the game plays exactly the same at 30 and at 60.
+
+- **What moves.** The game places each 3D thing with one matrix of its work block (`WorkBlock.mtx`, loaded with
+  `gSPForceMatrix` by `func_800028B4`), the thing's place in the world times the camera (`D_80062BA8`). At the frame's
+  last graphics task the game still stands still, and `frame_scene_read` reads the camera and, for every chain of the
+  scene list (`D_80060BA0`, `D_800619B2` entries, also the blocks left out of this picture because they are outside
+  it), each block's two matrices (one for each of the game's two frame buffers: the render thread chooses one in a
+  local variable, so both are kept) and its node's place in the world and parents. Hidden nodes (`unk18 & 0x80`) and
+  flat ones (`unk19`), which `func_800022D8` leaves out too, are left as they are. So are the HUD, the menus' flat
+  pictures and the fades, which the game places straight in the picture, and everything that is not a matrix:
+  colours, textures and vertices show the frame's own.
+- **How it moves.** `FrameBlender` keeps the frame before and blends it with the frame now. A thing that hangs from
+  another (a wrestler's parts on the body) is blended on its parent, a thing on its own in the world; its place goes
+  straight from one to the other, its turn the shorter way round, its size in between; then the camera, blended too.
+  Fast3D draws the frame's list with those matrices in place of the list's own (`Interpreter::Run`'s second argument,
+  which LibUltraShip's patch 0003 also honours for `gSPForceMatrix`).
+- **What is not blended**, and so drawn as the frame has it, with what hangs from it: a thing that was not there in
+  the frame before, one that jumped further than 120 units or turned by more than 90 degrees, and a body that takes
+  another pose at once (a fifth of its parts jumped or turned by more than 60 degrees). A mesh whose triangles join
+  parts is blended whole or not at all. Nothing is blended when the camera cut to another view, when another overlay
+  loaded in between (a node's address may then hold another node), after a frame that came more than two retraces
+  after the one before (the game waited without drawing, as while it loads), and after the splash's unseen frames. The
+  halfway picture is then the frame's own, drawn twice.
+- **No Mercy's limits** were measured with a scratch build that logged every frame's scene (about 130,000 frames:
+  the boot along nine routes through the intro, the menus, the Mall and create-a-wrestler into matches of six kinds
+  with their entrances, random buttons in the menus, and developer matches of every kind). The camera that follows the
+  action eases towards its place: after the action jumps it turns by up to 16.3 degrees and moves by up to 165 units in
+  one frame, a little less in each frame after. The intro cuts between shots by as little as 8.7 degrees without a
+  move, 2.9 degrees with a move of 100, or 11.1 degrees with 16, each after a frame in which the camera hardly moved. So
+  no single limit tells the two apart, as Turnbuckle Dive's 13 degrees and 118 units do for Revenge (they would blend
+  those cuts of the intro). A camera change is a cut when it turned by more than 20 degrees or moved further than
+  200 units, or when it is more than twice the change of the frame before plus 2 degrees or 20 units: then the camera
+  did not get there by moving. On the logs this finds every change that stands out from the frames on both sides of
+  it, and leaves about one frame in 500 of the following camera unblended (the first frame of a sudden ease). A cut
+  made while the camera already moves fast, by less than twice its change of the frame before, would be blended: the
+  logs cannot tell it from the camera's own movement. Things move by up to 110 units a frame; most moves of 80 to 100,
+  and nearly all above, come in a single frame between two in which the thing stands, so the limit is 120 (Revenge's:
+  190). The turn and pose limits are Turnbuckle Dive's; the halfway pictures of strikes, holds, throws and fast camera
+  swings that were looked at show nothing squashed or out of place, and at the cuts the halfway picture is the frame's
+  own. Every matrix the frames' lists load for a 3D thing was found equal to the thing's place times the camera, from
+  the bank the list uses.
+- **When 60 is drawn.** Only on a screen that shows at least 59 pictures a second (or one whose rate is not known);
+  on a slower one the menu says that the game stays at 30. A frame whose last retrace came more than half a retrace
+  behind the retraces' clock is drawn once, so that the game catches up: the two pictures take a 60th of a second of
+  the game's 30th, and a few frames of heavy work in a row (the menus' loads) would otherwise leave it further behind
+  each time, until the clock started again. A computer that cannot draw 60 rests at 30: after 15 frames in a row that
+  kept the game waiting longer than 40 ms (from the halfway picture's start to the end of the frame's own, against the
+  33.3 ms of one of the game's frames), for 10 seconds, then each time for twice as long, up to 5 minutes
+  (`FrameRate`).
+- **What it costs.** Twice the drawing. And the frame's own picture shows a 60th of a second later than at 30:
+  both pictures must be drawn while the game stands still at the frame's last task (once it goes on, it changes the
+  vertices and lists the frame points at), and LibUltraShip's pacing holds the own picture until a 60th of a second
+  after the halfway one. At 30 the window shows a frame as soon as it comes. (Turnbuckle Dive, which holds every
+  picture until its slot, shows it no later at 60; Final Mutiny's pacing is the retraces' clock, so this differs.)
+  The game's speed is unchanged: the retraces still come by the computer's clock, and the retrace after the frame is
+  then already due. Measured over 1,000 frames of a match in the window at the N64's speed (debug build): from the
+  frame's last task to its own picture shown, 2.9 ms at 30 and 20.0 ms at 60 (17.0 ms later); 60.00 retraces a second
+  and the clock never started again, both ways; the same match log. The halfway picture shows at once (its pacing is
+  lifted for it), so the frame's own comes a 60th of a second after it, not later.
+- **What draws one picture.** The Gfx Debugger's hold and the Match Inspector's pause draw the frame's own picture
+  again and again, and its slow motion draws only the own one; pictures that are saved (`--capture`) are the own
+  ones. The tests' runs at full speed or saving pictures draw once unless a test asks for 60 (`--frame-rate 60`,
+  hidden, for `--dev-boot` and `--dev-match` in a window).
+- At the end of a window run, `dev-match: window: N pictures halfway between frames, M of them blended; ... K frames
+  drawn once, behind the clock` says how many halfway pictures were drawn, how many moved something, and how many
+  frames came too late for one.
+- Tests: `frame_blend` checks the blending on frames of its own (no ROM); `dev_match_window_sixty` plays the two
+  matches at 60 and `..._sixty_same_match` finds the same match log as without a window;
+  `dev_match_window_sixty_setting` takes 60 from a settings file of its own at the N64's speed, at 60 retraces a second
+  as at 30; `dev_boot_route_sixty` runs route 1 at 60, and the route check finds the original's overlays, seeds and
+  resources.
 
 ### The Match Inspector
 
@@ -766,6 +847,8 @@ CTest lists them as skipped.
 | `dev_match_window_speed`, `..._detects_full_speed` | Ten seconds of a match at 60 retraces a second, within 1%. With `--full-speed` the check must fail. Not in the asan build, which is too slow for it. |
 | `dev_match_window_slow_motion`, `..._detects_normal_speed` | The Match Inspector's slow motion 2 gives 30 retraces a second, within 1%; at 1 the check must fail. Not in the asan build. |
 | `dev_match_window_inspector`, `..._inspector_same_match`, `..._detects_hidden_inspector` | With a settings file of its own (in `$SHIP_HOME`) that shows the Match Inspector, it shows in every picture and reads the match in each, and the two matches write the same log as without a window. A settings file that does not show it must fail the check. Linux only, where LibUltraShip reads `$SHIP_HOME`. |
+| `dev_match_window_sixty`, `..._sixty_same_match`, `..._detects_thirty` | At 60 pictures a second (`--frame-rate 60`), a picture halfway between every two frames, nine in ten of them blended, and the two matches write the same log as without a window. At 30 the check must fail. |
+| `dev_match_window_sixty_setting`, `..._detects_setting_30` | F1's Frame rate at 60, from a settings file of its own (in `$SHIP_HOME`), at the N64's speed for ten seconds: the halfway pictures, 60 retraces a second within 1%, as at 30, and the clock never started again. The setting at 30 must fail the check. Linux only, and not in the asan build. |
 | `dev_match_window_pause`, `..._detects_no_pause` | The Match Inspector's `step 100` lets the match run 100 frames, then holds it while the program goes on; asked to end then, it ends with exit code 0. Without the pause the check must fail. |
 | `dev_match_window_hold`, `..._detects_hang` | A window held for 12 seconds does not set off the check for a hang. A game that stands still for as long does. |
 | `dev_match_window_close`, `..._detects_no_close` | Closing the window ends the program with exit code 0. A program without a window must fail the check. |
@@ -783,11 +866,11 @@ Windows too, where LibUltraShip would otherwise play through WASAPI, and leaves 
 it named before (`Window.AudioBackend`, or none); a player who never sets the variable gets LibUltraShip's own
 choice. The test `sound_backend` checks it. The window tests that run at full speed or capture frames also start
 with the graphics settings' starting values ([above](#graphics-settings)), whatever the build folder's settings file
-holds. `tests/dev_match/window.py` makes those checks that look at the program from outside. Four tests need no ROM:
+holds. `tests/dev_match/window.py` makes those checks that look at the program from outside. Five tests need no ROM:
 `retrace_clock` runs the clock with a time of its own, on displays of several refresh rates and in slow motion,
-`man_records` reads made-up men's records as the Match Inspector does, `frame_chain` chains
-made-up lists, and `frame_capture` captures made-up lists, among them broken ones that it must refuse: one that leads
-into a segment that is not set, and one that never ends.
+`man_records` reads made-up men's records as the Match Inspector does, `frame_blend` blends made-up frames for 60
+pictures a second, `frame_chain` chains made-up lists, and `frame_capture` captures made-up lists, among them broken
+ones that it must refuse: one that leads into a segment that is not set, and one that never ends.
 
 ## The player's launch
 

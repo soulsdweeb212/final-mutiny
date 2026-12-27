@@ -129,18 +129,29 @@ void CheckValues() {
     for (auto [value, valid] : filters) {
         Expect(fm::ValidTextureFilter(value) == valid, "texture filter " + std::to_string(value));
     }
+    const int rates[][2] = { { -1, 30 }, { 0, 30 }, { 30, 30 }, { 44, 30 }, { 45, 60 }, { 50, 60 }, { 60, 60 },
+                             { 120, 60 } };
+    for (auto [value, valid] : rates) {
+        Expect(fm::ValidFrameRate(value) == valid, "frame rate " + std::to_string(value));
+    }
 }
 
 void CheckFile(const std::string& control) {
-    auto bad = Checked("{ \"gInternalResolution\": 50.0, \"gMSAAValue\": 300, \"gTextureFilter\": 9 }", control);
+    auto bad = Checked("{ \"gInternalResolution\": 50.0, \"gMSAAValue\": 300, \"gTextureFilter\": 9, "
+                       "\"gFrameRate\": 120 }",
+                       control);
     Expect(bad->GetFloat(fm::kInternalResolution, -1.0f) == fm::kMostResolution, "a file's bad resolution");
     Expect(bad->GetInteger(fm::kAntiAliasing, -1) == 8, "a file's bad anti-aliasing");
     Expect(bad->GetInteger(fm::kTextureFilter, -1) == 0, "a file's bad texture filter");
+    Expect(bad->GetInteger(fm::kFrameRate, -1) == 60, "a file's bad frame rate");
 
-    auto good = Checked("{ \"gInternalResolution\": 1.5, \"gMSAAValue\": 4, \"gTextureFilter\": 2 }", control);
+    auto good = Checked("{ \"gInternalResolution\": 1.5, \"gMSAAValue\": 4, \"gTextureFilter\": 2, "
+                        "\"gFrameRate\": 30 }",
+                        control);
     Expect(good->GetFloat(fm::kInternalResolution, -1.0f) == 1.5f, "a file's good resolution");
     Expect(good->GetInteger(fm::kAntiAliasing, -1) == 4, "a file's good anti-aliasing");
     Expect(good->GetInteger(fm::kTextureFilter, -1) == 2, "a file's good texture filter");
+    Expect(good->GetInteger(fm::kFrameRate, -1) == 30, "a file's good frame rate");
 
     auto whole = Checked("{ \"gInternalResolution\": 2 }", control);
     Expect(whole->GetFloat(fm::kInternalResolution, -1.0f) == 2.0f, "a file's whole-number resolution");
@@ -152,7 +163,7 @@ void CheckFile(const std::string& control) {
     Expect(words->GetInteger(fm::kTextureFilter, 0) == 0, "a file's texture filter in words");
 
     auto empty = Checked("{ \"gOpenMenuBar\": 1 }", control);
-    for (const char* name : { fm::kInternalResolution, fm::kAntiAliasing, fm::kTextureFilter }) {
+    for (const char* name : { fm::kInternalResolution, fm::kAntiAliasing, fm::kTextureFilter, fm::kFrameRate }) {
         Expect(empty->Get(name) == nullptr, std::string("a setting the file does not have: ") + name);
     }
 }

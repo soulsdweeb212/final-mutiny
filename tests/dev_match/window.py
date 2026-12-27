@@ -18,6 +18,13 @@ CHECK:
              picture of the run and reads the match in each, and the run's match log is the same as without it:
              FOLDER/match.log.
              inspector-hidden: the control, the same with a settings file that does not show it.
+  sixty      60 pictures a second, asked for by the options (--frame-rate 60): a picture halfway between every two
+             frames, MOST_BLENDED of them moving something, and the run's match log in FOLDER/match.log (CTest
+             compares it with the one without a window). sixty-off: the control, the same with --frame-rate 30.
+  sixty-setting  F1's Frame rate setting at 60 (its own settings file in FOLDER/home, given in $SHIP_HOME), at the
+             N64's speed: the same pictures (a frame that came behind the clock may be drawn once, at most MOST_LATE
+             of them), 60 retraces a second within 1%, as at 30, and the clock never started again.
+             sixty-setting-30: the control, with the setting at 30.
   capture    frames 100 and 130 are captured with the window and without one: the display lists are the same text, and
              the two pictures show something, and not the same. capture-white: the same with the frames 1 and 130.
   no-screen  where no window can open, the program says so and ends with exit code 77, which CTest reports as a skipped
@@ -42,6 +49,8 @@ import zlib
 
 EXIT_SKIP = 77
 PLAYING = 40  # frames in the match log after which the match plays
+MOST_BLENDED = 0.9  # the share of the halfway pictures that must move something: the others come after a camera cut
+MOST_LATE = 0.05  # the share of the frames that may be drawn once at the N64's speed, because they came behind the clock
 g_failed = 0
 
 
@@ -202,6 +211,44 @@ def check_inspector(program, folder, shown):
                                                                                pictures and pictures.group(1)))
 
 
+def window_counts(text):
+    """The pictures the window drew of the game's frames, the halfway ones among them, those that were blended, and
+    the frames drawn once because they came behind the clock."""
+    pictures = re.search(r'^dev-match: window: (\d+) pictures;', text, re.M)
+    halfway = re.search(r'^dev-match: window: (\d+) pictures halfway between frames, (\d+) of them blended; '
+                        r'[\d.]+ ms of drawing each; (\d+) frames drawn once, behind the clock$', text, re.M)
+    frames = int(pictures.group(1)) if pictures else 0
+    if halfway is None:
+        return frames, 0, 0, 0
+    return frames, int(halfway.group(1)), int(halfway.group(2)), int(halfway.group(3))
+
+
+def check_sixty(program, folder, setting):
+    if setting is not None:
+        home = os.path.join(folder, 'home')
+        os.makedirs(home)
+        with open(os.path.join(home, 'final-mutiny.cfg.json'), 'w') as f:
+            f.write('{"CVars": {"gFrameRate": %d}}\n' % setting)
+        os.environ['SHIP_HOME'] = home
+    code, text = run(program, '--match-log', os.path.join(folder, 'match.log'))
+    expect(code == 0, 'exit code %d' % code)
+    frames, halfway, blended, late = window_counts(text)
+    expect(frames > 0 and halfway + late == frames,
+           'a picture halfway between every two frames (%d halfway pictures and %d frames drawn once, behind the clock, '
+           'for %d frames)' % (halfway, late, frames))
+    expect(late <= frames * MOST_LATE,
+           'at most %d%% of the frames drawn once, behind the clock (%d of %d)' % (MOST_LATE * 100, late, frames))
+    expect(halfway > 0 and blended >= halfway * MOST_BLENDED,
+           'at least %d%% of the halfway pictures move something (%d of %d)' % (MOST_BLENDED * 100, blended,
+                                                                             halfway))
+    if setting is not None:
+        found = re.search(r'retraces in [\d.]+ seconds, ([\d.]+) a second; the clock started again (\d+) times', text)
+        speed = float(found.group(1)) if found else 0.0
+        restarts = int(found.group(2)) if found else -1
+        expect(59.4 <= speed <= 60.6, 'the speed is 60 retraces a second within 1%%: %.2f' % speed)
+        expect(restarts == 0, 'the clock never started again (%d times)' % restarts)
+
+
 def read_png(path):
     """The pixels of a PNG picture as src/frame.cpp writes it, 3 bytes each: 8-bit RGB, no row filtered."""
     with open(path, 'rb') as f:
@@ -284,6 +331,10 @@ def main():
         check_pause(program, folder)
     elif check in ('inspector', 'inspector-hidden'):
         check_inspector(program, folder, check == 'inspector')
+    elif check in ('sixty', 'sixty-off'):
+        check_sixty(program, folder, None)
+    elif check in ('sixty-setting', 'sixty-setting-30'):
+        check_sixty(program, folder, 60 if check == 'sixty-setting' else 30)
     elif check in ('capture', 'capture-white'):
         check_capture(program, folder, 100 if check == 'capture' else 1)
     elif check == 'no-screen':
