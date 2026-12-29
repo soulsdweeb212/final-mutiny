@@ -611,14 +611,17 @@ if(BUILD_TESTING)
         # the digest, which shows that rom_loader's comparison really looks at the bytes of the resources.
         add_test(NAME rom_loader_detects_change COMMAND rom_loader --flip 0x1EF)
         # The splash screen's cube faces, made from Kane's masks in the user's ROM (tests/splash_faces/main.c says what
-        # it checks). The control expects other hues, so it must fail. Skipped (77) without the ROM.
+        # it checks). The controls expect other hues, and the old layout with the mask unstretched in the middle, so
+        # both must fail. Skipped (77) without the ROM.
         add_executable(test_splash_faces tests/splash_faces/main.c src/splash_faces.c)
         target_link_libraries(test_splash_faces PRIVATE fm_resources $<$<PLATFORM_ID:Linux>:m>)
         fm_strict(test_splash_faces)
         add_test(NAME splash_faces COMMAND test_splash_faces)
         add_test(NAME splash_faces_shifted COMMAND test_splash_faces shifted)
-        set_tests_properties(splash_faces splash_faces_shifted PROPERTIES SKIP_RETURN_CODE 77)
+        add_test(NAME splash_faces_centred COMMAND test_splash_faces centred)
+        set_tests_properties(splash_faces splash_faces_shifted splash_faces_centred PROPERTIES SKIP_RETURN_CODE 77)
         set_tests_properties(splash_faces_shifted PROPERTIES PASS_REGULAR_EXPRESSION "FAIL: face 1 \\(blue side\\)")
+        set_tests_properties(splash_faces_centred PROPERTIES PASS_REGULAR_EXPRESSION "FAIL: face 0 \\(red side\\), texel")
         set_tests_properties(rom_loader_detects_change PROPERTIES
             SKIP_RETURN_CODE 77
             PASS_REGULAR_EXPRESSION "FAIL: the digest of the 19458 resources of .* is [0-9a-f]+, expected")

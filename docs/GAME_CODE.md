@@ -1112,19 +1112,22 @@ runs in the game's 480x240 picture: the bands, the cube in perspective with a de
 it faces a light in front, above and to the left, and the text in a 5x7 dot font of the port's own.
 
 **The cube's pictures** (`src/splash_faces.c`) are made from your ROM each time the program starts; nothing of the ROM
-is in the repository. Kane is wrestler 4. The game loads his mask as texture 0x2652 with palette 0x2651 for his
-costumes 0, 2 and 3 (red, black and silver) and as 0x2650 with 0x264F for costume 1 (mostly red); which body part each
-one is was read from the pictures, not traced in the code. Both are CI4 textures, 32 texels wide and 64 high,
-transparent around the mask. The four sides wear 0x2652: in its own red, and in blue (hue 220 degrees), green (120)
-and purple (280). The top, which the cube's tilt always shows, wears 0x2650 in its own red, and the bottom, which it
-never shows, the same. The colour changes in the palette alone, so the mask keeps its shading: each palette colour
-whose saturation is above 0.25 (the reds) takes the side's hue and keeps its saturation and value, and the greys, the
-blacks and the silver stay. Each side is 64x64: the mask in the middle 32 columns, and around it and in its transparent
-texels a dark tint of the side's colour. The textures are loaded with the game's own loader: the resource tables are
-built for it (`res_tables_open`, the game's `func_80003AB0`) and given back afterwards, with the heap blocks the loader
-freed, so the game starts with the heap as it would without the splash; the game builds the tables again itself when
-its main loop starts. If a texture is not what the splash expects, the program prints why and the boot is the
-original.
+is in the repository. Kane is wrestler 4. The game loads his mask as texture 0x2652 with palette 0x2651 for his costumes
+0, 2 and 3 (red, black and silver) and as 0x2650 with 0x264F for costume 1 (mostly red); which body part each one is was
+read from the pictures, not traced in the code. Both are CI4 textures, 32 texels wide and 64 high, transparent around
+the mask. The four sides wear 0x2652: in its own red, and in blue (hue 220 degrees), green (120) and purple (280). The
+top, which the cube's tilt always shows, wears 0x2650 in its own red, and the bottom, which it never shows, the same.
+The colour changes in the palette alone, so the mask keeps its shading: each palette colour whose saturation is above
+0.25 (the reds) takes the side's hue and keeps its saturation and value, and the greys, the blacks and the silver stay.
+Each side is 64x64, and the mask is stretched across all of it, edge to edge: the program finds the mask's opaque box
+(the smallest rectangle holding every texel whose palette colour is opaque; in both masks columns 0 to 31 and rows 9 to
+58, 32 by 50), and each texel of the side takes the box's nearest texel (column left + x * width / 64, row top + y *
+height / 64; no blending). Where the mask is transparent the side has a dark tint of its colour; a mask with no opaque
+texel is refused like a texture of the wrong shape. The textures are loaded with the game's own loader: the resource
+tables are built for it (`res_tables_open`, the game's `func_80003AB0`) and given back afterwards, with the heap blocks
+the loader freed, so the game starts with the heap as it would without the splash; the game builds the tables again
+itself when its main loop starts. If a texture is not what the splash expects, the program prints why and the boot is
+the original.
 
 **What happens after it.** The game then starts from its boot and makes every frame, as without the splash, but the
 window leaves out its frames 1 to 318 (`BOOT_LOGOS_END` 319, `src/dev/dev_boot.h`): they run unseen, as fast as the
@@ -1157,15 +1160,16 @@ and in the player's launch with `--frames`.
 **The tests.** `dev_boot_logos_end` (`--logos-check`, for the tests) checks at the last task of frames 318 and 319 that
 319 is the first frame with the Asmik Ace logo whole, in the opening's first scene, with the JAKKS logo gone; its
 control `dev_boot_logos_end_detects_early` (`--fault logos-end-early`) checks one frame early and must fail.
-`splash_faces` (`tests/splash_faces/main.c`) checks the five faces against Kane's masks, decoded by code of its own;
-its control `splash_faces_shifted` expects other hues. `tests/dev_boot/splash.py`, on Linux in a window out of sight:
-`dev_boot_splash_same` runs the boot to overlay 3 (frame 4167; 700 frames under the sanitizers) at full speed with the
-splash (`--force-splash`, for the tests, turns it on in a run that leaves it out) and without it, and checks that the
-window showed 318 pictures fewer and that the overlay loads, the seed log, the error log and the save file are the
-same; `dev_boot_splash_picture` saves the splash's frame 147 (`--splash-picture FILE`, for the tests) and looks for the
-red top, a recoloured side and the gold name; `dev_boot_splash_setting` checks the setting's default, `gBootScreen` 0,
-`--no-splash` and `--window-commands`; `dev_boot_splash_closed` closes the window one second into the splash. Each has
-a control that must fail.
+`splash_faces` (`tests/splash_faces/main.c`) checks the five faces against Kane's masks, decoded, boxed and stretched by
+code of its own, and that each face's four border lines hold texels of the mask; its controls `splash_faces_shifted` and
+`splash_faces_centred` expect other hues and the old layout (the mask unstretched in the middle 32 columns).
+`tests/dev_boot/splash.py`, on Linux in a window out of sight: `dev_boot_splash_same` runs the boot to overlay 3 (frame
+4167; 700 frames under the sanitizers) at full speed with the splash (`--force-splash`, for the tests, turns it on in a
+run that leaves it out) and without it, and checks that the window showed 318 pictures fewer and that the overlay loads,
+the seed log, the error log and the save file are the same; `dev_boot_splash_picture` saves the splash's frame 147
+(`--splash-picture FILE`, for the tests) and looks for the red top, a recoloured side and the gold name;
+`dev_boot_splash_setting` checks the setting's default, `gBootScreen` 0, `--no-splash` and `--window-commands`;
+`dev_boot_splash_closed` closes the window one second into the splash. Each has a control that must fail.
 
 ### The save file
 

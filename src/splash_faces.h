@@ -1,6 +1,6 @@
 /* The pictures on the splash screen's cube (src/splash.cpp): Kane's mask in red, blue, green and purple on the four
- * sides, and his other mask on the top, made from the textures of the user's ROM when the program starts
- * (src/splash_faces.c). Nothing of the ROM is kept in the repository. C and C++.
+ * sides, and his other mask on the top, each stretched edge to edge across its face, made from the textures of the
+ * user's ROM when the program starts (src/splash_faces.c). Nothing of the ROM is kept in the repository. C and C++.
  * Adapted from Turnbuckle Dive's src/splash_faces.h (MIT, Copyright (c) 2026 soulsdweeb212). */
 #ifndef FM_SPLASH_FACES_H
 #define FM_SPLASH_FACES_H

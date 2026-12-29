@@ -3,8 +3,10 @@
  * Kane is the wrestler with id 4. The game loads his mask as texture 0x2652 with palette 0x2651 for costumes 0, 2 and
  * 3 (red, black and silver), and as 0x2650 with 0x264F for costume 1 (mostly red); which body part each one is was
  * read from the pictures, not traced in the code (inferred). Both are CI4, 32 texels wide and 64 high, and transparent
- * around the mask. A side of the cube is 64x64: the mask goes in its middle columns, and the columns on either side and
- * the mask's transparent texels take a dark tint of the side's colour.
+ * around the mask. A side of the cube is 64x64: the mask's opaque box (the smallest rectangle holding all its opaque
+ * texels, found in each mask) is stretched across the whole side, edge to edge, each texel of the side taking the
+ * nearest texel of the box (no blending). The mask's transparent texels inside the box take a dark tint of the side's
+ * colour.
  *
  * The colours change in the palette alone, so the mask keeps its shading: each palette colour whose saturation is
  * above SATURATED (the mask's reds) takes the side's hue and keeps its saturation and value; the greys, the blacks and
@@ -34,8 +36,7 @@
 #define MASK_WIDTH 32
 #define MASK_HEIGHT 64
 #define MASK_TEXELS (MASK_WIDTH * MASK_HEIGHT)
-#define MASK_LEFT ((SPLASH_FACE_SIZE - MASK_WIDTH) / 2) /* the face's column of the mask's first one */
-#define PALETTE_COLOURS 16                              /* a CI4 texture's palette */
+#define PALETTE_COLOURS 16 /* a CI4 texture's palette */
 #define TEXTURE_HEADER_BYTES 8
 #define TEXTURE_FORMAT_BYTE 2 /* 1: CI8 */
 #define TEXTURE_WIDTH_BYTE 6  /* log2 of the width */
@@ -43,7 +44,7 @@
 #define FORMAT_CI8 1
 
 #define SATURATED 0.25f       /* a palette colour more saturated than this is one of the mask's reds */
-#define FILL_SATURATION 0.85f /* the dark tint around the mask */
+#define FILL_SATURATION 0.85f /* the dark tint where the mask is transparent */
 #define FILL_VALUE 0.20f
 
 #define RED_HUE 0.0f /* the fill of the red sides; their masks keep the ROM's reds */
@@ -75,6 +76,14 @@ typedef struct {
     uint8_t indices[MASK_TEXELS];
     uint16_t palette[PALETTE_COLOURS];
 } Mask;
+
+/* The smallest rectangle of a mask that holds every opaque texel, in the mask's texels. */
+typedef struct {
+    int left;
+    int top;
+    int width;
+    int height;
+} MaskBox;
 
 /* A colour with each channel from 0 to 1. */
 typedef struct {
@@ -192,7 +201,7 @@ static void recolour_palette(const uint16_t in[PALETTE_COLOURS], float hueDegree
     }
 }
 
-/* The dark tint of a side's colour, around its mask. */
+/* The dark tint of a side's colour, where its mask is transparent. */
 static uint16_t fill_colour(float hueDegrees) {
     Hsv tint;
 
@@ -248,9 +257,53 @@ static int load_mask(uint16_t texture_id, uint16_t palette_id, Mask *mask) {
     return ok ? 0 : -1;
 }
 
-/* One face: the side's mask in the middle, coloured, the fill around it and in its transparent texels, every texel
- * opaque. */
-static void make_face(const Mask *mask, const SplashSide *side, uint8_t *face) {
+static int is_opaque(uint16_t colour) {
+    return (colour & RGBA16_OPAQUE) != 0;
+}
+
+/* Finds the mask's opaque box. Returns 1, or 0 when the mask has no opaque texel. */
+static int find_opaque_box(const Mask *mask, MaskBox *box) {
+    int left = MASK_WIDTH;
+    int right = -1;
+    int top = MASK_HEIGHT;
+    int bottom = -1;
+    int y;
+
+    for (y = 0; y < MASK_HEIGHT; y++) {
+        int x;
+
+        for (x = 0; x < MASK_WIDTH; x++) {
+            const uint16_t colour = mask->palette[mask->indices[y * MASK_WIDTH + x]];
+
+            if (is_opaque(colour)) {
+                left = x < left ? x : left;
+                right = x > right ? x : right;
+                top = y < top ? y : top;
+                bottom = y > bottom ? y : bottom;
+            }
+        }
+    }
+    if (right < 0) {
+        return 0;
+    }
+    box->left = left;
+    box->top = top;
+    box->width = right - left + 1;
+    box->height = bottom - top + 1;
+    return 1;
+}
+
+/* The mask's palette index for face texel (x, y): the box stretched over the whole face, nearest texel. */
+static uint8_t mask_index_at(const Mask *mask, const MaskBox *box, int x, int y) {
+    const int maskColumn = box->left + x * box->width / SPLASH_FACE_SIZE;
+    const int maskRow = box->top + y * box->height / SPLASH_FACE_SIZE;
+
+    return mask->indices[maskRow * MASK_WIDTH + maskColumn];
+}
+
+/* One face: the side's mask, coloured, stretched across it from its opaque box, the fill in its transparent texels,
+ * every texel opaque. */
+static void make_face(const Mask *mask, const MaskBox *box, const SplashSide *side, uint8_t *face) {
     const uint16_t fill = fill_colour(side->hueDegrees);
     uint16_t palette[PALETTE_COLOURS];
     int y;
@@ -264,18 +317,12 @@ static void make_face(const Mask *mask, const SplashSide *side, uint8_t *face) {
         int x;
 
         for (x = 0; x < SPLASH_FACE_SIZE; x++) {
-            const int maskColumn = x - MASK_LEFT;
-            const int inMask = maskColumn >= 0 && maskColumn < MASK_WIDTH;
+            const uint16_t maskColour = palette[mask_index_at(mask, box, x, y)];
             uint16_t colour = fill;
             uint8_t *texel = face + (y * SPLASH_FACE_SIZE + x) * 2;
 
-            if (inMask) {
-                const uint16_t maskColour = palette[mask->indices[y * MASK_WIDTH + maskColumn]];
-                const int transparent = (maskColour & RGBA16_OPAQUE) == 0;
-
-                if (!transparent) {
-                    colour = maskColour;
-                }
+            if (is_opaque(maskColour)) {
+                colour = maskColour;
             }
             colour |= RGBA16_OPAQUE;
             texel[0] = (uint8_t)(colour >> 8);
@@ -286,6 +333,7 @@ static void make_face(const Mask *mask, const SplashSide *side, uint8_t *face) {
 
 int splash_faces_load(uint8_t out[SPLASH_FACES * SPLASH_FACE_BYTES]) {
     Mask mask;
+    MaskBox box;
     int result = 0;
     int k;
 
@@ -295,8 +343,12 @@ int splash_faces_load(uint8_t out[SPLASH_FACES * SPLASH_FACE_BYTES]) {
 
         if (load_mask(side->texture, side->palette, &mask) != 0) {
             result = -1;
+        } else if (!find_opaque_box(&mask, &box)) {
+            printf("splash: resource 0x%X with palette 0x%X has no opaque texel; the original boot\n", side->texture,
+                   side->palette);
+            result = -1;
         } else {
-            make_face(&mask, side, out + k * SPLASH_FACE_BYTES);
+            make_face(&mask, &box, side, out + k * SPLASH_FACE_BYTES);
         }
     }
     /* The game builds the tables again itself when its main loop starts (func_80026888). The blocks the loader freed
