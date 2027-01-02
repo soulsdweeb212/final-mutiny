@@ -1,6 +1,7 @@
 /* The Sound Player's calls into the game (src/dev/sound_player_game.h). It is compiled with the game's settings and
  * calls the game's functions by their decompiled names:
  * - func_80017C64: the song requester, which the screens call at every frame with the song they want;
+ * - func_800037EC: starts a jingle, as the requester does;
  * - func_8000367C: starts an effect at a volume, as the match's func_80017780 does;
  * - func_800173C0: plays a menu sound by its id;
  * - func_80017444: stops an effect; func_8001747C: stops every effect (MusStop(1, 4));
@@ -17,6 +18,7 @@
 #include "game_sdk.h"
 
 void func_80017C64(s32 song, s16 vol, s8 flag);
+s32 func_800037EC(s16 jingle);
 s32 func_8000367C(s16 number, s16 volume, s16 pan, s16 restart, s16 priority);
 void func_80017444(s32 handle);
 void func_8001747C(void);
@@ -180,6 +182,20 @@ int sp_request_song(int song, int fade) {
         return 0;
     }
     return sp_held_song_playing();
+}
+
+int sp_request_unlisted_jingle(int jingle, int fade) {
+    const int quiet = D_80048504 == SONG_NONE && !sp_song_playing();
+
+    game_sdk_player_calls(1);
+    if (quiet) {
+        func_800037EC((s16)jingle);
+    } else {
+        func_80017C64(SONG_NONE, (s16)fade, MUSIC_ON);
+    }
+    game_sdk_player_calls(0);
+    hold_requester_handles();
+    return quiet && sp_held_song_playing();
 }
 
 int sp_held_song_playing(void) {

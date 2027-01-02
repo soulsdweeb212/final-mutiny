@@ -15,6 +15,18 @@ add_test(NAME sound_player_window COMMAND ${sound_player_check} play ${sound_pla
                                           --dev-boot 1620 --full-speed)
 add_test(NAME sound_player_window_detects_song_hold COMMAND ${sound_player_check} song-hold ${sound_player_dir}
                                                             $<TARGET_FILE:final-mutiny> --dev-boot 1620 --full-speed)
-set_tests_properties(sound_player_window sound_player_window_detects_song_hold PROPERTIES
+# The window shown, with a jingle that the song table leaves out; the game the same with the window shown and hidden,
+# up to the match of the attract demo (overlay 4 loads at frame 5082); and the control of that, in which the shown
+# window plays a song.
+add_test(NAME sound_player_window_names COMMAND ${sound_player_check} names ${sound_player_dir}
+                                                $<TARGET_FILE:final-mutiny> --dev-boot 1000 --full-speed)
+add_test(NAME sound_player_window_shown COMMAND ${sound_player_check} shown-unused ${sound_player_dir}
+                                                $<TARGET_FILE:final-mutiny> --dev-boot 5120 --full-speed)
+add_test(NAME sound_player_window_detects_change
+         COMMAND ${Python3_EXECUTABLE} -B ${PROJECT_SOURCE_DIR}/tools/expect_exit.py 1 "^FAIL: the sound log changed"
+                 ${sound_player_check} shown-song ${sound_player_dir} $<TARGET_FILE:final-mutiny> --dev-boot 1620
+                 --full-speed)
+set_tests_properties(sound_player_window sound_player_window_detects_song_hold sound_player_window_names
+                     sound_player_window_shown sound_player_window_detects_change PROPERTIES
     SKIP_RETURN_CODE 77 TIMEOUT 600 RESOURCE_LOCK dev_match_window
     ENVIRONMENT "SDL_VIDEO_DRIVER=offscreen;SDL_AUDIO_DRIVER=dummy")

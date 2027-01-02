@@ -225,14 +225,14 @@ up.
 
 **In the window.** F1 shows and hides the menu bar (`src/debug.cpp`, Turnbuckle Dive's). Its Settings menu opens the
 Input Editor (below) and the graphics settings ([below](#graphics-settings)); its Debug menu the Match Inspector
-([below](#the-match-inspector)), LibUltraShip's Console, Stats and Gfx Debugger, as in the asset viewer
-([VIEWER.md](VIEWER.md)), and the log level ([below](#the-players-launch)). Its Enhancements menu, for what the port
-adds to the game, has the Boot setting ([below](#the-splash-screen)) and the Sound Player ([below](#the-sound-player))
-in the game's program, `final-mutiny`; the developer match has nothing there, so it shows no Enhancements menu.
-At the right end, Reset starts the game again ([below](#reset)) and Quit ends the program, as does closing the window
-or Ctrl+C in the terminal. The program then ends with exit code 0 if no check has failed. The window's settings
-(`final-mutiny.cfg.json`) and LibUltraShip's log (`logs/final-mutiny.log`) lie beside the program; in the player's
-launch that log is the console log ([below](#the-players-launch)).
+([below](#the-match-inspector)), the Sound Test ([below](#the-sound-test)), LibUltraShip's Console, Stats and Gfx
+Debugger, as in the asset viewer ([VIEWER.md](VIEWER.md)), and the log level ([below](#the-players-launch)). Its
+Enhancements menu, for what the port adds to the game, has the Boot setting ([below](#the-splash-screen)) and the Sound
+Player ([below](#the-sound-player)) in the game's program, `final-mutiny`; the developer match has nothing there, so it
+shows no Enhancements menu. At the right end, Reset starts the game again ([below](#reset)) and Quit ends the program,
+as does closing the window or Ctrl+C in the terminal. The program then ends with exit code 0 if no check has failed. The
+window's settings (`final-mutiny.cfg.json`) and LibUltraShip's log (`logs/final-mutiny.log`) lie beside the program; in
+the player's launch that log is the console log ([below](#the-players-launch)).
 
 **F1 and the game pads.** Only the keyboard's F1 opens the menu bar; no game pad button does. LibUltraShip's
 controller navigation, with which a pad's View (Back, or Select) button would open it, stays off, as in Turnbuckle
@@ -477,10 +477,14 @@ is saved (`gSoundPlayerShown`).
   *song* (one of the 27 song resources, 0x2C0 to 0x2DA), a *layered part* (the menus' two four-part songs, 14 to 17 and
   18 to 21, which crossfade from part to part) or a *jingle* (an effect of the jingles' bank). The other 8 numbers are
   none. The window shows what each is, its volume (`D_80048180`; songs 1 to 6 follow the options' setting) and where the
-  game asks for it, as far as the code shows: the menus' songs (`func_8010F3FC_ovl3`), the entrance songs from 22 on
-  (22 plus a byte of the wrestler's costume record, `func_8000AAF4`; inferred), the matches'. None of it has been heard
-  on those screens in a run yet, and the songs have numbers, not names. The 7 jingles of the bank that the table never
-  names are left out.
+  game asks for it, as far as the code and the data show: the menus' songs (`func_8010F3FC_ovl3`), the matches', and
+  the entrance songs with the wrestlers who enter to them (below). None of it has been heard on those screens in a run
+  yet.
+- **Unused jingles**: the 7 jingles of the bank that the table leaves out, each at the song number that its place gives
+  it, in brackets (jingle 1 at 24, then 29, 33, 45, 51, 53 and 68). Only the song requester starts a jingle, and it
+  takes the number from the table, so the game never plays these. No built-in wrestler has their entrance numbers and
+  create-a-wrestler does not offer them, so nothing in the game names them either. Play fades the game's song out and
+  then starts the jingle with the game's own `func_800037EC`, as the requester does.
 - **Sound effects**: the 181 effects 0 to 0xB4 that the game plays, in the order their streams are stored in the ROM,
   with their category (a menu sound, a match sound through `D_80048238`, or other) and their priority. They play at the
   volume set above the list, in the middle, as the match starts its effects (`func_8000367C`).
@@ -489,8 +493,29 @@ is saved (`gSoundPlayerShown`).
   first), and the game's own music and effects volumes (`func_80003944`, `func_80003A38`; 127 from the boot), which
   hold until the game sets them again.
 
-The Console (F1, Debug, Console) also takes `play_song N` and `stop_song`. The window writes a line when a song starts,
-with its handles, and when the songs go back to the game.
+The Console (F1, Debug, Console) also takes `play_song N`, `play_jingle N` (0 to 49, the jingles' bank) and `stop_song`.
+The window writes a line when a song starts, with its handles, and when the songs go back to the game.
+
+**The names.** They are the game's own, in its capitals, read from the ROM or the archive while the program runs
+(`src/dev/roster.c`); none of them is in this repository. An entrance song is song 22 plus the wrestler's entrance
+number (`func_8000AAF4`), 0 to 57:
+
+- Create-a-wrestler lists 49 of these songs by name, in resource 0x4A53: for each an entrance number and a text
+  (`func_8011B760_ovl5`). That is the window's Name; the other songs have none, and show their kind there.
+- A row of `D_80047124` has a record for each of a wrestler's four costumes, with his entrance number at +0x4 and, at
+  +0x10, the number of his texts in resource 2: his name, a short name and a title (`func_8000B834`, `func_8000B780`).
+  Where it plays lists the 64 built-in wrestlers so, a name for each costume, as some rows are another person in another
+  costume. Songs 36 and 76 are none of theirs: a wrestler gets them only in the game's editor. The editor can also give
+  a built-in wrestler another name and another song, which the save keeps; the list shows them as the ROM has them.
+- Song 65 has an entrance's number too, but no wrestler has it and the list does not offer it. Overlay 2 asks for it on
+  four screens around a match (`func_8010B5BC_ovl2`).
+
+The reader takes its own copy of the two resources (`res_copy` in `src/resources.c`), without the game's loader and
+heap, so the resource log and the game stay as they are, and it reads only when the window is drawn, while the game
+stands still. It also finds created wrestlers, in the menus' costume table or among a match's entrants, for the
+developer windows that show a match's men; the Sound Player lists only the built-in ones, the same on every screen. The
+test `roster` (`tests/roster`) checks it against checksums of the names, which a separate reader gave, and that reading
+changes nothing of the game's.
 
 **How the Sound Player borrows the songs.** The game's screens ask for their song at every frame through
 `func_80017C64`, the song requester. It fades out what plays, waits 15 frames once that is quiet, then loads the new
@@ -522,10 +547,44 @@ through the console (`--window-commands`, for the tests only: commands of the wi
 frame it names) and checks them in the `--sound-log`. On the title, a layered song, a jingle and a song each start; the
 game starts nothing of its own while they play; at the intro's screen the songs go back to the game, whose next song
 then starts at the same frame as without the Sound Player; and after a stop the screen's own song starts again. Its
-control lets the game's requests go on, as Turnbuckle Dive's hold does (`--fault song-hold`), and must fail. Neither
+control lets the game's requests go on, as Turnbuckle Dive's hold does (`--fault song-hold`), and must fail.
+`sound_player_window_names` plays an unused jingle with the window shown, and `sound_player_window_shown` runs the boot
+into the attract demo's match twice, with the window hidden and shown: the sound, seed and resource logs and the
+hand-over file are the same. Its control, `sound_player_window_detects_change`, plays a song and must fail. None of them
 runs in the asan build: there the boot's window stops near frame 840 on AddressSanitizer's report of a read up to 7
 bytes past the end of one of overlay 1's textures by LibUltraShip's texture fingerprint (`FingerprintBytes` in its
 `src/fast/interpreter.cpp`), which is older than the Sound Player. The test `game_sdk` checks the hold itself.
+
+### The Sound Test
+
+F1, Debug, Sound Test plays one raw sample of a sound bank straight on the port's synthesizer
+([below](#the-sound)), without the game's code: a check by ear that each sample sounds right (`src/dev/sound_test.cpp`
+and `src/audio/sound_test_voice.c`, adapted from Turnbuckle Dive's). It is in every window of the game, and only whether
+it shows is saved (`gSoundTestShown`).
+
+1. Pick the **Bank** (Songs, Sound effects or Jingles) and the **Sample**. The window then sets the note that plays the
+   sample as it was recorded, 48 for most, and says how long it is, whether it loops and its tuning.
+2. Set the **Note**, **Volume**, **Pan** (0 left, 64 middle, 127 right) and **Reverb** (how much goes to the game's
+   reverb), each 0 to 127.
+3. Press **Play**, and **Stop** to end it. Changes are heard at once while the sample plays.
+
+The Console also takes `sound_test BANK SAMPLE [NOTE VOLUME PAN REVERB]` (banks 0, 1 and 2; the recorded note, 100, 64
+and 0 when left out) and `sound_test_stop`. Each Play and Stop writes a line.
+
+The sample plays on the synthesizer's last voice, 23, which the music player hands out last; when the game needs it
+too, one cuts the other off. The synthesizer makes its sound at the game's retraces, so nothing is heard while the
+Match Inspector or the Gfx Debugger holds the game, nor in slow motion. Turnbuckle Dive's window gives the voice all its
+values at every picture. Here only a changed one is sent, and none while fewer than 128 of the synthesizer's 256 updates
+are free: the game's music needs them too, and while the game is held none comes back. The last change then follows when
+the game goes on.
+
+The Sound Test makes sound by design, so no test runs it on a real sound device. `sound_test_voice`
+(`tests/sound/test_voice.c`) renders the voice into memory: every sample of the three banks starts at its recorded
+pitch, the sound is what the synthesizer makes of the same values, an unchanged window sends nothing, and a held game's
+music keeps its updates. Its controls send every value at every picture, and leave the sample's tuning out. `sound_test_window` (`tests/sound_test/check.py`,
+Linux only) plays a sample in a window run of the boot with SDL's dummy sound driver: the game's own sound calls stay
+the same, and the `--sound-wav` file differs from that of a run without the sample only while it plays. Its control
+plays it at volume 0. All the controls must fail.
 
 ### Playing with a game pad or the keyboard
 
@@ -1282,6 +1341,9 @@ from the ROM and stay outside this repository):
   original's but at the two overlay loads (the versus screen, the match), where Project64's player ticks on while the
   game loads and the PC loads in no time, so a fade has ended there in Project64 and not yet on the PC (the game then
   asks and stops once more, and the next song comes a frame later: route.py's `MUSIC_LATER`).
+
+To hear the synthesizer by itself, a sample at a time, F1's Debug menu has the Sound Test
+([above](#the-sound-test)).
 
 ## Tests of the match's parts
 

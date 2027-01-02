@@ -14,6 +14,10 @@ extern "C" {
 
 /* The game's song numbers, 0 to 0x4F (func_80017C64 ignores the others). */
 #define SP_SONGS 0x50
+/* The jingles of the jingles' bank (D_80062BFC), 0 to 49: songs SP_FIRST_JINGLE_SONG to 72, in order. The song table
+ * leaves seven of those songs empty, so the game never plays their jingles. */
+#define SP_JINGLES 50
+#define SP_FIRST_JINGLE_SONG 23
 /* The game's sound-effect numbers, 0 to 0xB4: every game path plays only those (func_800173C0, func_80017780). */
 #define SP_EFFECTS 0xB5
 /* The menus' sound ids, which func_800173C0 turns into effect numbers through a table of its own. */
@@ -58,6 +62,9 @@ int sp_song_playing(void);
  * to the game, whose screen then starts its own again, even when it is the same song. */
 void sp_take_songs(int fade);
 int sp_request_song(int song, int fade);
+/* As sp_request_song, for a jingle that the song table leaves out (0 to SP_JINGLES - 1), which the requester cannot
+ * start: once the song before it has faded out, it starts with func_800037EC, the game's own starter of jingles. */
+int sp_request_unlisted_jingle(int jingle, int fade);
 int sp_held_song_playing(void);
 void sp_give_songs(int fade);
 /* Whether the game has gone on to another screen since sp_take_songs: another overlay in either slot, another screen

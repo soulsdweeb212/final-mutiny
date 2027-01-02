@@ -216,6 +216,7 @@ add_library(fm_core STATIC
     src/audio/sound.c
     src/audio/sound_bank.c
     src/audio/sound_dump.c
+    src/audio/sound_test_voice.c
     src/audio/synth.c
     src/audio/vadpcm.c)
 # The game's threads (src/game_sdk.c) are threads of the system: pthreads, or Windows' own.
@@ -309,6 +310,7 @@ if(FM_GAME_CODE)
         target_sources(final-mutiny-match PRIVATE src/resources.c src/dev/dev_match.c src/dev/dev_memory.c
                                                   src/dev/dev_pads.c src/dev/frame_capture.c src/dev/man_records.c
                                                   src/dev/match_log.c src/dev/match_setup.c src/dev/men_log.c
+                                                  src/dev/roster.c
                                                   $<TARGET_OBJECTS:fm_frame_scene>)
         target_link_libraries(final-mutiny-match PRIVATE fm_match)
         target_compile_definitions(final-mutiny-match PRIVATE FM_GAME_CODE FM_MATCH)
@@ -343,9 +345,10 @@ if(BUILD_TESTING)
     add_test(NAME rom_check COMMAND test_rom)
     set_tests_properties(rom_check PROPERTIES SKIP_RETURN_CODE 77)
 
-    # The sample banks and the ADPCM decoder, and the synthesizer (tests/sound/bank.c and tests/sound/synth.c say what
-    # they check); skipped without the ROM. Each control plants a fault, which the test must report.
-    foreach(test sound_bank sound_synth)
+    # The sample banks and the ADPCM decoder, the synthesizer, and the Sound Test's voice on it (tests/sound/bank.c,
+    # synth.c and test_voice.c say what they check); skipped without the ROM. Each control plants a fault, which the
+    # test must report.
+    foreach(test sound_bank sound_synth sound_test_voice)
         string(REPLACE "sound_" "" test_file ${test})
         add_executable(${test} tests/sound/${test_file}.c)
         target_link_libraries(${test} PRIVATE fm_core $<$<PLATFORM_ID:Linux>:m>)
@@ -438,6 +441,8 @@ if(BUILD_TESTING)
     fm_control(sound_synth late "FAIL: tick: ")
     fm_control(sound_synth pan "FAIL: pan 0")
     fm_control(sound_synth steps "FAIL: fall")
+    fm_control(sound_test_voice every-draw "FAIL: an unchanged Sound Test sent updates")
+    fm_control(sound_test_voice no-tune "FAIL: the recorded note")
 
     # The game's libmus calls from a recording of the original (Project64), played on the port's music player
     # (tests/music/replay.c): a development tool for tools/sound_compare.py, not a test (the recordings stay outside the
@@ -657,6 +662,27 @@ if(BUILD_TESTING)
             SKIP_RETURN_CODE 77
             PASS_REGULAR_EXPRESSION "FAIL: the digest of the 19458 resources of .* is [0-9a-f]+, expected")
 
+        # The names and entrance songs of the game's wrestlers (src/dev/roster.c; tests/roster/main.c says what it
+        # checks). Two of the game's functions are not in fm_game: the one that src/dev/roster.c calls, and the search
+        # of the entrants that the control entrant-zero uses in its place. Skipped (77) without the ROM.
+        add_library(roster_game OBJECT ${FM_DECOMP_DIR}/src/main/func_8000AE78.c
+                                       ${FM_DECOMP_DIR}/src/main/func_8000A690.c)
+        fm_game_code(roster_game)
+        add_executable(test_roster tests/roster/main.c src/dev/roster.c $<TARGET_OBJECTS:roster_game>)
+        target_link_libraries(test_roster PRIVATE fm_resources)
+        fm_strict(test_roster)
+        add_test(NAME roster COMMAND test_roster)
+        set_tests_properties(roster PROPERTIES SKIP_RETURN_CODE 77)
+        foreach(control "shifted|the names' checksum"
+                        "entrant-zero|a wrestler who is not an entrant took entrant 0's name")
+            string(REPLACE "|" ";" control "${control}")
+            list(GET control 0 name)
+            list(GET control 1 message)
+            add_test(NAME roster_${name} COMMAND test_roster ${name})
+            set_tests_properties(roster_${name} PROPERTIES SKIP_RETURN_CODE 77
+                                 PASS_REGULAR_EXPRESSION "FAIL: ${message}")
+        endforeach()
+
         # The resources' byte order (src/res_convert.c).
         include(tests/res_convert/tests.cmake)
 
@@ -711,15 +737,17 @@ if(FM_BUILD_HELLO)
     # (src/debug.cpp), its graphics settings (src/graphics_settings.cpp) and its log level (src/log_level.cpp), the
     # pictures between the game's frames for 60 a second (src/frame_blend.cpp), one picture from a frame's graphics
     # tasks (src/frame_chain.cpp), a port of its own for each game pad and the pads' rumble (src/pad_ports.cpp), the
-    # window of the developer match (src/dev/match_window.cpp), its Match Inspector (src/dev/match_inspector.cpp) and
-    # the boot's splash screen (src/splash.cpp), which CI compiles here too. PUBLIC: what links fm_window also gets
-    # LibUltraShip and these settings. LibUltraShip keeps its GBI choice private; code that builds display lists
-    # must use the same one. Its headers include <windows.h> on Windows, whose min and max macros would break std::min
-    # and std::max. f3d_o2r: the programs open f3d.o2r, LibUltraShip's shaders, when they start.
+    # window of the developer match (src/dev/match_window.cpp), its Match Inspector (src/dev/match_inspector.cpp), its
+    # Sound Test (src/dev/sound_test.cpp) and the boot's splash screen (src/splash.cpp), which CI compiles here too.
+    # PUBLIC: what links fm_window also gets LibUltraShip and these settings. LibUltraShip keeps its GBI choice private;
+    # code that builds display lists must use the same one. Its headers include <windows.h> on Windows, whose min and
+    # max macros would break std::min and std::max. f3d_o2r: the programs open f3d.o2r, LibUltraShip's shaders, when they
+    # start.
     add_library(fm_window STATIC src/context.cpp src/frame.cpp src/opengl_check.cpp src/debug.cpp
                                  src/graphics_settings.cpp src/log_level.cpp src/frame_blend.cpp
                                  src/frame_chain.cpp src/pad_ports.cpp
-                                 src/dev/match_window.cpp src/dev/match_inspector.cpp src/splash.cpp
+                                 src/dev/match_window.cpp src/dev/match_inspector.cpp src/dev/sound_test.cpp
+                                 src/splash.cpp
                                  src/audio/sound_output.cpp)
     target_link_libraries(fm_window PUBLIC libultraship PRIVATE fm_core)
     target_include_directories(fm_window PUBLIC src)
@@ -757,6 +785,7 @@ if(FM_BUILD_HELLO)
                        "files)")
         if(BUILD_TESTING AND Python3_FOUND AND CMAKE_SYSTEM_NAME STREQUAL "Linux")
             include(tests/sound_player/tests.cmake)
+            include(tests/sound_test/tests.cmake)
         endif()
         if(BUILD_TESTING AND Python3_FOUND)
             # The player's launch (tests/first_launch/check.py says what it checks): no ROM, the first launch, the next,

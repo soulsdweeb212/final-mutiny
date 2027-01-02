@@ -31,6 +31,10 @@
 // then has the Match Inspector (src/dev/match_inspector.h). Its pause holds the frame in match_window_task as the Gfx
 // Debugger does, and its slow motion makes the retraces come slower (src/dev/retrace_clock.h).
 //
+// ---- The Sound Test ----
+// F1's Debug menu also has the Sound Test (src/dev/sound_test.h), which plays the sound banks' samples on the port's
+// synthesizer.
+//
 // ---- 60 pictures a second ----
 // With F1's Settings, Graphics, Frame rate at 60 (src/frame_blend.h), each of the game's frames is drawn twice at its
 // last task, while the game still stands still: first halfway from the frame before, then as the game made it. Both
@@ -84,6 +88,7 @@
 #include "debug.h"
 #include "dev/match_inspector.h"
 #include "dev/retrace_clock.h"
+#include "dev/sound_test.h"
 #include "fast/Fast3dWindow.h"
 #include "fast/debug/GfxDebugger.h"
 #include "fast/interpreter.h"
@@ -420,6 +425,8 @@ extern "C" int match_window_open(const MatchWindowOptions* options) {
         fm::AddMatchInspector(lus.window, options->read_men);
         debugWindows.push_back(fm::kMatchInspectorWindow);
     }
+    fm::AddSoundTest(lus.window);
+    debugWindows.push_back(fm::kSoundTestWindow);
     std::function<void()> drawEnhancements;
     if (options->boot_menu) {
         drawEnhancements = DrawEnhancements;

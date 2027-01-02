@@ -5,6 +5,10 @@
 // menus use, with the effect each plays). Each row has a play button and, while it plays, a stop button. A filter
 // shows one kind of song or one category of effect.
 //
+// The entrance songs have the names that the game's create-a-wrestler gives them, and the wrestlers who enter to them
+// (src/dev/roster.h). The song table leaves seven jingles of the jingles' bank out, so the game never plays them; the
+// list has them too, each at the song number that its place in the bank gives it (sp_request_unlisted_jingle).
+//
 // A song is started as the game starts one, with the game's song requester func_80017C64 (sp_request_song): it fades
 // out what plays, waits 15 frames once that is quiet, loads the new song and starts it (a layered song then crossfades
 // to its part), so the window asks again at every game frame until the song plays, for at most kRequestFrames frames.
@@ -39,6 +43,7 @@
 extern "C" {
 #include "audio/music.h"
 #include "audio/sound.h"
+#include "dev/roster.h"
 #include "dev/sound_player_game.h"
 #include "game.h"
 #include "game_sdk.h"
@@ -68,8 +73,9 @@ constexpr int kMostGameVolume = 127;
 const ImVec4 kPlayingColour(0.4f, 0.9f, 0.4f, 1.0f);
 
 // The song table's kinds, and the filter's choices: all, then each kind.
-constexpr const char* kSongFilters[] = { "All", "Songs", "Layered parts", "Jingles" };
+constexpr const char* kSongFilters[] = { "All", "Songs", "Layered parts", "Jingles", "Unused jingles" };
 constexpr int kAllSongs = 0;
+constexpr int kUnlistedJinglesFilter = 4;
 
 const char* KindName(SpSongKind kind) {
     switch (kind) {
@@ -99,10 +105,39 @@ int SongFilterOf(SpSongKind kind) {
     return kAllSongs;
 }
 
-// The entrance songs start at song 22 (func_80108CA8_ovl2: 0x16 + byte 0x4B of the wrestler's costume record,
-// func_8000AAF4), song 65 also plays on four screens around a match, and these are the menus' songs
-// (func_8010F3FC_ovl3) and the songs whose volume follows the options (func_800181F4).
-constexpr int kFirstEntrance = 22;
+// What the player plays or starts: a song of the song table, or a jingle that the table leaves out.
+enum class WantedKind { Nothing, Song, UnlistedJingle };
+
+struct Wanted {
+    WantedKind kind = WantedKind::Nothing;
+    int number = 0; // the song's or the jingle's
+
+    bool operator==(const Wanted&) const = default;
+};
+
+constexpr Wanted kNothing;
+
+std::string NameOf(const Wanted& wanted) {
+    const char* kind = wanted.kind == WantedKind::UnlistedJingle ? "jingle " : "song ";
+
+    return kind + std::to_string(wanted.number);
+}
+
+constexpr int kNoJingle = -1;
+
+// The jingle that the song table leaves out at song number `number`, or kNoJingle.
+int UnlistedJingleOfSlot(int number) {
+    const int jingle = number - SP_FIRST_JINGLE_SONG;
+
+    if (jingle < 0 || jingle >= SP_JINGLES || sp_song(number).kind != SP_SONG_NONE) {
+        return kNoJingle;
+    }
+    return jingle;
+}
+
+// Song 65 has an entrance's number, but it is the song of four screens around a match (func_8010B5BC_ovl2): no wrestler
+// enters to it. These are the menus' songs (func_8010F3FC_ovl3) and the songs whose volume follows the options
+// (func_800181F4).
 constexpr int kAroundMatchSong = 65;
 constexpr int kLastOptionsVolumeSong = 6;
 constexpr int kMenusFirstScreensSong = 14;
@@ -111,13 +146,11 @@ constexpr int kMenusSong = 18;
 constexpr int kSpecialScreenSong1 = 8;
 constexpr int kSpecialScreenSong2 = 10;
 
-// Where the game asks for song `song`, as far as its code shows: not yet heard on those screens in a run.
+// Where the game asks for song `song`, which is no entrance song, as far as its code shows: not yet heard on those
+// screens in a run.
 std::string WhereAsked(int song) {
     if (song == kAroundMatchSong) {
-        return "Entrance 43 (inferred); also four screens around a match (overlay 2)";
-    }
-    if (song >= kFirstEntrance) {
-        return "Entrance " + std::to_string(song - kFirstEntrance) + " (inferred: a wrestler's costume record)";
+        return "Screens around a match (overlay 2)";
     }
     if (song <= kLastOptionsVolumeSong) {
         return "A match (inferred: its volume follows the options)";
@@ -182,19 +215,17 @@ class SoundPlayer : public Ship::GuiWindow {
 
     // Starts song `song` as the Play button does.
     void PlaySong(int song) {
-        char text[64];
+        Play({ WantedKind::Song, song });
+    }
 
-        std::snprintf(text, sizeof(text), "song %d asked for", song);
-        Say(text);
-        sp_take_songs(mFade);
-        mWanted = song;
-        mPlaying = 0;
-        mRequestLeft = kRequestFrames;
+    // Starts a jingle of the jingles' bank, one that the song table leaves out or any other.
+    void PlayJingle(int jingle) {
+        Play({ WantedKind::UnlistedJingle, jingle });
     }
 
     // Stops the player's song as the Stop button does; the game then plays its own again.
     void StopSong() {
-        if (mWanted == 0 && mPlaying == 0) {
+        if (mWanted == kNothing && mPlaying == kNothing) {
             return;
         }
         GiveBack(mFade, "the song was stopped");
@@ -212,14 +243,14 @@ class SoundPlayer : public Ship::GuiWindow {
             return;
         }
         mLastFrame = frame;
-        if (mWanted == 0 && mPlaying == 0) {
+        if (mWanted == kNothing && mPlaying == kNothing) {
             return;
         }
         if (sp_scene_changed()) {
             GiveBack(mFade, "the screen changed");
             return;
         }
-        if (mWanted > 0) {
+        if (mWanted != kNothing) {
             KeepAsking();
             return;
         }
@@ -252,28 +283,43 @@ class SoundPlayer : public Ship::GuiWindow {
     }
 
   private:
-    void KeepAsking() {
-        const int song = mWanted;
+    void Play(const Wanted& wanted) {
+        const std::string text = NameOf(wanted) + " asked for";
 
-        if (sp_request_song(song, mFade)) {
-            mPlaying = song;
-            mWanted = 0;
-            SayStarted(song);
+        Say(text.c_str());
+        sp_take_songs(mFade);
+        mWanted = wanted;
+        mPlaying = kNothing;
+        mRequestLeft = kRequestFrames;
+    }
+
+    bool AskForWanted() {
+        if (mWanted.kind == WantedKind::UnlistedJingle) {
+            return sp_request_unlisted_jingle(mWanted.number, mFade) != 0;
+        }
+        return sp_request_song(mWanted.number, mFade) != 0;
+    }
+
+    void KeepAsking() {
+        if (AskForWanted()) {
+            mPlaying = mWanted;
+            mWanted = kNothing;
+            SayStarted();
             return;
         }
         mRequestLeft--;
         if (mRequestLeft <= 0) {
-            char text[64];
+            const std::string text =
+                NameOf(mWanted) + " did not start in " + std::to_string(kRequestFrames) + " frames";
 
-            std::snprintf(text, sizeof(text), "song %d did not start in %d frames", song, kRequestFrames);
-            GiveBack(kQuickFade, text);
+            GiveBack(kQuickFade, text.c_str());
         }
     }
 
-    void SayStarted(int song) {
+    void SayStarted() {
         int32_t handles[GAME_SDK_HELD_SONGS];
         const int count = sp_held_handles(handles);
-        std::string text = "song " + std::to_string(song) + " plays (handles";
+        std::string text = NameOf(mPlaying) + " plays (handles";
 
         for (int i = 0; i < count; i++) {
             text += " " + std::to_string(handles[i]);
@@ -286,8 +332,8 @@ class SoundPlayer : public Ship::GuiWindow {
         std::string text = "the songs go back to the game (";
 
         sp_give_songs(fade);
-        mWanted = 0;
-        mPlaying = 0;
+        mWanted = kNothing;
+        mPlaying = kNothing;
         text += why;
         text += ")";
         Say(text.c_str());
@@ -297,12 +343,14 @@ class SoundPlayer : public Ship::GuiWindow {
         const int current = sp_current_song();
         const bool songPlays = sp_song_playing();
 
-        if (mPlaying > 0) {
-            ImGui::Text("Song %d is playing", mPlaying);
+        if (mPlaying.kind == WantedKind::UnlistedJingle) {
+            ImGui::Text("Jingle %d is playing", mPlaying.number);
+        } else if (mPlaying.kind == WantedKind::Song) {
+            ImGui::Text("Song %d is playing", mPlaying.number);
             ImGui::SetItemTooltip("The game's own songs wait until it is stopped, ends, or the game goes on to another "
                                   "screen");
-        } else if (mWanted > 0) {
-            ImGui::Text("Starting song %d", mWanted);
+        } else if (mWanted != kNothing) {
+            ImGui::Text("Starting %s", NameOf(mWanted).c_str());
         } else if (songPlays && current > 0) {
             ImGui::Text("The game plays song %d", current);
         } else if (songPlays) {
@@ -310,7 +358,7 @@ class SoundPlayer : public Ship::GuiWindow {
         } else {
             ImGui::TextDisabled("No song is playing");
         }
-        ImGui::BeginDisabled(mPlaying == 0 && mWanted == 0);
+        ImGui::BeginDisabled(mPlaying == kNothing && mWanted == kNothing);
         if (ImGui::Button("Stop the song")) {
             StopSong();
         }
@@ -340,52 +388,129 @@ class SoundPlayer : public Ship::GuiWindow {
         ImGui::Separator();
     }
 
+    // The entrance song of each built-in wrestler in each costume, by song: made once, when the game's data can be
+    // read. Called only while the window is drawn, so a hidden Sound Player never reads it.
+    void FillEntrances() {
+        int named = 0;
+        int unlisted = 0;
+
+        if (mEntrancesFilled || !roster_ready()) {
+            return;
+        }
+        for (int row = ROSTER_FIRST_BUILT_IN; row <= ROSTER_LAST_BUILT_IN; row++) {
+            for (int costume = 0; costume < ROSTER_COSTUMES; costume++) {
+                AddEntrance(row, costume);
+            }
+        }
+        mEntrancesFilled = true;
+        for (int number = 1; number < SP_SONGS; number++) {
+            if (sp_song(number).kind != SP_SONG_NONE && roster_theme_name(number) != nullptr) {
+                named++;
+            }
+            if (UnlistedJingleOfSlot(number) != kNoJingle) {
+                unlisted++;
+            }
+        }
+        const std::string text = "names of " + std::to_string(named) + " entrance songs from the game's data, " +
+                                 std::to_string(unlisted) + " unused jingles";
+        Say(text.c_str());
+    }
+
+    void AddEntrance(int row, int costume) {
+        RosterWrestler wrestler;
+
+        if (!roster_built_in(row, costume, &wrestler) || wrestler.name[0] == '\0') {
+            return;
+        }
+        if (wrestler.entrance_song < 0 || wrestler.entrance_song >= SP_SONGS) {
+            return;
+        }
+        std::vector<std::string>& names = mEntrances[wrestler.entrance_song];
+        if (std::find(names.begin(), names.end(), wrestler.name) == names.end()) {
+            names.push_back(wrestler.name);
+        }
+    }
+
+    // Who enters to song `song`, whose name create-a-wrestler lists.
+    std::string WhoEnters(int song) {
+        const std::vector<std::string>& names = mEntrances[song];
+        std::string text = "Entrance of ";
+
+        if (names.empty()) {
+            return "Entrance: none of the game's wrestlers (create-a-wrestler)";
+        }
+        for (size_t i = 0; i < names.size(); i++) {
+            text += i == 0 ? "" : ", ";
+            text += names[i];
+        }
+        return text;
+    }
+
+    std::string WhereItPlays(int song) {
+        if (roster_theme_name(song) != nullptr) {
+            return WhoEnters(song);
+        }
+        if (song >= ROSTER_FIRST_ENTRANCE_SONG && song != kAroundMatchSong) {
+            return "Entrance " + std::to_string(song - ROSTER_FIRST_ENTRANCE_SONG); // the names are not there yet
+        }
+        return WhereAsked(song);
+    }
+
+    bool SongFilterLets(int filter) const {
+        return mSongFilter == kAllSongs || mSongFilter == filter;
+    }
+
     void DrawSongs() {
+        FillEntrances();
         ImGui::SetNextItemWidth(160);
         ImGui::Combo("Kind", &mSongFilter, kSongFilters, IM_ARRAYSIZE(kSongFilters));
         const ImGuiTableFlags flags = ImGuiTableFlags_RowBg | ImGuiTableFlags_ScrollY | ImGuiTableFlags_Resizable;
-        if (!ImGui::BeginTable("##songs", 6, flags)) {
+        if (!ImGui::BeginTable("##songs", 7, flags)) {
             return;
         }
-        ImGui::TableSetupColumn("##play", ImGuiTableColumnFlags_WidthFixed, 50);
-        ImGui::TableSetupColumn("Song", ImGuiTableColumnFlags_WidthFixed, 40);
-        ImGui::TableSetupColumn("Kind", ImGuiTableColumnFlags_WidthFixed, 90);
-        ImGui::TableSetupColumn("What", ImGuiTableColumnFlags_WidthFixed, 110);
-        ImGui::TableSetupColumn("Volume", ImGuiTableColumnFlags_WidthFixed, 60);
+        ImGui::TableSetupColumn("##play", ImGuiTableColumnFlags_WidthFixed, 38);
+        ImGui::TableSetupColumn("Song", ImGuiTableColumnFlags_WidthFixed, 30);
+        ImGui::TableSetupColumn("Name", ImGuiTableColumnFlags_WidthFixed, 95);
+        ImGui::TableSetupColumn("Kind", ImGuiTableColumnFlags_WidthFixed, 105);
+        ImGui::TableSetupColumn("What", ImGuiTableColumnFlags_WidthFixed, 78);
+        ImGui::TableSetupColumn("Volume", ImGuiTableColumnFlags_WidthFixed, 50);
         ImGui::TableSetupColumn("Where it plays");
         ImGui::TableSetupScrollFreeze(0, 1);
         ImGui::TableHeadersRow();
         for (int number = 1; number < SP_SONGS; number++) {
             const SpSong song = sp_song(number);
+            const int unlisted = UnlistedJingleOfSlot(number);
 
-            if (song.kind == SP_SONG_NONE) {
-                continue;
+            if (song.kind != SP_SONG_NONE && SongFilterLets(SongFilterOf(song.kind))) {
+                DrawSongRow(number, song);
             }
-            if (mSongFilter != kAllSongs && SongFilterOf(song.kind) != mSongFilter) {
-                continue;
+            if (unlisted != kNoJingle && SongFilterLets(kUnlistedJinglesFilter)) {
+                DrawUnlistedJingleRow(number, unlisted);
             }
-            DrawSongRow(number, song);
         }
         ImGui::EndTable();
     }
 
     void DrawSongRow(int number, const SpSong& song) {
-        const bool on = number == mPlaying || number == mWanted;
+        const Wanted wanted = { WantedKind::Song, number };
+        const bool on = IsOn(wanted);
+        const char* name = roster_theme_name(number);
 
         ImGui::PushID(number);
         ImGui::TableNextRow();
         ImGui::TableNextColumn();
-        const bool pressed = on ? ImGui::SmallButton("Stop") : ImGui::SmallButton("Play");
-        if (pressed && on) {
-            StopSong();
-        } else if (pressed) {
-            PlaySong(number);
-        }
+        DrawPlayButton(wanted);
         ImGui::TableNextColumn();
         if (on) {
             ImGui::TextColored(kPlayingColour, "%d", number);
         } else {
             ImGui::Text("%d", number);
+        }
+        ImGui::TableNextColumn();
+        if (name != nullptr) {
+            ImGui::TextUnformatted(name);
+        } else {
+            ImGui::TextDisabled("%s", KindName(song.kind));
         }
         ImGui::TableNextColumn();
         ImGui::TextUnformatted(KindName(song.kind));
@@ -406,10 +531,58 @@ class SoundPlayer : public Ship::GuiWindow {
             ImGui::Text("%d", song.volume);
         }
         ImGui::TableNextColumn();
-        const std::string where = WhereAsked(number);
+        const std::string where = WhereItPlays(number);
         ImGui::TextUnformatted(where.c_str());
-        ImGui::SetItemTooltip("%s\n(read from the game's code; not yet heard on that screen in a run)", where.c_str());
+        ImGui::SetItemTooltip("%s\n(read from the game's code and data; not yet heard on that screen in a run)",
+                              where.c_str());
         ImGui::PopID();
+    }
+
+    // The jingle that the song table leaves out at song number `slot`.
+    void DrawUnlistedJingleRow(int slot, int jingle) {
+        const Wanted wanted = { WantedKind::UnlistedJingle, jingle };
+
+        ImGui::PushID(slot);
+        ImGui::TableNextRow();
+        ImGui::TableNextColumn();
+        DrawPlayButton(wanted);
+        ImGui::TableNextColumn();
+        if (IsOn(wanted)) {
+            ImGui::TextColored(kPlayingColour, "(%d)", slot);
+        } else {
+            ImGui::TextDisabled("(%d)", slot);
+        }
+        ImGui::SetItemTooltip("The song table leaves song %d empty: the game never plays this jingle", slot);
+        ImGui::TableNextColumn();
+        const std::string name =
+            "Unused (entrance slot " + std::to_string(slot - ROSTER_FIRST_ENTRANCE_SONG) + ")";
+        ImGui::TextUnformatted(name.c_str());
+        ImGui::SetItemTooltip("%s", name.c_str()); // wider than its column
+        ImGui::TableNextColumn();
+        ImGui::TextUnformatted("Jingle (unused)");
+        ImGui::TableNextColumn();
+        ImGui::Text("jingle %d", jingle);
+        ImGui::TableNextColumn();
+        ImGui::TextDisabled("-");
+        ImGui::TableNextColumn();
+        ImGui::TextDisabled("Nowhere in the game");
+        ImGui::PopID();
+    }
+
+    bool IsOn(const Wanted& wanted) const {
+        return wanted == mPlaying || wanted == mWanted;
+    }
+
+    // Play, or Stop while it plays or starts.
+    void DrawPlayButton(const Wanted& wanted) {
+        const bool on = IsOn(wanted);
+        const bool pressed = on ? ImGui::SmallButton("Stop") : ImGui::SmallButton("Play");
+
+        if (pressed && on) {
+            StopSong();
+        } else if (pressed) {
+            Play(wanted);
+        }
     }
 
     void DrawEffects() {
@@ -531,14 +704,16 @@ class SoundPlayer : public Ship::GuiWindow {
         ImGui::PopID();
     }
 
-    int mWanted = 0;  // the song being started (0: none)
-    int mPlaying = 0; // the song the player plays (0: none; the game's own then)
+    Wanted mWanted;  // what is being started
+    Wanted mPlaying; // what the player plays (Nothing: the game plays its own songs)
     int mRequestLeft = 0;
     int mFade = kStartingFade;
     uint32_t mLastFrame = 0;
     int mEffectVolume = kEffectVolumeAsWritten;
     int mSongFilter = kAllSongs;
     int mEffectFilter = kAllEffects;
+    bool mEntrancesFilled = false;
+    std::array<std::vector<std::string>, SP_SONGS> mEntrances; // for each song, the wrestlers who enter to it
     std::vector<EffectRow> mEffects;
     std::array<uint32_t, SP_EFFECTS> mEffectHandle = {};
     std::array<uint32_t, SP_MENU_COUNT> mMenuHandle = {};
@@ -547,16 +722,23 @@ class SoundPlayer : public Ship::GuiWindow {
 // The window, for the console commands. The GUI owns it.
 std::weak_ptr<SoundPlayer> sPlayer;
 
+// Reads the one number that a command takes.
+bool ReadNumber(const std::vector<std::string>& args, long* number) {
+    char* end = nullptr;
+
+    if (args.size() != 2) {
+        return false;
+    }
+    *number = std::strtol(args[1].c_str(), &end, 10);
+    return end != args[1].c_str() && *end == '\0';
+}
+
 // play_song N: as the Play button of song N.
 int32_t PlaySongCommand(std::shared_ptr<Ship::Console>, std::vector<std::string> args, std::string* output) {
     long song = 0;
-    char* end = nullptr;
 
-    if (args.size() == 2) {
-        song = std::strtol(args[1].c_str(), &end, 10);
-    }
-    const bool number = end != nullptr && end != args[1].c_str() && *end == '\0';
-    if (!number || song <= 0 || song >= SP_SONGS || sp_song(static_cast<int>(song)).kind == SP_SONG_NONE) {
+    const bool inTable = ReadNumber(args, &song) && song > 0 && song < SP_SONGS;
+    if (!inTable || sp_song(static_cast<int>(song)).kind == SP_SONG_NONE) {
         if (output != nullptr) {
             *output = "play_song: a song number that the Sound Player lists, 1 to 79";
         }
@@ -576,6 +758,30 @@ int32_t PlaySongCommand(std::shared_ptr<Ship::Console>, std::vector<std::string>
     return 0;
 }
 
+// play_jingle N: jingle N of the jingles' bank, as the Play button of an unused one does.
+int32_t PlayJingleCommand(std::shared_ptr<Ship::Console>, std::vector<std::string> args, std::string* output) {
+    long jingle = 0;
+
+    if (!ReadNumber(args, &jingle) || jingle < 0 || jingle >= SP_JINGLES) {
+        if (output != nullptr) {
+            *output = "play_jingle: a jingle's number, 0 to 49";
+        }
+        return 1;
+    }
+    if (!sound_started()) {
+        if (output != nullptr) {
+            *output = "play_jingle: sound is off in this run";
+        }
+        return 1;
+    }
+    auto player = sPlayer.lock();
+    if (player == nullptr) {
+        return 1;
+    }
+    player->PlayJingle(static_cast<int>(jingle));
+    return 0;
+}
+
 // stop_song: as the Stop the song button.
 int32_t StopSongCommand(std::shared_ptr<Ship::Console>, std::vector<std::string>, std::string*) {
     auto player = sPlayer.lock();
@@ -589,11 +795,14 @@ int32_t StopSongCommand(std::shared_ptr<Ship::Console>, std::vector<std::string>
 void AddConsoleCommands(const std::shared_ptr<Fast::Fast3dWindow>& window) {
     auto console = window->GetContext()->GetChildren().GetFirst<Ship::Console>();
     const Ship::CommandArgument song = { "song", Ship::ArgumentType::NUMBER, false };
+    const Ship::CommandArgument jingle = { "jingle", Ship::ArgumentType::NUMBER, false };
 
     if (console == nullptr) {
         return;
     }
     console->AddCommand("play_song", { PlaySongCommand, "Play a song of the Sound Player (1 to 79)", { song } });
+    console->AddCommand("play_jingle",
+                        { PlayJingleCommand, "Play a jingle of the jingles' bank (0 to 49)", { jingle } });
     console->AddCommand("stop_song", { StopSongCommand, "Stop the Sound Player's song", {} });
 }
 

@@ -22,6 +22,12 @@ void res_tables_open(void);
  * size, fills desc, and returns the buffer, which the caller frees with free(). */
 uint8_t *res_load(uint32_t id, GameResDesc *desc);
 
+/* The same bytes as res_load's, in a new buffer of exactly *size bytes, which the caller frees with free(), read
+ * without the game's loader: nothing is taken from the game's heap, and the resource log and the count of loaded
+ * resources stay as they are. So a window may call it on any screen while the game stands still. NULL while the
+ * resource tables are not open, or when there is no memory. */
+uint8_t *res_copy(uint32_t id, uint32_t *size);
+
 /* Gives back the tables res_init made. The N64 builds them once at boot and keeps them; the port's tests load several
  * ROMs in one run, so each run gives them back. */
 void res_shutdown(void);

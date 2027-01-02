@@ -3,6 +3,8 @@
 
 #include <stdlib.h>
 
+#include "res_convert.h"
+
 #ifndef FM_BOOT
 /* Not in the program that boots the game (FM_BOOT), which takes only res_tables_open and the loads for its splash
  * screen: game_data_init's src/game_data.c defines two of overlay 1's variables, which that program has among the
@@ -38,6 +40,58 @@ uint8_t *res_load(uint32_t id, GameResDesc *desc) {
     }
     *desc = func_80003C94((uint16_t)id, buf);
     return buf;
+}
+
+/* A packed resource's bytes from the ROM, unpacked into unpacked as the game's loader does it. Returns 0 when there is
+ * no memory. */
+static int unpack_from_rom(const GameResDesc *desc, uint8_t *unpacked) {
+    const uint32_t packed_size = (uint32_t)desc->packed;
+    int *packed = malloc(packed_size);
+
+    if (packed == NULL) {
+        return 0;
+    }
+    port_rom_read(packed, desc->start, packed_size);
+    func_80003D64(packed, unpacked);
+    free(packed);
+    return 1;
+}
+
+uint8_t *res_copy(uint32_t id, uint32_t *size) {
+    GameResDesc desc;
+    uint8_t *bytes;
+    int read;
+
+    *size = 0;
+    if (D_80062C14 == NULL) {
+        return NULL;
+    }
+    if (id < 1 || id > GAME_RES_COUNT) {
+        port_fatal("res_copy: resource id 0x%X is outside 1..0x%X", id, GAME_RES_COUNT);
+    }
+    func_80003BD0(&desc, (uint16_t)id);
+    if (desc.size <= 0) {
+        return NULL;
+    }
+    bytes = malloc((size_t)desc.size);
+    if (bytes == NULL) {
+        return NULL;
+    }
+    /* The archive first: with it open, the ROM image lacks the packed resources' bytes (src/rom.h). */
+    read = port_res_read(id, bytes, desc.size);
+    if (!read && desc.packed != 0) {
+        read = unpack_from_rom(&desc, bytes);
+    } else if (!read) {
+        port_rom_read(bytes, desc.start, (uint32_t)desc.size);
+        read = 1;
+    }
+    if (!read) {
+        free(bytes);
+        return NULL;
+    }
+    res_convert(id, bytes, desc.size);
+    *size = (uint32_t)desc.size;
+    return bytes;
 }
 
 void res_shutdown(void) {
