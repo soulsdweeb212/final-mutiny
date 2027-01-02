@@ -78,9 +78,11 @@ add_test(NAME dev_boot_round_trip_detects_missing_press COMMAND ${route} round-t
                                           $<TARGET_FILE:final-mutiny> --dev-boot 6780 --headless)
 # Create-a-wrestler into a match: Create a Superstar, the editor's default choices saved, out of the Mall (overlays 1
 # and 3), Exhibition, Single Match and on Superstar Select the new wrestler for both sides; the versus screen, the
-# arena's opening view and the match. Its control leaves out the press down, so the A opens Edit a Superstar.
+# arena's opening view and the match. Its control leaves out the press down, so the A opens Edit a Superstar. Frame 5000
+# draws the Mall's bars, whose lists load 4 vertices past their block (src/game_heap.c): the capture follows them too.
 add_test(NAME dev_boot_create_wrestler COMMAND ${route} create_wrestler ${route_dir} $<TARGET_FILE:final-mutiny>
-                                               --dev-boot 6925 --headless)
+                                               --dev-boot 6925 --headless --capture ${route_dir}/create_wrestler_lists
+                                               --capture-frames 5000)
 add_test(NAME dev_boot_create_wrestler_detects_missing_press COMMAND ${route} create_wrestler-no-down ${route_dir}
                                                $<TARGET_FILE:final-mutiny> --dev-boot 6925 --headless)
 # The Mall's other screens, each into its first screen: Edit a Superstar, the Shop and Data (the original's recording
@@ -206,6 +208,41 @@ if(FM_BUILD_HELLO AND CMAKE_SYSTEM_NAME STREQUAL "Linux")
         set_tests_properties(dev_boot_splash_${name} dev_boot_splash_${control} PROPERTIES SKIP_RETURN_CODE 77
                              TIMEOUT 600)
     endforeach()
+    # The control of the hand-over itself: a splash that takes the JAKKS logo for the Asmik Ace logo.
+    add_test(NAME dev_boot_splash_same-wrong-picture
+             COMMAND ${expect} 1 "^FAIL: the window shows the game from frame 319" ${splash} same-wrong-picture
+                     ${splash_dir}/same-wrong-picture $<TARGET_FILE:final-mutiny> ${splash_frames})
+    set_tests_properties(dev_boot_splash_same-wrong-picture PROPERTIES SKIP_RETURN_CODE 77 TIMEOUT 600)
+    # The boot's window in the asan preset: the game's drawing reads past some blocks of its heap, into the bytes that
+    # follow each (src/game_heap.c). First to frame 1000 without a button: a zoomed picture of the intro at frame 889.
+    # Then with controller 1 into the menus (tests/dev_boot/menu_texts.pads): a wide text. A sanitizer's report fails
+    # them, as any test of CMakeLists.txt; in the other presets they only check that the window draws so far. The
+    # graphics driver keeps some blocks, so LeakSanitizer stays off. The controls leave out the bytes that follow each
+    # block (--fault heap-exact): AddressSanitizer must then report the read (tests/dev_boot/asan_read.py).
+    set(window_boot $<TARGET_FILE:final-mutiny> --dev-boot 1000 --full-speed)
+    set(window_menus $<TARGET_FILE:final-mutiny> --dev-boot 900 --full-speed
+                     --pad-script ${CMAKE_CURRENT_LIST_DIR}/menu_texts.pads)
+    set(window_asan_dir ${CMAKE_BINARY_DIR}/dev_boot_window_asan)
+    file(MAKE_DIRECTORY ${window_asan_dir})
+    set(window_asan_tests dev_boot_window_asan dev_boot_window_asan_menus)
+    add_test(NAME dev_boot_window_asan COMMAND ${window_boot} --save-file ${window_asan_dir}/boot.flash
+                                               --error-log ${window_asan_dir}/boot_errors.log)
+    add_test(NAME dev_boot_window_asan_menus COMMAND ${window_menus} --error-log ${window_asan_dir}/menus_errors.log)
+    if(FM_SANITIZE)
+        set(asan_read ${Python3_EXECUTABLE} -B ${CMAKE_CURRENT_LIST_DIR}/asan_read.py)
+        add_test(NAME dev_boot_window_asan_detects_overread
+                 COMMAND ${asan_read} ${window_boot} --fault heap-exact
+                         --save-file ${window_asan_dir}/boot_exact.flash
+                         --error-log ${window_asan_dir}/boot_exact_errors.log)
+        add_test(NAME dev_boot_window_asan_menus_detects_overread
+                 COMMAND ${asan_read} ${window_menus} --fault heap-exact
+                         --error-log ${window_asan_dir}/menus_exact_errors.log)
+        list(APPEND window_asan_tests dev_boot_window_asan_detects_overread
+                                      dev_boot_window_asan_menus_detects_overread)
+    endif()
+    set_tests_properties(${window_asan_tests} PROPERTIES SKIP_RETURN_CODE 77 TIMEOUT 300
+        RESOURCE_LOCK dev_match_window
+        ENVIRONMENT "SDL_VIDEO_DRIVER=offscreen;SDL_AUDIO_DRIVER=dummy;ASAN_OPTIONS=detect_leaks=0")
     # A Reset in the window (tests/dev_boot/reset.py says what each kind checks): the start after it is a plain start,
     # in the boot and in the developer match. Each kind's control, a Reset that starts nothing, must fail the check.
     set(reset ${Python3_EXECUTABLE} -B ${CMAKE_CURRENT_LIST_DIR}/reset.py)

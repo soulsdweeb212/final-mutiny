@@ -5,12 +5,15 @@ Usage: python3 tests/dev_boot/splash.py KIND FOLDER PROGRAM [FRAMES]   (PROGRAM:
 
 KIND:
   same     the boot to FRAMES in the window at full speed, once with the splash (--force-splash, as a run with logs
-           otherwise leaves it out) and once without: the splash says that the frames before the Asmik Ace logo run
-           unseen, and the window shows FRAMES - 318 pictures instead of FRAMES; the game is the same in both: the
+           otherwise leaves it out) and once without: the splash says that the logos before Asmik Ace's run unseen,
+           the window shows the game from frame 319, where it finds the Asmik Ace logo whole, and so FRAMES - 318
+           pictures instead of FRAMES; the game is the same in both: the
            overlays load at the same frames with the same seeds, and the seed logs, the error logs and the save files
            are the same, byte for byte.
            same-other-seed: the control, the same with the second run's random number of each frame left out
            (--no-idle-randoms), so that its seeds differ and the check must find it.
+           same-wrong-picture: the control of the hand-over, the same with the splash taking the JAKKS logo for the
+           Asmik Ace logo (--fault splash-ends-on-jakks), so that the window shows the game too early.
   picture  the splash's frame 147 saved as a picture (--splash-picture): Kane's mask on the top in red and on the sides
            in at least one of blue, green and purple, and the name in gold. The picture is drawn from the user's ROM:
            it stays in FOLDER, never in the repository.
@@ -45,7 +48,11 @@ import zlib
 
 EXIT_SKIP = 77
 UNSEEN_FRAMES = 318  # BOOT_LOGOS_END - 1 (src/dev/dev_boot.h)
-SPLASH_LINE = "The splash screen (F1, Enhancements, Boot): frames 1 to 318"
+SPLASH_LINE = ("The splash screen (F1, Enhancements, Boot): the legal screen and the THQ and JAKKS logos run "
+               "unseen")
+HANDED_OVER = re.compile(r"^dev-boot: frame (\d+): the Asmik Ace logo is whole: the window shows the game from here$",
+                         re.M)
+NO_LOGO_FOUND = "the splash found no Asmik Ace logo"
 LOAD = re.compile(r"^dev-boot: frame \d+: overlay \d loaded \(seed [0-9A-F]+, loop bits 0x[0-9A-F]+\)$", re.M)
 PICTURES = re.compile(r"^dev-match: window: (\d+) pictures;", re.M)
 CLOSED_IN_SPLASH = "dev-boot: the window was closed during the splash"
@@ -96,8 +103,14 @@ def pictures_shown(out):
 
 
 def check_same(program, folder, frames, control):
+    splash_options = ["--force-splash"]
+    original_options = []
+    if control == "other-seed":
+        original_options.append("--no-idle-randoms")
+    elif control == "wrong-picture":
+        splash_options += ["--fault", "splash-ends-on-jakks"]
     runs = {}
-    for name, extra in (("splash", ["--force-splash"]), ("original", ["--no-idle-randoms"] if control else [])):
+    for name, extra in (("splash", splash_options), ("original", original_options)):
         place = os.path.join(folder, name)
         os.makedirs(place)
         options = ["--dev-boot", str(frames), "--full-speed", "--seed-log", "seed.log", "--error-log", "errors.log",
@@ -108,7 +121,12 @@ def check_same(program, folder, frames, control):
     splash_place, splash_out = runs["splash"]
     original_place, original_out = runs["original"]
     expect(SPLASH_LINE in splash_out and SPLASH_LINE not in original_out,
-           "the run with the splash, and only it, says that frames 1 to 318 run unseen")
+           "the run with the splash, and only it, says that the logos before Asmik Ace's run unseen")
+    handed_over = [int(frame) for frame in HANDED_OVER.findall(splash_out)]
+    expect(handed_over == [UNSEEN_FRAMES + 1],
+           "the window shows the game from frame %d, with the Asmik Ace logo whole (%s)"
+           % (UNSEEN_FRAMES + 1, handed_over))
+    expect(NO_LOGO_FOUND not in splash_out, "the splash found the Asmik Ace logo")
     expect(pictures_shown(splash_out) == frames - UNSEEN_FRAMES and pictures_shown(original_out) == frames,
            "the window showed %d pictures with the splash and %d without it (%s and %s)"
            % (frames - UNSEEN_FRAMES, frames, pictures_shown(splash_out), pictures_shown(original_out)))
@@ -234,8 +252,7 @@ def main():
     kind, folder, program = sys.argv[1], sys.argv[2], os.path.abspath(sys.argv[3])
     shutil.rmtree(folder, ignore_errors=True)
     os.makedirs(folder)
-    base = kind.split("-")[0]
-    control = kind != base
+    base, _, control = kind.partition("-")  # control: the control's name, or "" for the check itself
     if base == "same":
         check_same(program, folder, int(sys.argv[4]), control)
     elif base == "picture":

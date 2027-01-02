@@ -116,6 +116,10 @@
 #include "ship/debug/Console.h"
 #include "splash.h"
 
+extern "C" {
+#include "game.h"
+}
+
 namespace {
 
 // The window's size the first time it opens: twice the game's 240 lines, at 4:3.
@@ -330,7 +334,10 @@ void Draw(Gfx* list, const fm::Matrices& matrices, Part* drawingTime) {
     window->GetMouseStateManager()->StartFrame();
     window->GetGui()->StartDraw();
     window->StartFrame();
+    // Only around the list: F1's windows, which StartDraw draws, read the game's memory too, but never past a block.
+    port_heap_set_drawing(1);
     window->GetInterpreterWeak().lock()->Run(list, matrices);
+    port_heap_set_drawing(0);
     window->GetGui()->EndDraw();
     drawingTime->Add(Now() - start);
     window->EndFrame();
@@ -532,9 +539,11 @@ extern "C" int match_window_task(const GameSdkTask* task, const char* picture) {
         auto debugger = sWindow->lus.window->GetGfxDebugger();
         const bool debugging = debugger != nullptr && debugger->IsDebuggingRequested();
         game_sdk_hold_rumble(debugging);
+        port_heap_set_drawing(1); // both draw this frame's list again and again
         fm::HoldForGfxDebugger(sWindow->lus.window, list);
         game_sdk_hold_rumble(fm::MatchInspectorHolds());
         fm::HoldWhilePaused(sWindow->lus.window, list);
+        port_heap_set_drawing(0);
         game_sdk_hold_rumble(0);
     }
     sWindow->frame.Clear();

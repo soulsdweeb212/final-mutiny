@@ -1,0 +1,10 @@
+# Into the menus early, for the window under AddressSanitizer (dev_boot_window_asan_menus): Start during the opening,
+# after its first 60 frames, ends the opening and loads overlay 3 (the menus) at frame 346; then as championship.pads,
+# each press as many frames after the load: Start on the title, A on the Rumble Pak notice, R to Single Play, A on
+# Championship and A on World Heavyweight, which leads to the wrestlers. Controller 1.
+330 START 5
+469 START 5
+549 A 5
+649 R 5
+729 A 5
+809 A 5

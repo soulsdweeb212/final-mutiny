@@ -46,8 +46,8 @@
  *    the save file, and when that cannot be written the game runs without one.
  * 8. The splash screen (F1, Enhancements, Boot; src/splash.h): in a window, before the game starts, Kane's masks on a
  *    turning cube take the place of the legal screen and the THQ and JAKKS logos. The game still makes those frames,
- *    every one, but unseen and as fast as it can (match_window_unseen), so it reaches the Asmik Ace logo,
- *    BOOT_LOGOS_END, in the state of a boot without the splash. Only the window leaves them out.
+ *    every one, but unseen and as fast as it can (match_window_unseen), so it reaches the Asmik Ace logo in the state
+ *    of a boot without the splash. Only the window leaves them out, until the game shows that logo whole.
  *
  * Adapted in part from Turnbuckle Dive's src/dev/dev_boot.c and src/main.c (MIT, Copyright (c) 2026 soulsdweeb212). */
 #define _GNU_SOURCE /* sched_setaffinity */
@@ -102,6 +102,8 @@ extern uint8_t D_8015C908[]; /* overlay 2's opening: the four pictures of its sc
 /* The first scene's pictures: the legal screen, THQ, JAKKS, Asmik Ace. */
 #define PICTURE_JAKKS 2
 #define PICTURE_ASMIK_ACE 3
+/* That scene's row of the table of scenes (D_8014B6A0). */
+#define OPENING_FIRST_SCENE 0
 
 /* ---- The run ---- */
 
@@ -109,6 +111,9 @@ extern uint8_t D_8015C908[]; /* overlay 2's opening: the four pictures of its sc
 #define CONTROLLER_1 0x1    /* game_sdk_set_plugged's bit for controller 1 */
 #define ALL_CONTROLLERS 0xF
 #define FAULT_FRAME 100     /* --fault crash and --fault fatal: the frame of the planted fault */
+/* After the splash the window shows the game from this frame on at the latest, whatever the game does. Nothing is tied
+ * to the number: it is only far past the frame at which the Asmik Ace logo is whole today (BOOT_LOGOS_END). */
+#define UNSEEN_FRAMES_MOST 600
 
 static struct {
     const DevBootOptions *options;
@@ -125,9 +130,8 @@ static struct {
     FILE *sound_log;
     int sound_log_failed;
     uint32_t sound_ticks; /* the music player's ticks so far, for the sound log */
-    uint32_t unseen_until; /* the splash screen has run: the game's frames before this one are made unseen */
-    int unseen;            /* they are being made now */
-    int pads_held_back;    /* after the splash: the window's buttons stay released (window_pads_held_back) */
+    int unseen;         /* the splash screen has run, and the game's frames are made unseen (unseen_should_end) */
+    int pads_held_back; /* after the splash: the window's buttons stay released (window_pads_held_back) */
 } g;
 
 static void fail(const char *what) {
@@ -232,27 +236,42 @@ static unsigned scene_picture_alpha(int picture) {
     return value;
 }
 
-/* --logos-check: at the last task of frame, the frame before BOOT_LOGOS_END must still have the Asmik Ace logo fading
- * in, and BOOT_LOGOS_END must show it whole, in the opening's first scene, with the JAKKS logo gone. --fault
- * logos-end-early checks one frame early, so that the check must fail. */
-static void check_logos(uint32_t frame) {
-    const uint32_t logos_end = fault_is("logos-end-early") ? BOOT_LOGOS_END - 1 : BOOT_LOGOS_END;
+/* Whether the game shows the Asmik Ace logo whole, with the JAKKS logo before it gone: what the splash screen hands
+ * over to. Both are pictures of the opening's first scene, whose alphas func_801190D4_ovl2 sets before the frame is
+ * drawn. Before overlay 2 has started they are 0. --fault splash-ends-on-jakks takes the JAKKS logo for it, so that the
+ * splash hands over too early. */
+static int opening_shows_asmik_ace(void) {
     const unsigned asmik = scene_picture_alpha(PICTURE_ASMIK_ACE);
     const unsigned jakks = scene_picture_alpha(PICTURE_JAKKS);
-    const int scene = (int)D_8014B6A0;
+
+    if (D_8014B6A0 != OPENING_FIRST_SCENE) {
+        return 0;
+    }
+    if (fault_is("splash-ends-on-jakks")) {
+        return jakks == FULLY_SHOWN;
+    }
+    return asmik == FULLY_SHOWN && jakks == 0;
+}
+
+/* --logos-check: at the last task of frame, the frame before BOOT_LOGOS_END must not show the Asmik Ace logo whole yet,
+ * and BOOT_LOGOS_END must (opening_shows_asmik_ace). --fault logos-end-early checks one frame early, so that the check
+ * must fail. */
+static void check_logos(uint32_t frame) {
+    const uint32_t logos_end = fault_is("logos-end-early") ? BOOT_LOGOS_END - 1 : BOOT_LOGOS_END;
+    const int shows_logo = opening_shows_asmik_ace();
     char why[160];
 
     if (frame + 1 != logos_end && frame != logos_end) {
         return;
     }
-    printf("dev-boot: frame %u: scene row %d, the Asmik Ace logo's alpha %u, the JAKKS logo's %u\n", frame, scene,
-           asmik, jakks);
-    if (frame + 1 == logos_end && asmik >= FULLY_SHOWN) {
+    printf("dev-boot: frame %u: scene row %d, the Asmik Ace logo's alpha %u, the JAKKS logo's %u\n", frame,
+           (int)D_8014B6A0, scene_picture_alpha(PICTURE_ASMIK_ACE), scene_picture_alpha(PICTURE_JAKKS));
+    if (frame + 1 == logos_end && shows_logo) {
         snprintf(why, sizeof(why), "the Asmik Ace logo is whole before frame %u already", logos_end);
         fail(why);
     }
     if (frame == logos_end) {
-        if (scene != 0 || asmik != FULLY_SHOWN || jakks != 0) {
+        if (!shows_logo) {
             snprintf(why, sizeof(why),
                      "frame %u is not the first with the Asmik Ace logo whole and the JAKKS logo gone", logos_end);
             fail(why);
@@ -345,9 +364,9 @@ static int splash_wanted(const DevBootOptions *options) {
     return match_window_boot_screen() == MATCH_WINDOW_BOOT_FINAL_MUTINY;
 }
 
-/* The splash screen, when it is wanted: then the game's frames up to BOOT_LOGOS_END are made unseen. When the faces
- * cannot be made (splash_faces_load says why), the boot is the original one. Returns 0 to go on, or 1 when the player
- * closed the window, or asked for a Reset, during the splash. */
+/* The splash screen, when it is wanted: then the game's frames are made unseen until it shows the Asmik Ace logo
+ * (unseen_should_end). When the faces cannot be made (splash_faces_load says why), the boot is the original one.
+ * Returns 0 to go on, or 1 when the player closed the window, or asked for a Reset, during the splash. */
 static int show_splash(const DevBootOptions *options) {
     static uint8_t faces[SPLASH_FACES * SPLASH_FACE_BYTES];
     const char *prefix = options->play ? "" : "dev-boot: ";
@@ -355,9 +374,8 @@ static int show_splash(const DevBootOptions *options) {
     if (!splash_wanted(options) || splash_faces_load(faces) != 0) {
         return 0;
     }
-    printf("%sThe splash screen (F1, Enhancements, Boot): frames 1 to %u, the legal screen and the THQ and JAKKS "
-           "logos, run unseen\n",
-           prefix, BOOT_LOGOS_END - 1);
+    printf("%sThe splash screen (F1, Enhancements, Boot): the legal screen and the THQ and JAKKS logos run unseen\n",
+           prefix);
     fflush(stdout);
     if (!match_window_splash(faces, options->splash_picture, SPLASH_PICTURE_FRAME)) {
         if (restart_asked()) {
@@ -369,10 +387,30 @@ static int show_splash(const DevBootOptions *options) {
         g.stopped = 1;
         return 1;
     }
-    g.unseen_until = BOOT_LOGOS_END;
     g.unseen = 1;
     g.pads_held_back = 1;
     match_window_unseen(1);
+    return 0;
+}
+
+/* After the splash screen, at the first task of a frame: whether the window shows the game from this frame on. It does
+ * once the game shows the Asmik Ace logo whole, at whatever frame that is. A boot that never does must not stay unseen:
+ * the window then shows it from the opening's next scene, or from frame UNSEEN_FRAMES_MOST. */
+static int unseen_should_end(uint32_t frame) {
+    const char *prefix = g.options->play ? "" : "dev-boot: ";
+
+    if (opening_shows_asmik_ace()) {
+        if (!g.options->play) {
+            printf("dev-boot: frame %u: the Asmik Ace logo is whole: the window shows the game from here\n", frame);
+            fflush(stdout);
+        }
+        return 1;
+    }
+    if (D_8014B6A0 > OPENING_FIRST_SCENE || frame >= UNSEEN_FRAMES_MOST) {
+        printf("%sframe %u: the splash found no Asmik Ace logo; the window shows the game from here\n", prefix, frame);
+        fflush(stdout);
+        return 1;
+    }
     return 0;
 }
 #endif
@@ -443,8 +481,8 @@ static void on_draw(void *user, const GameSdkTask *task) {
 
     (void)user;
 #ifdef FM_WINDOW
-    if (g.unseen && frame >= g.unseen_until) {
-        match_window_unseen(0); /* this frame is the first that the window shows */
+    if (g.unseen && unseen_should_end(frame)) {
+        match_window_unseen(0);
         g.unseen = 0;
     }
 #endif
@@ -510,16 +548,14 @@ static int any_button_down(const GamePad pads[4]) {
 
 /* After the splash screen: the game's frames that run unseen get no button of the window's controllers, and after them
  * the buttons stay released for the game until every one of them has been let go. The unseen frames take a fraction
- * of a second, so a button that ended the splash is most likely still down when the Asmik Ace logo shows; whether
- * overlay 2 would leave its logos out on such a press is not known. Turnbuckle Dive leaves the buttons out of the
- * unseen frames only. */
+ * of a second, so a button that ended the splash is most likely still down when the Asmik Ace logo shows. To the game
+ * that would be a new press, and a new A or Start ends the opening (func_80106AB0_ovl2): Asmik Ace, AKI and the intro
+ * would be left out. Turnbuckle Dive leaves the buttons out of the unseen frames only. */
 static int window_pads_held_back(const GamePad pads[4]) {
-    const uint32_t frame = g.frames + 1;
-
     if (!g.pads_held_back) {
         return 0;
     }
-    if (frame < g.unseen_until || any_button_down(pads)) {
+    if (g.unseen || any_button_down(pads)) {
         return 1;
     }
     g.pads_held_back = 0;
@@ -812,6 +848,9 @@ int dev_boot_run(const Rom *rom, const DevBootOptions *options) {
     }
     if (fault_is("song-hold")) {
         game_sdk_plant_song_hold_fault();
+    }
+    if (fault_is("heap-exact")) {
+        port_heap_set_follower(0);
     }
     /* Controller 1, unless the window's controllers say otherwise (window_pads); all four for the random buttons. */
     g.random = options->random_pads;

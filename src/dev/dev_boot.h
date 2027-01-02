@@ -41,7 +41,9 @@ typedef struct {
                                  * of the first write of the save file (game_saves_plant_write_fault); "song-hold" lets
                                  * the game's song requests go on while the Sound Player holds the songs
                                  * (game_sdk_plant_song_hold_fault); "reset-no-restart" (src/main.c) makes a Reset
-                                 * start nothing; NULL: none */
+                                 * start nothing; "splash-ends-on-jakks" ends the splash's unseen frames at the JAKKS
+                                 * logo; "heap-exact" leaves out the bytes that follow each block of the game's heap
+                                 * (port_heap_set_follower); NULL: none */
     const char *save_file;      /* the save file (src/game_saves.c): this file; NULL for the default, DEV_BOOT_SAVE_FILE
                                  * in the program's folder in a window, and none in a run without a window or one whose
                                  * buttons come from a pad file, a pad script or --random-pads */
@@ -62,8 +64,10 @@ typedef struct {
 } DevBootOptions;
 
 /* The first frame of the boot after the legal screen and the THQ and JAKKS logos: the Asmik Ace logo fully shown. The
- * splash screen takes the place of the frames before it, which the game still makes, unseen. They are all one scene of
- * overlay 2's opening (row 0 of D_8013046C), whose four pictures cross-fade (func_801190D4_ovl2, case 2):
+ * splash screen takes the place of the frames before it, which the game still makes, unseen. The splash does not count
+ * frames: it hands over when the game shows that logo whole (src/dev/dev_boot.c, opening_shows_asmik_ace), and this is
+ * the frame at which the PC's timing of today reaches that. They are all one scene of overlay 2's opening (row 0 of
+ * D_8013046C), whose four pictures cross-fade (func_801190D4_ovl2, case 2):
  *     frames   1-94  the legal screen
  *             95-126 the legal screen out, THQ in
  *            127-190 THQ
@@ -72,8 +76,8 @@ typedef struct {
  *            287-318 JAKKS out, Asmik Ace in
  *            319-382 Asmik Ace, then from 394 the next scene, Asmik Ace into AKI
  * No sound plays before frame 574, where the intro's song starts. These are the PC's frames: the PC runs some 32
- * frames behind the N64 by then (an open timing gap), so a fix of that gap would move this. The test
- * dev_boot_logos_end (--logos-check) finds that. */
+ * frames behind the N64 by then (an open timing gap), so a fix of that gap would move this. The splash would follow by
+ * itself, and the test dev_boot_logos_end (--logos-check) fails, so that this number and its table are put right. */
 #define BOOT_LOGOS_END 319
 
 /* For the tests: the splash's frame that --splash-picture saves. The cube has turned about 225 degrees by then, with

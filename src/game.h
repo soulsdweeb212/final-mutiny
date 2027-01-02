@@ -75,6 +75,15 @@ void port_heap_free(void *block);
 /* Hands the freed blocks that port_heap_free still keeps to the C library, for a program that measures the memory in
  * use where the game reads no freed block: the developer match between two matches (src/game_heap.c). */
 void port_heap_release_freed(void);
+/* The bytes that follow every block of the game's heap. On the N64 more memory follows each block, and the game's
+ * drawing reads into it (src/game_heap.c): its loads of some pictures and texts take one row of texels more than the
+ * image has. So this is the longest row that one load can name: 1,024 texels of 8 bits. */
+#define PORT_HEAP_FOLLOWER 0x400
+/* 1 while a frame's display lists are followed, by Fast3D or by --capture: in the asan build, only then may the bytes
+ * that follow a block be read. */
+void port_heap_set_drawing(int drawing);
+/* For the tests: the blocks made from now on are followed by this many bytes, at most PORT_HEAP_FOLLOWER. */
+void port_heap_set_follower(uint32_t bytes);
 
 /* func_80017C64, the song requester, calls this with each song a screen asks for, before it acts on it. 1 while the
  * Sound Player holds the songs and the call is the game's own: the requester then returns at once (src/game_sdk.c,

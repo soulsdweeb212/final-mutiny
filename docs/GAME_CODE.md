@@ -140,7 +140,11 @@ The port provides the game with:
   game reads as plain C integers into the PC's byte order (`src/res_convert.c`, which says why all others stay as they
   are);
 - `port_heap_alloc` and `port_heap_free` (`src/game_heap.c`): the game's heap. The N64's heap cannot run on a 64-bit PC
-  as it is (that file says why);
+  as it is (that file says why). Each block is followed by 1,024 bytes of zeros, because the game's drawing reads past
+  some blocks, where the N64 has the next block: a zoomed picture of the intro and the menus' wide texts are loaded with
+  one row of texels too many, and a bar in the Smackdown Mall with 8 vertices of a block of 4. None of it shows. In the
+  asan build only the drawing, and `--capture`, which writes down what the drawing loads, may read those bytes: any
+  other access past a block is reported, as `use-after-poison`;
 - `port_ptr_to_slot` and `port_slot_to_ptr` (`src/slots.c`): the handles. Some of the game's records keep their N64
   layout on the PC, with 4 bytes for each address. Such a field holds a handle, a number that stands for a 64-bit
   address. The table gives each address one handle for the whole run, counted from 0x51000001, so that a number which
@@ -668,10 +672,8 @@ then starts at the same frame as without the Sound Player; and after a stop the 
 control lets the game's requests go on, as Turnbuckle Dive's hold does (`--fault song-hold`), and must fail.
 `sound_player_window_names` plays an unused jingle with the window shown, and `sound_player_window_shown` runs the boot
 into the attract demo's match twice, with the window hidden and shown: the sound, seed and resource logs and the
-hand-over file are the same. Its control, `sound_player_window_detects_change`, plays a song and must fail. None of them
-runs in the asan build: there the boot's window stops near frame 840 on AddressSanitizer's report of a read up to 7
-bytes past the end of one of overlay 1's textures by LibUltraShip's texture fingerprint (`FingerprintBytes` in its
-`src/fast/interpreter.cpp`), which is older than the Sound Player. The test `game_sdk` checks the hold itself.
+hand-over file are the same. Its control, `sound_player_window_detects_change`, plays a song and must fail. The test
+`game_sdk` checks the hold itself.
 
 ### The Sound Test
 
@@ -1310,6 +1312,12 @@ python3 tests/dev_boot/soak.py soak build/soak ./build/asan/final-mutiny --dev-b
     --random-pads 1
 ```
 
+`dev_boot_window_asan` and `dev_boot_window_asan_menus` (Linux) draw the boot in a window out of sight, to the intro's
+zoomed pictures (frame 889) and into the menus to a wide text (`tests/dev_boot/menu_texts.pads`). They are there for the
+asan build, where no wrong read may be reported as the game's lists are drawn. Their controls, in the asan build only,
+leave out the bytes that follow each block of the game's heap (`--fault heap-exact`), and then the read of a texture
+past its block must be reported (`tests/dev_boot/asan_read.py`).
+
 ### The splash screen
 
 F1, Enhancements, Boot chooses how the game starts in its window: the player's launch and `--dev-boot`. The settings
@@ -1351,9 +1359,14 @@ itself when its main loop starts. If a texture is not what the splash expects, t
 the original.
 
 **What happens after it.** The game then starts from its boot and makes every frame, as without the splash, but the
-window leaves out its frames 1 to 318 (`BOOT_LOGOS_END` 319, `src/dev/dev_boot.h`): they run unseen, as fast as the
-game makes them (a fraction of a second), with nothing drawn, no wait for the retraces and the sound thrown away
-(`match_window_unseen`). They are all one scene of overlay 2's opening, whose four pictures cross-fade:
+window leaves out those before the Asmik Ace logo: they run unseen, as fast as the game makes them (a fraction of a
+second), with nothing drawn, no wait for the retraces and the sound thrown away (`match_window_unseen`). The window
+shows the game from the first frame in which the game itself has that logo whole: `opening_shows_asmik_ace`
+(`src/dev/dev_boot.c`) reads, before each frame is drawn, the row of the opening's scene (`D_8014B6A0`, 0: it starts in
+`func_801178A0_ovl2`, and `func_8011A428_ovl2` moves it on), and of the pictures of that scene (`D_8015C908`) the Asmik
+Ace logo's alpha, which must be 255, and the JAKKS logo's, which must be 0. `func_801190D4_ovl2` (case 2) sets them by
+the scene's time. Today that is frame 319 (`BOOT_LOGOS_END`, `src/dev/dev_boot.h`); the frames before it are all one
+scene, whose four pictures cross-fade:
 
 | Frames | What the game shows |
 | :-- | :-- |
@@ -1369,8 +1382,12 @@ No sound plays before frame 574, where the intro's song starts. So the Asmik Ace
 is in the state it would be in without it: the same overlays at the same frames, the same random seed, the same save
 and error log. During the unseen frames the game gets no button of the window's controllers, and after them the
 buttons stay released for the game until every one has been let go, so that the button that ended the splash does not
-press on the Asmik Ace logo (Turnbuckle Dive only leaves them out of the unseen frames). These are the PC's frames: the
-PC runs some 32 frames behind the N64 by then, so a fix of that timing gap would move `BOOT_LOGOS_END`.
+press on the Asmik Ace logo (Turnbuckle Dive only leaves them out of the unseen frames): a new press of A or Start ends
+the opening (`func_80106AB0_ovl2`), and Asmik Ace, AKI and the intro would be left out. These are the PC's frames: the
+PC runs some 32 frames behind the N64 by then. A fix of that timing gap would move the logo to another frame; the splash
+follows it, and `dev_boot_logos_end` fails until `BOOT_LOGOS_END` and the table are put right. If the game never shows
+the logo whole, the window shows the game from the opening's next scene, or from frame 600, and the program says "the
+splash found no Asmik Ace logo".
 
 **When there is none.** Besides the setting and `--no-splash`, the boot leaves the splash out of every run that a test
 or a comparison makes, so that their runs stay as they were: without a window, with a pad script, a replayed or
@@ -1380,14 +1397,18 @@ and in the player's launch with `--frames`.
 
 **The tests.** `dev_boot_logos_end` (`--logos-check`, for the tests) checks at the last task of frames 318 and 319 that
 319 is the first frame with the Asmik Ace logo whole, in the opening's first scene, with the JAKKS logo gone; its
-control `dev_boot_logos_end_detects_early` (`--fault logos-end-early`) checks one frame early and must fail.
+control `dev_boot_logos_end_detects_early` (`--fault logos-end-early`) checks one frame early and must fail. It asks the
+same function as the splash. No test moves the logo to another frame: the scene's time comes from the game's own clock,
+which only a change of the decompilation could move.
 `splash_faces` (`tests/splash_faces/main.c`) checks the five faces against Kane's masks, decoded, boxed and stretched by
 code of its own, and that each face's four border lines hold texels of the mask; its controls `splash_faces_shifted` and
 `splash_faces_centred` expect other hues and the old layout (the mask unstretched in the middle 32 columns).
 `tests/dev_boot/splash.py`, on Linux in a window out of sight: `dev_boot_splash_same` runs the boot to overlay 3 (frame
 4167; 700 frames under the sanitizers) at full speed with the splash (`--force-splash`, for the tests, turns it on in a
-run that leaves it out) and without it, and checks that the window showed 318 pictures fewer and that the overlay loads,
-the seed log, the error log and the save file are the same; `dev_boot_splash_picture` saves the splash's frame 147
+run that leaves it out) and without it, and checks that the splash handed over at frame 319, that the window showed 318
+pictures fewer and that the overlay loads, the seed log, the error log and the save file are the same (its second
+control, `dev_boot_splash_same-wrong-picture`, hands over at the JAKKS logo, `--fault splash-ends-on-jakks`, and must
+fail); `dev_boot_splash_picture` saves the splash's frame 147
 (`--splash-picture FILE`, for the tests) and looks for the red top, a recoloured side and the gold name;
 `dev_boot_splash_setting` checks the setting's default, `gBootScreen` 0, `--no-splash` and `--window-commands`;
 `dev_boot_splash_closed` closes the window one second into the splash. Each has a control that must fail.
@@ -1479,6 +1500,7 @@ None of them opens a window, and each planted mistake, a test of its own, must b
 | Test | Source | What it does |
 | :-- | :-- | :-- |
 | `slots` | `tests/slots` | The handles' rules, also from several threads. No ROM. |
+| `game_heap` | `tests/game_heap` | The port's heap: new blocks hold zeros, freed ones keep their bytes, and the drawing may read the zeros that follow a block. In the asan build also that every other read there is reported, with two controls. No ROM. |
 | `game_vars_fill`, `game_vars_tool` | `tests/game_vars` | The filling and `tools/game_vars.py`, on a small map of the test's own. No ROM. |
 | `game_vars`, `game_vars_reload` | `tests/game_vars` | All variables after the fill, compared by a separate reader in Python; then overlay 4 loaded again after every variable was overwritten. |
 | `game_sdk` | `tests/game_sdk/main.c` | The system and sound functions by themselves, the Rumble Pak's too, the music player on small banks and a song of the test's own. No ROM. |
@@ -1632,7 +1654,8 @@ cmake --preset asan && cmake --build --preset asan
 ```
 
 It does not see every wrong read. GCC guards only the 32 to 63 bytes behind a variable, and Clang more behind a large
-one; a read further away lands in another variable and is not reported.
+one; a read further away lands in another variable and is not reported. Past a block of the game's heap it guards 1,024
+bytes and more, except while a frame's display lists are drawn or captured (`src/game_heap.c`).
 
 **3. The resource log.** `--res-log FILE` writes one line for each resource the game loads, in order, such as
 `frame 12: resource 0x01EF`. Frame 0 is everything before the first frame. Each line is in the file at once, so the log

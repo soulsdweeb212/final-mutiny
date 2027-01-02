@@ -97,21 +97,21 @@ The steps below have the same names as on GitHub.
    (known SHA-1 answers), `rom_order` (a made-up image in all three byte orders), `rom_missing` (the program starts
    with a ROM path that does not exist and must say "file not found"), `opengl_check` (how the program finds out
    whether OpenGL can draw, on SDL's dummy screen, which has none), `game_sdk` (the port's Nintendo and sound
-   functions), `slots` (the handle table), `game_vars_fill` and `game_vars_tool` (the filling of the game's variables,
-   on a made-up example), `res_log` and on Linux `crash_report` (the tools for finding a fault), `retrace_clock` (the
-   clock that gives the match in its window the N64's speed), `frame_chain` (one picture from the several lists of
-   drawing commands of a frame), `frame_blend` (the pictures between the game's frames for 60 a second, on made-up
-   frames), `frame_capture` (the capture of a frame's lists, on made-up ones), `n64_compare` (the tool that compares a
-   match with the original game, on made-up files), `console_log` (the player's console log in each of this system's
-   ways of copying the output into it, and a crash report in it even while the console holds its writers back),
-   `restart` (Reset's new start: the same command line, and its exit code passed on),
-   `man_records` and `man_events` (the Match Inspector's reader of the game's men, and what the Player Console hears of
-   them, on made-up records), `graphics_settings` (the
-   graphics settings' values in the settings file), `sound_backend` (the tests' silence: with `SDL_AUDIO_DRIVER` set,
-   LibUltraShip's SDL player) and `pad_ports` (the game pads on the controller ports, with SDL's virtual pads), with a
-   test for each mistake that these must report (those that open a window are skipped where none can open),
-   `dev_match_no_name` (an option without its file name is reported) and `dev_match_not_built` (the program says that
-   this build has no match). `rom_check` needs your ROM; CI must never have one, so CTest lists it as skipped.
+   functions), `slots` (the handle table), `game_heap` (the port's heap for the game), `game_vars_fill` and
+   `game_vars_tool` (the filling of the game's variables, on a made-up example), `res_log` and on Linux `crash_report`
+   (the tools for finding a fault), `retrace_clock` (the clock that gives the match in its window the N64's speed),
+   `frame_chain` (one picture from the several lists of drawing commands of a frame), `frame_blend` (the pictures
+   between the game's frames for 60 a second, on made-up frames), `frame_capture` (the capture of a frame's lists, on
+   made-up ones), `n64_compare` (the tool that compares a match with the original game, on made-up files), `console_log`
+   (the player's console log in each of this system's ways of copying the output into it, and a crash report in it even
+   while the console holds its writers back), `restart` (Reset's new start: the same command line, and its exit code
+   passed on), `man_records` and `man_events` (the Match Inspector's reader of the game's men, and what the Player
+   Console hears of them, on made-up records), `graphics_settings` (the graphics settings' values in the settings file),
+   `sound_backend` (the tests' silence: with `SDL_AUDIO_DRIVER` set, LibUltraShip's SDL player) and `pad_ports` (the
+   game pads on the controller ports, with SDL's virtual pads), with a test for each mistake that these must report
+   (those that open a window are skipped where none can open), `dev_match_no_name` (an option without its file name is
+   reported) and `dev_match_not_built` (the program says that this build has no match). `rom_check` needs your ROM; CI
+   must never have one, so CTest lists it as skipped.
 6. *Check hello's picture*: in `build/debug`, `xvfb-run ./hello --check --frames 30`. hello draws 30 frames; after the
    third it reads the picture back and checks the white markers in its corners, the shapes placed with
    `gSPForceMatrix` and `gSPModifyVertex`, and the colours of eight squares: textures read through IA16 and RGBA16

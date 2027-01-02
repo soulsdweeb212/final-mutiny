@@ -298,11 +298,14 @@ static int boot_options(const DevMatchOptions *match, int players, uint32_t fram
                         DevBootOptions *boot) {
     /* The boot knows these planted faults, for the tests: the developer match's crash, a stop by port_fatal, a stop in
      * the middle of writing the save file, --logos-check one frame early, the game's song requests let through while
-     * the Sound Player holds the songs, and a Reset that starts nothing. */
+     * the Sound Player holds the songs, a Reset that starts nothing, a splash that hands over at the JAKKS logo, and a
+     * game's heap without the bytes that follow each block. */
     const int boot_fault = match->fault != NULL &&
                            (strcmp(match->fault, "crash") == 0 || strcmp(match->fault, "fatal") == 0 ||
                             strcmp(match->fault, "save-write") == 0 || strcmp(match->fault, "logos-end-early") == 0 ||
-                            strcmp(match->fault, "song-hold") == 0 || strcmp(match->fault, "reset-no-restart") == 0);
+                            strcmp(match->fault, "song-hold") == 0 || strcmp(match->fault, "reset-no-restart") == 0 ||
+                            strcmp(match->fault, "splash-ends-on-jakks") == 0 ||
+                            strcmp(match->fault, "heap-exact") == 0);
     const int match_only = match->match_file != NULL || match->matches != 0 || match->has_seed ||
                            match->frame_cap != 0 || match->stop_after != 0 || match->match_log != NULL ||
                            match->men_log != NULL || players || match->pad_bot != 0 || match->hold != 0 ||
@@ -313,9 +316,9 @@ static int boot_options(const DevMatchOptions *match, int players, uint32_t fram
     if (match_only) {
         fprintf(stderr, "--dev-boot takes --headless, --full-speed, --no-idle-randoms, --res-log, --error-log, "
                         "--save-file, --seed-log, --hand-over, --seed-at-menus, --sound-log, --pad-script, --record-pads, "
-                        "--replay-pads, --random-pads, --fault crash, fatal, save-write, song-hold or reset-no-restart, "
-                        "--capture, --capture-frames, --no-splash and --window-commands; "
-                        "the others are the developer match's\n");
+                        "--replay-pads, --random-pads, --fault crash, fatal, save-write, song-hold, reset-no-restart, "
+                        "splash-ends-on-jakks or heap-exact, --capture, --capture-frames, --no-splash and "
+                        "--window-commands; the others are the developer match's\n");
         return 0;
     }
     if ((match->replay_pads != NULL) + (match->pad_script != NULL) > 1) {

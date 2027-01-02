@@ -21,6 +21,7 @@
 #include <stdlib.h>
 #include <string.h>
 
+#include "game.h"
 #include "log_file.h"
 
 static struct {
@@ -266,7 +267,9 @@ int frame_capture_task(uint32_t frame, const GameSdkTask *task) {
     fprintf(g.file, "# task %u last %d\n", g.task++, task->last);
     memset(g_segments, 0, sizeof(g_segments));
     g_commands = 0;
+    port_heap_set_drawing(1); /* the file shows what the lists load, past a block's end too */
     ok = write_list(task->commands, 0);
+    port_heap_set_drawing(0);
     if (!ok) {
         char reason[sizeof(g.error)];
 

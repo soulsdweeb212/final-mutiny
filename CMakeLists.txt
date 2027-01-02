@@ -523,11 +523,23 @@ if(BUILD_TESTING)
     # needs a ROM or game code. Each control is one fault, which must stop the program or the tool with its message.
     add_executable(slots tests/slots/main.c)
     add_executable(game_vars_fill tests/game_vars/fill.c)
-    foreach(test slots game_vars_fill)
+    # The game's heap (src/game_heap.c) needs neither as well. Only the asan build can see its controls' faults.
+    add_executable(game_heap tests/game_heap/main.c)
+    foreach(test slots game_vars_fill game_heap)
         target_link_libraries(${test} PRIVATE fm_core)
         fm_strict(${test})
         add_test(NAME ${test} COMMAND ${test})
     endforeach()
+    if(FM_SANITIZE)
+        foreach(control "exact|the drawing may read the zeros that follow a picture"
+                        "left-open|after the drawing the read past a picture is reported again")
+            string(REPLACE "|" ";" control "${control}")
+            list(GET control 0 name)
+            list(GET control 1 message)
+            add_test(NAME game_heap_${name} COMMAND game_heap ${name})
+            set_tests_properties(game_heap_${name} PROPERTIES PASS_REGULAR_EXPRESSION "FAIL: ${message}")
+        endforeach()
+    endif()
     foreach(control
             "slots|never-issued|handle 0x51000003 was never issued"
             "slots|small-number|handle 0x3 was never issued"
