@@ -206,6 +206,22 @@ if(FM_BUILD_HELLO AND CMAKE_SYSTEM_NAME STREQUAL "Linux")
         set_tests_properties(dev_boot_splash_${name} dev_boot_splash_${control} PROPERTIES SKIP_RETURN_CODE 77
                              TIMEOUT 600)
     endforeach()
+    # A Reset in the window (tests/dev_boot/reset.py says what each kind checks): the start after it is a plain start,
+    # in the boot and in the developer match. Each kind's control, a Reset that starts nothing, must fail the check.
+    set(reset ${Python3_EXECUTABLE} -B ${CMAKE_CURRENT_LIST_DIR}/reset.py)
+    set(reset_dir ${CMAKE_BINARY_DIR}/dev_boot_reset)
+    foreach(kind same:final-mutiny match:final-mutiny-match)
+        string(REPLACE ":" ";" kind ${kind})
+        list(GET kind 0 name)
+        list(GET kind 1 program)
+        add_test(NAME dev_boot_reset_${name}
+                 COMMAND ${reset} ${name} ${reset_dir}/${name} $<TARGET_FILE:${program}>)
+        add_test(NAME dev_boot_reset_${name}-no-restart
+                 COMMAND ${expect} 1 "^FAIL: the program starts again after the Reset, once" ${reset}
+                         ${name}-no-restart ${reset_dir}/${name}-no-restart $<TARGET_FILE:${program}>)
+        set_tests_properties(dev_boot_reset_${name} dev_boot_reset_${name}-no-restart PROPERTIES SKIP_RETURN_CODE 77
+                             TIMEOUT 600 RESOURCE_LOCK dev_match_window)
+    endforeach()
     # Route 1 in the window at 60 pictures a second (src/frame_blend.h), asked for by the hidden --frame-rate 60: the
     # route check passes as it does without a window, so the game is the original's with the halfway pictures too, and
     # the window drew them. The sanitizers make the drawing too slow for 5460 frames drawn twice.

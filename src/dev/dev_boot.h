@@ -40,7 +40,8 @@ typedef struct {
                                  * and "fatal" stops the program with port_fatal; "save-write" stops it in the middle
                                  * of the first write of the save file (game_saves_plant_write_fault); "song-hold" lets
                                  * the game's song requests go on while the Sound Player holds the songs
-                                 * (game_sdk_plant_song_hold_fault); NULL: none */
+                                 * (game_sdk_plant_song_hold_fault); "reset-no-restart" (src/main.c) makes a Reset
+                                 * start nothing; NULL: none */
     const char *save_file;      /* the save file (src/game_saves.c): this file; NULL for the default, DEV_BOOT_SAVE_FILE
                                  * in the program's folder in a window, and none in a run without a window or one whose
                                  * buttons come from a pad file, a pad script or --random-pads */
@@ -55,7 +56,7 @@ typedef struct {
                                  * fully shown (--logos-check) */
     const char *window_commands; /* for the tests: commands of the window's console, each run after its frame has been
                                   * drawn, as "FRAME COMMAND; FRAME COMMAND", such as "700 play_song 14; 900 stop_song";
-                                  * NULL: none */
+                                  * a start that a Reset made (src/restart.h) runs none of them; NULL: none */
     uint32_t frame_rate;        /* for the tests: 60 pictures a second in the window whatever F1's Frame rate says,
                                  * also at full speed (MatchWindowOptions.forced_frame_rate); 0: the setting */
 } DevBootOptions;

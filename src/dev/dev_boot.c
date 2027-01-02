@@ -81,6 +81,7 @@
 #include "log_file.h"
 #include "overlay.h"
 #include "res_log.h"
+#include "restart.h"
 
 /* ---- The game ---- */
 
@@ -284,10 +285,14 @@ static void on_frame(void) {
 /* ---- The window ---- */
 
 #ifdef FM_WINDOW
-/* After each time the window had the program: ends the run if the player has closed it. */
+/* After each time the window had the program: ends the run if the player has closed it, or asked for a Reset. */
 static void window_back(void) {
     if (!match_window_is_open() && !g.stopped) {
-        printf("dev-boot: the window was closed after frame %u\n", g.frames);
+        if (restart_asked()) {
+            printf("dev-boot: Reset after frame %u\n", g.frames);
+        } else {
+            printf("dev-boot: the window was closed after frame %u\n", g.frames);
+        }
         g.stopped = 1;
         game_sdk_stop();
     }
@@ -341,7 +346,7 @@ static int splash_wanted(const DevBootOptions *options) {
 
 /* The splash screen, when it is wanted: then the game's frames up to BOOT_LOGOS_END are made unseen. When the faces
  * cannot be made (splash_faces_load says why), the boot is the original one. Returns 0 to go on, or 1 when the player
- * closed the window during the splash. */
+ * closed the window, or asked for a Reset, during the splash. */
 static int show_splash(const DevBootOptions *options) {
     static uint8_t faces[SPLASH_FACES * SPLASH_FACE_BYTES];
     const char *prefix = options->play ? "" : "dev-boot: ";
@@ -354,7 +359,11 @@ static int show_splash(const DevBootOptions *options) {
            prefix, BOOT_LOGOS_END - 1);
     fflush(stdout);
     if (!match_window_splash(faces, options->splash_picture, SPLASH_PICTURE_FRAME)) {
-        printf("dev-boot: the window was closed during the splash\n");
+        if (restart_asked()) {
+            printf("dev-boot: Reset during the splash\n");
+        } else {
+            printf("dev-boot: the window was closed during the splash\n");
+        }
         fflush(stdout);
         g.stopped = 1;
         return 1;
@@ -408,12 +417,16 @@ static int next_window_command(const char **at, uint32_t *frame, char *text, siz
     return 1;
 }
 
-/* --window-commands (for the tests): runs each command whose frame has just been drawn, in the order given. */
+/* --window-commands (for the tests): runs each command whose frame has just been drawn, in the order given. A start
+ * that a Reset made runs none of them, so that a "reset" among them cannot repeat for ever. */
 static void run_window_commands(uint32_t drawn) {
     const char *at = g.options->window_commands;
     uint32_t frame;
     char text[128];
 
+    if (restart_count() > 0) {
+        return;
+    }
     while (next_window_command(&at, &frame, text, sizeof(text)) == 1) {
         if (frame == drawn && !match_window_command(text)) {
             fail("a command of --window-commands failed");
@@ -835,7 +848,7 @@ int dev_boot_run(const Rom *rom, const DevBootOptions *options) {
         fail("the run ended before the last frame that was to be captured");
     }
     frame_capture_close();
-    if (!g.failed && g.stopped && options->frames != 0) {
+    if (!g.failed && g.stopped && !restart_asked() && options->frames != 0) {
         printf("dev-boot: FAIL: the run ended after %u of the %u frames asked for\n", g.frames, options->frames);
         error_log_write("dev-boot failed: the run ended after %u of the %u frames asked for", g.frames,
                         options->frames);

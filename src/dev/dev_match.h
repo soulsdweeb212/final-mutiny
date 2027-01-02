@@ -35,7 +35,7 @@ typedef struct {
     uint32_t hold;         /* for the tests: hold the window for so many milliseconds at frame HOLD_FRAME */
     const char *fault;     /* for the tests: make this mistake on purpose (kFaults in dev_match.c), or NULL */
     /* for the tests: run this command of the window's console when the window opens, such as the Match Inspector's
-     * "slowmo 2" (match_window_command), or NULL */
+     * "slowmo 2" (match_window_command), or NULL; a start that a Reset made (src/restart.h) leaves it out */
     const char *window_command;
     /* for the tests: 60 draws a picture between every two of the game's frames in the window, also at full speed,
      * whatever F1's Frame rate setting says (MatchWindowOptions.forced_frame_rate); 0: the setting */

@@ -29,6 +29,7 @@
 #include "dev/dev_boot.h"
 #include "dev/dev_match.h"
 #include "game.h"
+#include "restart.h"
 #include "rom.h"
 #ifdef FM_ARCHIVE
 #include "archive.h"
@@ -48,6 +49,7 @@
 #define FM_VERSION "dev"
 #endif
 #define VERSION_LINE_BYTES 128
+#define RESET_LINE_BYTES 64
 
 static const char USAGE[] =
     "Usage: final-mutiny [--headless --frames N] [--no-splash] [ROM]\n"
@@ -271,12 +273,12 @@ static int match_option(int argc, char **argv, int *i, DevMatchOptions *match, i
 static int boot_options(const DevMatchOptions *match, int players, uint32_t frames, int headless,
                         DevBootOptions *boot) {
     /* The boot knows these planted faults, for the tests: the developer match's crash, a stop by port_fatal, a stop in
-     * the middle of writing the save file, --logos-check one frame early, and the game's song requests let through
-     * while the Sound Player holds the songs. */
+     * the middle of writing the save file, --logos-check one frame early, the game's song requests let through while
+     * the Sound Player holds the songs, and a Reset that starts nothing. */
     const int boot_fault = match->fault != NULL &&
                            (strcmp(match->fault, "crash") == 0 || strcmp(match->fault, "fatal") == 0 ||
                             strcmp(match->fault, "save-write") == 0 || strcmp(match->fault, "logos-end-early") == 0 ||
-                            strcmp(match->fault, "song-hold") == 0);
+                            strcmp(match->fault, "song-hold") == 0 || strcmp(match->fault, "reset-no-restart") == 0);
     const int match_only = match->match_file != NULL || match->matches != 0 || match->has_seed ||
                            match->frame_cap != 0 || match->stop_after != 0 || match->match_log != NULL ||
                            match->men_log != NULL || players || match->pad_bot != 0 || match->hold != 0 ||
@@ -286,8 +288,9 @@ static int boot_options(const DevMatchOptions *match, int players, uint32_t fram
     if (match_only) {
         fprintf(stderr, "--dev-boot takes --headless, --full-speed, --no-idle-randoms, --res-log, --error-log, "
                         "--save-file, --seed-log, --hand-over, --seed-at-menus, --sound-log, --pad-script, --record-pads, "
-                        "--replay-pads, --random-pads, --fault crash, fatal, save-write or song-hold, --capture, "
-                        "--capture-frames, --no-splash and --window-commands; the others are the developer match's\n");
+                        "--replay-pads, --random-pads, --fault crash, fatal, save-write, song-hold or reset-no-restart, "
+                        "--capture, --capture-frames, --no-splash and --window-commands; "
+                        "the others are the developer match's\n");
         return 0;
     }
     if ((match->replay_pads != NULL) + (match->pad_script != NULL) > 1) {
@@ -336,6 +339,17 @@ static void open_console_log(void) {
 }
 #endif
 
+static void print_reset_count(void) {
+    char line[RESET_LINE_BYTES];
+
+    if (restart_count() == 0) {
+        return;
+    }
+    snprintf(line, sizeof(line), "reset: started again by Reset (%u so far)", restart_count());
+    /* Printed before the player's launch can open its log, which then gets it after its header. */
+    console_log_print_line(stdout, line);
+}
+
 int main(int argc, char **argv) {
     const char *rom_arg = NULL;
     const char *error_log = NULL; /* --error-log FILE */
@@ -372,7 +386,9 @@ int main(int argc, char **argv) {
     Rom rom;
     int i;
 
+    restart_remember_command(argc, argv);
     crash_report_install();
+    print_reset_count();
     memset(&match, 0, sizeof(match));
     for (i = 1; i < argc; i++) {
         int got = match_option(argc, argv, &i, &match, &players);
@@ -577,6 +593,10 @@ int main(int argc, char **argv) {
         return 1;
     }
 
+    if (match.fault != NULL && strcmp(match.fault, "reset-no-restart") == 0) {
+        restart_plant_fault();
+    }
+
     snprintf(version_line, sizeof(version_line), "Final Mutiny %s", FM_VERSION);
     /* Printed before the player's launch can open its log, which then gets it after its header (src/console_log.h). */
     console_log_print_line(stdout, version_line);
@@ -720,5 +740,8 @@ int main(int argc, char **argv) {
 #ifdef FM_PLAYER_LAUNCH
     console_log_close();
 #endif
+    if (restart_asked()) {
+        result = restart_program(result);
+    }
     return result;
 }

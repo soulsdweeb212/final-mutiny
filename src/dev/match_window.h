@@ -66,8 +66,8 @@ void match_window_retrace(void);
  * bytes. */
 int match_window_app_path(const char *name, char *path, size_t size);
 
-/* 0 when the player has closed the window, or asked for the program's end in another way (Quit in the F1 menu,
- * Ctrl+C in the terminal). */
+/* 0 when the player has closed the window, or asked for the program's end in another way (Quit or Reset in the F1 menu,
+ * Ctrl+C in the terminal). After a Reset restart_asked() is 1 too (src/restart.h). */
 int match_window_is_open(void);
 
 /* The window's controllers, as LibUltraShip's control deck maps the keyboard and the game pads (F1, Settings, Input

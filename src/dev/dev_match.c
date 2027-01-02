@@ -56,6 +56,7 @@
 #include "log_file.h"
 #include "overlay.h"
 #include "res_log.h"
+#include "restart.h"
 #include "slots.h"
 
 /* The watchdog's thread, and stay_on_one_core's one core: Windows' own functions there, POSIX threads elsewhere. */
@@ -161,6 +162,7 @@ static const char *const kFaults[] = {
     "crash",    /* the game writes where the program has no memory */
     "one-core", /* a program with a window keeps to one processor core, as one without */
     "hold",     /* DevMatchOptions.hold holds the game outside the window's code */
+    "reset-no-restart", /* a Reset starts nothing (src/main.c) */
 };
 
 /* Whether the run makes this mistake. */
@@ -516,12 +518,16 @@ static void *volatile g_lost; /* the last block of the fault "leak": no one know
 /* ---- The window ---- */
 
 #ifdef FM_WINDOW
-/* After each time the window had the program: ends the run if the player has closed it. */
+/* After each time the window had the program: ends the run if the player has closed it, or asked for a Reset. */
 static void window_back(void) {
     atomic_store(&g_in_window, 0);
     step();
     if (!match_window_is_open() && !g.stopped) {
-        printf("dev-match: the window was closed in match %u, after frame %u\n", g.number, g.frames);
+        if (restart_asked()) {
+            printf("dev-match: Reset in match %u, after frame %u\n", g.number, g.frames);
+        } else {
+            printf("dev-match: the window was closed in match %u, after frame %u\n", g.number, g.frames);
+        }
         g.stopped = 1;
         game_sdk_stop();
     }
@@ -873,7 +879,8 @@ int dev_match_run(const Rom *rom, const DevMatchOptions *options) {
             printf("dev-match: FAIL: the window could not be opened\n");
             return 1;
         }
-        if (options->window_command != NULL && !match_window_command(options->window_command)) {
+        /* A start that a Reset made leaves the command out, so that "reset" cannot repeat for ever. */
+        if (options->window_command != NULL && restart_count() == 0 && !match_window_command(options->window_command)) {
             match_window_close();
             return 1;
         }

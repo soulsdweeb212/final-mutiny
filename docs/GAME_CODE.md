@@ -225,14 +225,14 @@ up.
 
 **In the window.** F1 shows and hides the menu bar (`src/debug.cpp`, Turnbuckle Dive's). Its Settings menu opens the
 Input Editor (below) and the graphics settings ([below](#graphics-settings)); its Debug menu the Match Inspector
-([below](#the-match-inspector)) and LibUltraShip's Console, Stats and Gfx Debugger, as in the asset viewer
-([VIEWER.md](VIEWER.md)). Its Enhancements menu, for what the port adds to the game, has the Boot setting
-([below](#the-splash-screen)) and the Sound Player ([below](#the-sound-player)) in the game's program, `final-mutiny`;
-the developer match has nothing there, so it shows no Enhancements menu.
-Quit, at the right end, ends the program, as does closing the window or Ctrl+C in the terminal. The program then ends
-with exit code 0 if no check has failed. The
-window's settings (`final-mutiny.cfg.json`) and LibUltraShip's log (`logs/final-mutiny.log`) lie beside the program;
-in the player's launch that log is the console log ([below](#the-players-launch)).
+([below](#the-match-inspector)), LibUltraShip's Console, Stats and Gfx Debugger, as in the asset viewer
+([VIEWER.md](VIEWER.md)), and the log level ([below](#the-players-launch)). Its Enhancements menu, for what the port
+adds to the game, has the Boot setting ([below](#the-splash-screen)) and the Sound Player ([below](#the-sound-player))
+in the game's program, `final-mutiny`; the developer match has nothing there, so it shows no Enhancements menu.
+At the right end, Reset starts the game again ([below](#reset)) and Quit ends the program, as does closing the window
+or Ctrl+C in the terminal. The program then ends with exit code 0 if no check has failed. The window's settings
+(`final-mutiny.cfg.json`) and LibUltraShip's log (`logs/final-mutiny.log`) lie beside the program; in the player's
+launch that log is the console log ([below](#the-players-launch)).
 
 **F1 and the game pads.** Only the keyboard's F1 opens the menu bar; no game pad button does. LibUltraShip's
 controller navigation, with which a pad's View (Back, or Select) button would open it, stays off, as in Turnbuckle
@@ -434,8 +434,34 @@ the last match's values, so the reader then gives nothing but the frame.
   the music go on as before, but make too little sound a second to play without breaks. At full speed (the tests'
   `--full-speed`) there is no clock to slow.
 
-Not brought over from Turnbuckle Dive: its draw switches and draw order, which belong to Revenge's scene system, its
-Player Console, and Reset, which Final Mutiny does not have.
+Not brought over from Turnbuckle Dive: its draw switches and draw order, which belong to Revenge's scene system, and its
+Player Console.
+
+### Reset
+
+F1's Reset, Ctrl+R (which LibUltraShip sends to its console as `reset`) and the console's `reset` start the game again
+from its boot, in every window of the game: the player's launch, the developer boot and the developer match
+(`src/restart.h`; adapted from Turnbuckle Dive's). It is the console's power switch, not its reset button: the whole
+program starts again, with the same command line, because the game's main loop never returns and its variables have
+changed since the ROM filled them. Reset closes the window as Quit does, so the save, the settings and the logs are
+written first, and `main` then starts the program again as the last thing it does.
+
+- **Linux:** the new start takes the process's place (`execv`), so the terminal and Steam still see the same game.
+- **Windows** has no such call: the first process closes its window, starts the second with its own command line, waits
+  for it and passes its exit code on. So each Reset leaves one more waiting process until the game ends. A debugger
+  stays on the first process, which only waits: in Visual Studio, Debug, Attach to Process attaches it to the new one.
+- The new start prints `reset: started again by Reset (N so far)`, which its console log has too. The log of the start
+  before is `logs/final-mutiny-previous.log`, as after any start. It shows the splash screen or the original's logos as
+  the Boot setting says.
+- A start that a Reset made runs no `--window-command` or `--window-commands` (the tests' options), so that a `reset`
+  among them cannot repeat for ever.
+
+The test `restart` (`tests/restart`, no ROM, on Linux and Windows) checks the command line, the count and the exit code
+across two Resets; its controls are `restart_no-restart` (a Reset that starts nothing) and, on Windows,
+`restart_unquoted` (Turnbuckle Dive's `_execv`, which takes an argument with a space apart). `dev_boot_reset_same`
+(`tests/dev_boot/reset.py`, Linux) resets the boot at frame 650 and checks that the 700 frames after it have the seeds,
+the error log and the save file of a plain start with the same save; `dev_boot_reset_match` resets the developer match.
+The control of each (`--fault reset-no-restart`) must fail.
 
 ### The Sound Player
 
@@ -913,10 +939,14 @@ Turnbuckle Dive's way):
    starts with `Final Mutiny log: version ..., started ...`. The lines printed before the log can open, which needs the
    folder chosen, come next, word for word as the console shows them: `Final Mutiny VERSION`, `Folder: ...` and, on
    Linux when the program's folder cannot be written to, the note that says where the files go instead
-   (`console_log_print_line` keeps them until the log opens; the console gets each once). The last
-   run's log becomes `logs/final-mutiny-previous.log`, so that a crashed run's log survives the next start. One program
-   writes the file: LibUltraShip's lines reach it through the standard output (`GameLogger`, `src/context.cpp`), so its
-   logger opens no file of its own then. How the output reaches the file depends on where it goes:
+   (`console_log_print_line` keeps them until the log opens; the console gets each once). The logs of the last ten starts
+   are kept, so that a crashed run's log survives the next starts and Resets: the last run's becomes
+   `logs/final-mutiny-previous.log`, the one before it `-previous-2.log`, and so on to `-previous-9.log`. F1, Debug,
+   Log level chooses which of LibUltraShip's lines are written, from Trace (all) to Off, at once and from then on
+   (`gLogLevel` in the settings file, `src/log_level.cpp`); "As built", the default, is the build's own level above.
+   The game's own lines always print, and the tests' runs that start from the default settings ignore it. One program
+   writes the file: LibUltraShip's lines reach it through the standard output (`GameLogger`, `src/context.cpp`), so
+   its logger opens no file of its own then. How the output reaches the file depends on where it goes:
    - Linux (the AppImage, the Deck, a terminal, a test's pipe): stdout and stderr write both to where they went and to
      the file (a tee), so a terminal and a pipe see what they saw before.
    - Windows, a console (a double-click, which opens the program's console window beside the game as in v0.0.1; a
@@ -945,22 +975,27 @@ For the tests, `--headless --frames N` runs the player's game without its window
 with the ROM given, the next without it, an archive with one byte damaged, one cut short with the ROM in the folder
 under another name, archives of another format and from another ROM, a `$SHIP_HOME` it cannot write to, a ROM that is
 not the supported one, and the game in its window, which must write every file into the folder and what it printed
-and LibUltraShip's lines into its console log, the version and folder lines right after its header; then a new version
+and LibUltraShip's lines into its console log, the version and folder lines right after its header; the same with the
+log level at Warning, which must leave LibUltraShip's info lines out and the game's own in; then a new version
 in the same folder (the save kept, the last console log kept as the previous one), Steam's "Exit game" (SIGTERM: the
 save whole), the program started from another current folder with no `$SHIP_HOME`, a program folder that cannot be
 written to (the files in `~/.local/share/final-mutiny`, and the note that says so in the console log after the version
 and folder lines), and the program started through `packaging/AppRun` with `$APPIMAGE` naming a stand-in
 AppImage in a read-only folder that holds the ROM (the ROM found there, the files in `~/.local/share/final-mutiny`).
 Its controls `first_launch_console-log` (`$FM_CONSOLE_LOG_FILE_ONLY`, for the test only, keeps the printed lines out
-of the file), `first_launch_sigterm-unhandled`, `first_launch_dev-boot`, `first_launch_ship-home` and
-`first_launch_appimage-unset` plant a fault that the console log's step and the last four steps must find. The test is
+of the file), `first_launch_sigterm-unhandled`, `first_launch_dev-boot`, `first_launch_ship-home`,
+`first_launch_appimage-unset` and `first_launch_log-level-wrong-name` (the log level under a name that the program does
+not read) plant a fault that the console log's step, the last four steps and the log level's must find. The test is
 for Linux: elsewhere it is skipped (77), and the Windows player's launch is checked by hand (release.yml checks its
 message without a ROM). The test `console_log` (`tests/console_log/main.c`, no ROM) checks each way of copying the
 output into the file on its own system, Linux's tee, and Windows' redirect and console tee, that the lines printed
 before the log opened come right after its header, and that a crash report comes after every line printed before it,
 also in the console log and the error log while the console holds its writers back (a pipe that nobody reads until the
-test lets it go), with its controls `console_log_no-copy` and `console_log_console-first` (the old order, the console
-before the files, planted: the held console keeps the report out of the files); on Windows, `windows_subsystem`
+test lets it go), that 12 runs leave the last ten runs' logs, each under its number, and on Windows that a program
+without any output leaves no handle to its log open (after a Reset the new start could not open it), with its controls
+`console_log_no-copy`, `console_log_console-first` (the old order, the console before the files, planted: the held
+console keeps the report out of the files), `console_log_one-previous` (one older log kept) and, on Windows,
+`console_log_log-held` (a handle left open); on Windows, `windows_subsystem`
 (`tests/windows_subsystem/check.py`) checks that `final-mutiny.exe` and the developer programs are console programs in
 every build, with its controls
 `windows_subsystem_wrong` (a GUI `final-mutiny.exe` expected) and `windows_subsystem_planted-gui` (a copy of

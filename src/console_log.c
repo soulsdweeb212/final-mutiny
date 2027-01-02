@@ -32,7 +32,8 @@
 
 #define HEADER_PATTERN "Final Mutiny log%n"
 #define LOG_ENDING ".log"
-#define PREVIOUS_ENDING "-previous.log"
+#define PREVIOUS_ENDING "-previous"
+#define LOG_HISTORY 10 /* the starts whose logs are kept, this one's included; LibUltraShip keeps as many files */
 #define PATH_BYTES 1024
 #define REASON_BYTES 512
 #define KEPT_BYTES 8192 /* the lines printed before the log opens: a few, with a path or two in each */
@@ -50,6 +51,7 @@
 #endif
 
 typedef struct ConsoleLog {
+    int history; /* LOG_HISTORY, or a test's */
     int started;
     int at_exit_set;
     ConsoleLogMode mode;
@@ -82,6 +84,7 @@ typedef struct ConsoleLog {
 } ConsoleLog;
 
 static ConsoleLog g_log = {
+    .history = LOG_HISTORY,
     .mode = CONSOLE_LOG_FILE_ONLY,
     .fd = -1,
 #ifdef _WIN32
@@ -135,15 +138,19 @@ static void make_folder_of(const char *path) {
 #endif
 }
 
-static void previous_path_of(const char *path, char *previous, size_t size) {
-    const size_t length = strlen(path);
+/* An older start's log: final-mutiny-previous.log for the last one (number 1), then -previous-2.log and on. */
+static void previous_path_of(const char *path, int number, char *previous, size_t size) {
     const size_t ending_length = strlen(LOG_ENDING);
+    size_t name_length = strlen(path);
+    char number_text[16] = "";
 
-    if (length >= ending_length && strcmp(path + length - ending_length, LOG_ENDING) == 0) {
-        snprintf(previous, size, "%.*s%s", (int)(length - ending_length), path, PREVIOUS_ENDING);
-    } else {
-        snprintf(previous, size, "%s%s", path, PREVIOUS_ENDING);
+    if (name_length >= ending_length && strcmp(path + name_length - ending_length, LOG_ENDING) == 0) {
+        name_length -= ending_length;
     }
+    if (number > 1) {
+        snprintf(number_text, sizeof(number_text), "-%d", number);
+    }
+    snprintf(previous, size, "%.*s%s%s%s", (int)name_length, path, PREVIOUS_ENDING, number_text, LOG_ENDING);
 }
 
 /* Looked at before the last run's log is moved, so that a second copy of the game leaves both logs alone. Linux lets a
@@ -174,16 +181,30 @@ static int written_by_another_program(const char *path) {
 #endif
 }
 
-/* The last run's log becomes the previous one, so a crashed run's log survives the next start. Windows' rename does
- * not replace a file, so there the older previous log goes first. */
-static void keep_last_log(const char *path) {
-    char previous[PATH_BYTES];
-
-    previous_path_of(path, previous, sizeof(previous));
-    if (rename(path, previous) != 0 && errno != ENOENT) {
-        remove(previous);
-        rename(path, previous);
+/* Windows' rename does not replace a file, so there the one at to goes first. A file that cannot be moved (a scanner
+ * may hold it on Windows) never stops the start: one old log is lost then. */
+static void move_log(const char *from, const char *to) {
+    if (rename(from, to) != 0 && errno != ENOENT) {
+        remove(to);
+        rename(from, to);
     }
+}
+
+/* Each older log moves one number on, the oldest is replaced, and the last run's log becomes the previous one: so a
+ * crashed run's log survives the next starts and Resets. */
+static void keep_older_logs(const char *path) {
+    char from[PATH_BYTES];
+    char to[PATH_BYTES];
+    const int oldest = g_log.history - 1;
+    int number;
+
+    for (number = oldest; number > 1; number--) {
+        previous_path_of(path, number - 1, from, sizeof(from));
+        previous_path_of(path, number, to, sizeof(to));
+        move_log(from, to);
+    }
+    previous_path_of(path, 1, to, sizeof(to));
+    move_log(path, to);
 }
 
 static void write_header(const char *version) {
@@ -329,13 +350,37 @@ static int point_standard_output_at(int fd, int text_mode) {
     return 1;
 }
 
+/* A copy of fd, or -1 when stream is on no file (_fileno -2). The C library still has an fd 1 and 2 then, but _dup of
+ * them gives a copy of something that is no file. */
+static int saved_copy_of(FILE *stream, int fd) {
+    return _fileno(stream) >= 0 ? _dup(fd) : -1;
+}
+
 static void save_standard_output(void) {
     fflush(stdout);
     fflush(stderr);
-    g_log.saved_stdout_fd = _dup(1);
-    g_log.saved_stderr_fd = _dup(2);
+    g_log.saved_stdout_fd = saved_copy_of(stdout, 1);
+    g_log.saved_stderr_fd = saved_copy_of(stderr, 2);
     g_log.saved_stdout_handle = GetStdHandle(STD_OUTPUT_HANDLE);
     g_log.saved_stderr_handle = GetStdHandle(STD_ERROR_HANDLE);
+}
+
+/* For a stream that had nothing before the log: NUL in place of the log, also where fd 1 or 2 and the stream's own
+ * descriptor differ. A descriptor that kept the log would hold it after its close, and a Reset's new start, which opens
+ * it while this program waits, would be refused. */
+static void point_at_nothing(FILE *stream, int fd) {
+    const int nothing = _open("NUL", _O_WRONLY);
+
+    if (nothing < 0) {
+        return;
+    }
+    _dup2(nothing, fd);
+    if (_fileno(stream) >= 0) {
+        _dup2(nothing, _fileno(stream));
+    }
+    if (nothing != fd && nothing != _fileno(stream)) {
+        _close(nothing);
+    }
 }
 
 /* fd 1 and 2 first, which closes their ends of the console tee's pipe; the saved copies stay open until the copier
@@ -347,12 +392,14 @@ static void give_standard_output_back(void) {
         _dup2(g_log.saved_stdout_fd, 1);
         SetStdHandle(STD_OUTPUT_HANDLE, (HANDLE)_get_osfhandle(1));
     } else {
+        point_at_nothing(stdout, 1);
         SetStdHandle(STD_OUTPUT_HANDLE, g_log.saved_stdout_handle);
     }
     if (g_log.saved_stderr_fd >= 0) {
         _dup2(g_log.saved_stderr_fd, 2);
         SetStdHandle(STD_ERROR_HANDLE, (HANDLE)_get_osfhandle(2));
     } else {
+        point_at_nothing(stderr, 2);
         SetStdHandle(STD_ERROR_HANDLE, g_log.saved_stderr_handle);
     }
 }
@@ -582,7 +629,7 @@ int console_log_open_mode(const char *path, const char *version, ConsoleLogMode 
     if (written_by_another_program(path)) {
         return fail(path, "another program of the port is writing it");
     }
-    keep_last_log(path);
+    keep_older_logs(path);
     g_log.file = log_file_open(path, HEADER_PATTERN);
     if (g_log.file == NULL) {
         return fail(path, log_file_error());
@@ -610,6 +657,10 @@ int console_log_open_mode(const char *path, const char *version, ConsoleLogMode 
 
 int console_log_open(const char *path, const char *version) {
     return console_log_open_mode(path, version, CONSOLE_LOG_FOR_THIS_OUTPUT);
+}
+
+void console_log_set_history(int files) {
+    g_log.history = files;
 }
 
 void console_log_print_line(FILE *stream, const char *line) {

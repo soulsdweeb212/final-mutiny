@@ -32,6 +32,7 @@
 #include "fast/Fast3dWindow.h"
 #include "frame.h"
 #include "graphics_settings.h"
+#include "log_level.h"
 #include "opengl_check.h"
 #include "pad_ports.h"
 #include "libultraship/bridge/UltraBridge.h"
@@ -351,12 +352,16 @@ LibUltraShip StartLibUltraShip(const char* program, bool withCrashHandler, int w
         std::fprintf(stderr, "%s: could not start the log %s: %s\n", program, logPath.c_str(), e.what());
         return {};
     }
+    RememberLogLevelAsBuilt();
 
     auto config = std::make_shared<Ship::Config>(
         Ship::Context::GetPathRelativeToAppDirectory(std::string(program) + ".cfg.json"));
     ctx->GetChildren().Add(config);
     auto cvars = std::make_shared<Ship::ConsoleVariable>(config);
     ctx->GetChildren().Add(cvars);
+    if (graphics == StartGraphics::FromSettingsFile) { // not in the tests' runs, which start from the defaults
+        ApplyLogLevel(*cvars);
+    }
     if (cvars->GetInteger(kControllerDefaults, 0) != kControllerDefaultsVersion) {
         // LibUltraShip's CVAR_PREFIX_CONTROLLERS (its cmake/cvars.cmake, which defines it for its own files only).
         // ClearBlock writes the file and reads it again.
@@ -561,5 +566,25 @@ void StopLibUltraShip(LibUltraShip* lus) {
     lus->bridge->ClearCaches();
     *lus = {};
 }
+
+#ifdef _WIN32
+// Windows' own window procedure takes over first: LibUltraShip's would go on with the parts that are gone.
+static BOOL CALLBACK CloseVisibleWindow(HWND window, LPARAM) {
+    if (IsWindowVisible(window)) {
+        SetWindowLongPtrW(window, GWLP_WNDPROC, reinterpret_cast<LONG_PTR>(DefWindowProcW));
+        DestroyWindow(window);
+    }
+    return TRUE;
+}
+
+void CloseWindowLeftOpen() {
+    SDL_GLContext openGl = SDL_GL_GetCurrentContext();
+    if (openGl != nullptr) {
+        SDL_GL_DestroyContext(openGl);
+    }
+    SDL_Quit(); // the OpenGL window and the game pads
+    EnumThreadWindows(GetCurrentThreadId(), CloseVisibleWindow, 0); // the DirectX 11 window, which is not SDL's
+}
+#endif
 
 } // namespace fm

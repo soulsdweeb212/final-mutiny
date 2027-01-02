@@ -7,17 +7,21 @@
  * - both, file only (a pipe or a file on Windows): the lines in the pipe, only the header in the file.
  * Before each open the test prints two lines with console_log_print_line, as the player's launch prints its version and
  * folder: they are in the pipe once, and in each copying mode in the file once, right after the header.
- * And a second run keeps the first run's log as final-mutiny-previous.log beside the new one; while another copy of
- * the game writes the log, the open refuses it and leaves both logs as they are; and a crash report, which writes
- * straight to the files and the console (console_log_write_crash_report), comes after every line printed before it (on
- * Windows the copying thread may still hold some of them). Then a console that holds its writers back, a pipe that
- * nobody reads until the test lets it go (a selection in a Windows console window, Ctrl+S in a terminal): the report
- * still reaches the console log and the error log while it holds, after every line printed before it, and the console
- * gets it once let go. On Windows the copying thread is then held by the console, with lines still in its pipe.
- * Usage: test_console_log FOLDER [no-copy|console-first]. The control no-copy opens each copying mode as file only: the
- * check that the file has the lines must fail (it leaves the held console out, where its own printing would wait). The
- * control console-first plants the old fault (console_log_plant_crash_fault): the held console must keep the report out
- * of the files. */
+ * And a second run keeps the first run's log as final-mutiny-previous.log beside the new one; after 12 runs the last
+ * ten runs' logs are there, each under its number; on Windows, a program with no output at all leaves no handle to
+ * the log open when it closes it, so that a Reset's new start can open it; while another copy of the game writes the
+ * log, the open refuses it and leaves both logs as they are; and a crash report, which writes straight to the files
+ * and the console (console_log_write_crash_report), comes after every line printed before it (on Windows the copying
+ * thread may still hold some of them). Then a console that holds its writers back, a pipe that nobody reads until the
+ * test lets it go (a selection in a Windows console window, Ctrl+S in a terminal): the report still reaches the
+ * console log and the error log while it holds, after every line printed before it, and the console gets it once let
+ * go. On Windows the copying thread is then held by the console, with lines still in its pipe.
+ * Usage: test_console_log FOLDER [no-copy|console-first|one-previous|log-held]. The control no-copy opens each
+ * copying mode as file only: the check that the file has the lines must fail (it leaves the held console out, where
+ * its own printing would wait). The control console-first plants the old fault (console_log_plant_crash_fault): the
+ * held console must keep the report out of the files. The control one-previous keeps one older log
+ * (console_log_set_history): the history's check must fail. The control log-held, on Windows, keeps a handle to the
+ * log open: the open after the close must fail. */
 #ifndef _WIN32
 #define _POSIX_C_SOURCE 200809L /* fileno, pipe, dup, nanosleep */
 #endif
@@ -36,6 +40,7 @@
 #include <fcntl.h>
 #include <io.h>
 #include <process.h>
+#include <share.h>
 #define dup _dup
 #define dup2 _dup2
 #define close _close
@@ -71,6 +76,8 @@
 #define HELD_STEP_MS 50
 #define HELD_SETTLE_MS 200     /* time enough for a copier that is not held to copy the lines */
 #define HELD_CONSOLE_BYTES (HELD_FILLER_BYTES + 2 * TEXT_BYTES)
+#define HISTORY_FILES 10 /* the logs that src/console_log.c keeps, the newest one's included */
+#define HISTORY_RUNS 12
 #define OLDER_LOG "Final Mutiny log: version test, the run before\n"
 #define HELD_LOG "Final Mutiny log: version test, another copy of the game\n"
 
@@ -86,6 +93,7 @@ typedef struct Expected {
 
 static int g_failed;
 static int g_no_copy;
+static int g_log_held;
 static int g_runs;
 
 static void check(const char *what, int ok) {
@@ -297,6 +305,124 @@ static void check_previous(const char *folder, ConsoleLogMode mode) {
           strncmp(second.file, HEADER, strlen(HEADER)) == 0 && strstr(second.file + 1, "Final Mutiny log") == NULL &&
               strstr(second.file, second_run) != NULL && strstr(second.file, first_run) == NULL);
 }
+
+/* The name of the log of the run that is so many runs old; 0 is the newest. */
+static void history_name(int age, char *name, size_t size) {
+    if (age == 0) {
+        snprintf(name, size, "final-mutiny.log");
+    } else if (age == 1) {
+        snprintf(name, size, "final-mutiny-previous.log");
+    } else {
+        snprintf(name, size, "final-mutiny-previous-%d.log", age);
+    }
+}
+
+static int file_exists(const char *path) {
+    FILE *file = fopen(path, "rb");
+
+    if (file == NULL) {
+        return 0;
+    }
+    fclose(file);
+    return 1;
+}
+
+/* 12 runs in one folder: each of the last ten runs' logs under its number, and no older one. */
+static void check_history(const char *folder, ConsoleLogMode mode) {
+    static Captured captured;
+    static char text[TEXT_BYTES];
+    char path[PATH_BYTES];
+    char name[64];
+    char wanted_line[64];
+    char what[256];
+    int newest_run;
+    int age;
+    int run;
+
+    for (age = 0; age <= HISTORY_RUNS; age++) {
+        history_name(age, name, sizeof(name));
+        snprintf(path, sizeof(path), "%s/history/%s", folder, name);
+        remove(path);
+    }
+    snprintf(path, sizeof(path), "%s/history/final-mutiny.log", folder);
+    for (run = 0; run < HISTORY_RUNS; run++) {
+        run_mode(path, mode, print_two_lines, &captured);
+    }
+    newest_run = g_runs;
+    for (age = 0; age <= HISTORY_RUNS; age++) {
+        history_name(age, name, sizeof(name));
+        snprintf(path, sizeof(path), "%s/history/%s", folder, name);
+        if (age < HISTORY_FILES) {
+            snprintf(wanted_line, sizeof(wanted_line), "console_log: run %d" FILE_LINE_END, newest_run - age);
+            read_file(path, text, sizeof(text));
+            snprintf(what, sizeof(what), "history: %s is the log of %d runs before", name, age);
+            check(what, strstr(text, wanted_line) != NULL && count_of(text, "console_log: run ") == 1);
+        } else {
+            snprintf(what, sizeof(what), "history: there is no %s", name);
+            check(what, !file_exists(path));
+        }
+    }
+}
+
+/* ---- Windows: a program with no output at all ---- */
+
+#ifdef _WIN32
+#define NO_CONSOLE_ARGUMENT "--no-console"
+#define CHILD_LOG_NOT_OPENED 2
+#define CHILD_LOG_HELD 3
+#define CHILD_WAIT_MS 30000
+
+/* In a process of its own, started with no console and no output. What it finds is its exit code. */
+static int run_without_console(const char *path, int log_held) {
+    FILE *again;
+
+    if (!console_log_open(path, VERSION)) {
+        return CHILD_LOG_NOT_OPENED;
+    }
+    print_two_lines();
+    if (log_held) {
+        _dup(_fileno(stdout));
+    }
+    console_log_close();
+    printf("console_log: printed after the close\n");
+    fflush(stdout);
+    again = _fsopen(path, "a+b", _SH_DENYWR); /* as the next start opens it (src/log_file.c) */
+    if (again == NULL) {
+        return CHILD_LOG_HELD;
+    }
+    fclose(again);
+    return 0;
+}
+
+static void check_no_console(const char *folder) {
+    static char text[TEXT_BYTES];
+    char program[PATH_BYTES];
+    char path[PATH_BYTES];
+    char command[2 * PATH_BYTES + 64];
+    STARTUPINFOA startup = { 0 };
+    PROCESS_INFORMATION child = { 0 };
+    DWORD exit_code = 1;
+
+    snprintf(path, sizeof(path), "%s/no_console/final-mutiny.log", folder);
+    GetModuleFileNameA(NULL, program, sizeof(program));
+    snprintf(command, sizeof(command), "\"%s\" \"%s\" %s%s", program, path, NO_CONSOLE_ARGUMENT,
+             g_log_held ? " log-held" : "");
+    startup.cb = sizeof(startup);
+    if (!CreateProcessA(program, command, NULL, NULL, FALSE, DETACHED_PROCESS, NULL, NULL, &startup, &child)) {
+        check("no console: the program starts", 0);
+        return;
+    }
+    WaitForSingleObject(child.hProcess, CHILD_WAIT_MS);
+    GetExitCodeProcess(child.hProcess, &exit_code);
+    CloseHandle(child.hThread);
+    CloseHandle(child.hProcess);
+    read_file(path, text, sizeof(text));
+    check("no console: the log opens", exit_code != CHILD_LOG_NOT_OPENED);
+    check("no console: the file has the printed lines", has_both_lines(text));
+    check("no console: nothing printed after the close is in the file", strstr(text, "after the close") == NULL);
+    check("no console: once closed, the log can be opened again", exit_code == 0);
+}
+#endif
 
 /* Every one of the lines printed before the report is in text, in order, and the report comes after the last of
  * them. */
@@ -687,18 +813,32 @@ static void check_busy(const char *folder) {
 
 int main(int argc, char **argv) {
     const char *folder;
+    const char *control;
+    int console_first;
+    int one_previous;
     const Expected copied = {1, 1};
     const Expected file_only = {0, 1};
 
-    if (argc < 2 || argc > 3 || (argc == 3 && strcmp(argv[2], "no-copy") != 0 &&
-                                 strcmp(argv[2], "console-first") != 0)) {
-        fprintf(stderr, "usage: test_console_log FOLDER [no-copy|console-first]\n");
+#ifdef _WIN32
+    if (argc >= 3 && strcmp(argv[2], NO_CONSOLE_ARGUMENT) == 0) {
+        return run_without_console(argv[1], argc == 4);
+    }
+#endif
+    control = argc == 3 ? argv[2] : "";
+    g_no_copy = strcmp(control, "no-copy") == 0;
+    g_log_held = strcmp(control, "log-held") == 0;
+    console_first = strcmp(control, "console-first") == 0;
+    one_previous = strcmp(control, "one-previous") == 0;
+    if (argc < 2 || argc > 3 || (argc == 3 && !g_no_copy && !g_log_held && !console_first && !one_previous)) {
+        fprintf(stderr, "usage: test_console_log FOLDER [no-copy|console-first|one-previous|log-held]\n");
         return 2;
     }
     folder = argv[1];
-    g_no_copy = argc == 3 && strcmp(argv[2], "no-copy") == 0;
-    if (argc == 3 && strcmp(argv[2], "console-first") == 0) {
+    if (console_first) {
         console_log_plant_crash_fault();
+    }
+    if (one_previous) {
+        console_log_set_history(2); /* this run's and the one before */
     }
 #ifdef _WIN32
     _mkdir(folder);
@@ -711,6 +851,10 @@ int main(int argc, char **argv) {
     check_mode(folder, "redirect", CONSOLE_LOG_REDIRECT, redirected);
     check_mode(folder, "console_tee", CONSOLE_LOG_CONSOLE_TEE, copied);
     check_previous(folder, CONSOLE_LOG_REDIRECT);
+    if (!g_no_copy) {
+        check_history(folder, CONSOLE_LOG_REDIRECT);
+    }
+    check_no_console(folder);
     check_crash_report(folder, CONSOLE_LOG_CONSOLE_TEE);
     if (!g_no_copy) {
         check_crash_report_held(folder, CONSOLE_LOG_CONSOLE_TEE);
@@ -718,6 +862,9 @@ int main(int argc, char **argv) {
 #else
     check_mode(folder, "tee", CONSOLE_LOG_TEE, copied);
     check_previous(folder, CONSOLE_LOG_TEE);
+    if (!g_no_copy) {
+        check_history(folder, CONSOLE_LOG_TEE);
+    }
     check_crash_report(folder, CONSOLE_LOG_TEE);
     if (!g_no_copy) {
         check_crash_report_held(folder, CONSOLE_LOG_TEE);
@@ -729,8 +876,8 @@ int main(int argc, char **argv) {
         return 1;
     }
     printf("PASS: the console log copies the output into its file in each mode, keeps it where it went, puts the "
-           "lines printed before it opened after its header, keeps the last run's log, leaves the logs of another copy "
-           "of the game alone, and puts a crash report after what was printed before it, in the files even while the "
-           "console holds its writers back\n");
+           "lines printed before it opened after its header, keeps the last ten runs' logs, leaves the logs of "
+           "another copy of the game alone, and puts a crash report after what was printed before it, in the files "
+           "even while the console holds its writers back\n");
     return 0;
 }

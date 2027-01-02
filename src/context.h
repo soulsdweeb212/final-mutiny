@@ -72,6 +72,13 @@ void ShowGamePicture(const std::shared_ptr<Fast::Fast3dWindow>& window, bool rea
 // Closes the window if it is still open and lets LibUltraShip go, in the order its parts need.
 void StopLibUltraShip(LibUltraShip* lus);
 
+#ifdef _WIN32
+// After StopLibUltraShip, for a program that goes on running: closes the window for good. LibUltraShip's parts hold on
+// to each other, so the window otherwise stays on the screen until the program ends. Call it on the thread that started
+// LibUltraShip.
+void CloseWindowLeftOpen();
+#endif
+
 } // namespace fm
 
 #endif

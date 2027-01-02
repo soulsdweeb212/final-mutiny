@@ -27,11 +27,13 @@ namespace fm {
 // - Enhancements, what the port adds to the game, in a menu of its own as Ship of Harkinian has one: drawEnhancements
 //   first, then enhancementWindows.
 // - Debug: extraWindows, the program's own GUI windows, then LibUltraShip's Console, Stats and Gfx Debugger.
-// At the bar's right-hand end, Quit closes the window; Reset, shown only when onReset is given, calls it.
+//   drawDebug, when given, draws the program's own items after them.
+// At the bar's right-hand end, Quit closes the window; Reset, shown only when onReset is given, calls it: the game's
+// windows give it (src/dev/match_window.cpp), the asset viewer does not.
 void AddDebugMenu(const std::shared_ptr<Fast::Fast3dWindow>& window, std::vector<std::string> extraWindows = {},
                   std::vector<std::string> settingsWindows = {}, std::function<void()> onReset = {},
                   std::function<void()> drawSettings = {}, std::vector<std::string> enhancementWindows = {},
-                  std::function<void()> drawEnhancements = {});
+                  std::function<void()> drawEnhancements = {}, std::function<void()> drawDebug = {});
 
 // Call it after each frame is drawn, with the frame's display list. When the Gfx Debugger's Debug button was pressed,
 // it hands the list to the Gfx Debugger and then keeps drawing that same frame, without returning, until the

@@ -22,7 +22,8 @@ typedef enum ConsoleLogMode {
 } ConsoleLogMode;
 
 /* Opens the log at path for this run: the last run's log becomes FOLDER/final-mutiny-previous.log beside it (path's
- * name with "-previous" before ".log"), the folder is made, and the file starts with a header line naming the version.
+ * name with "-previous" before ".log"), the one before it -previous-2.log, and so on, for the last 10 starts with this
+ * one; the folder is made, and the file starts with a header line naming the version.
  * The lines console_log_print_line kept come right after the header, unless the mode is file only. Then the program's
  * output is copied there as the mode for this output says. Returns 1 when the file is open, else 0, with the reason in
  * console_log_error(); the program goes on without the file then. */
@@ -30,6 +31,9 @@ int console_log_open(const char *path, const char *version);
 
 /* The same with a mode given, for tests/console_log. */
 int console_log_open_mode(const char *path, const char *version, ConsoleLogMode mode);
+
+/* How many starts' logs are kept, this one's included, for tests/console_log's control. */
+void console_log_set_history(int files);
 
 /* Prints line and a line end to stream (stdout or stderr), as printf("%s\n") does. While no log is open, the line is
  * also kept for the next console_log_open, which writes it into the file after the header: the player's launch prints

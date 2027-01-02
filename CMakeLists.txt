@@ -188,10 +188,10 @@ endif()
 # sound functions (src/game_sdk.c; the flash and the paks in src/game_saves.c), the handles (src/slots.c), the filling
 # of the game's variables (src/game_vars_fill.c, src/overlay.c, src/game_data.c) and the resources' byte order
 # (src/res_convert.c). It also has the resource log (src/res_log.c, src/log_file.c) and the crash report
-# (src/crash_report.c) for the programs that use them, the player's console log (src/console_log.c), and the step in
-# which a finished save file or archive takes the place of the old one (src/file_replace.c). All of it is built even
-# without game code, so CI compiles it with both of its compilers; what needs the game's variables is only linked into a
-# program that uses game code.
+# (src/crash_report.c) for the programs that use them, the player's console log (src/console_log.c), the Reset that
+# starts the program again (src/restart.c), and the step in which a finished save file or archive takes the place of the
+# old one (src/file_replace.c). All of it is built even without game code, so CI compiles it with both of its compilers;
+# what needs the game's variables is only linked into a program that uses game code.
 add_library(fm_core STATIC
     src/rom.c
     src/sha1.c
@@ -199,6 +199,7 @@ add_library(fm_core STATIC
     src/log_file.c
     src/error_log.c
     src/console_log.c
+    src/restart.c
     src/file_replace.c
     src/res_log.c
     src/crash_report.c
@@ -361,7 +362,8 @@ if(BUILD_TESTING)
     # needed. The control no-copy opens each copying mode as file only, which the test must report, for the lines
     # printed while the log is open and for those printed before it opened. The control console-first plants the old
     # order of a crash report (the console before the files), so that a console that holds its writers back must keep
-    # the report out of the file.
+    # the report out of the file. The control one-previous keeps one older log instead of nine. On Windows the control
+    # log-held leaves a handle to the log open after its close.
     add_executable(test_console_log tests/console_log/main.c)
     target_link_libraries(test_console_log PRIVATE fm_core)
     fm_strict(test_console_log)
@@ -374,6 +376,35 @@ if(BUILD_TESTING)
              COMMAND test_console_log ${CMAKE_BINARY_DIR}/console_log_console_first console-first)
     set_tests_properties(console_log_console-first PROPERTIES PASS_REGULAR_EXPRESSION
                          "FAIL: crash, held console: the file has the printed lines and the report while the console")
+    add_test(NAME console_log_one-previous
+             COMMAND test_console_log ${CMAKE_BINARY_DIR}/console_log_one_previous one-previous)
+    set_tests_properties(console_log_one-previous PROPERTIES PASS_REGULAR_EXPRESSION
+                         "FAIL: history: final-mutiny-previous-2.log is the log of")
+    if(WIN32)
+        add_test(NAME console_log_log-held
+                 COMMAND test_console_log ${CMAKE_BINARY_DIR}/console_log_log_held log-held)
+        set_tests_properties(console_log_log-held PROPERTIES PASS_REGULAR_EXPRESSION
+                             "FAIL: no console: once closed, the log can be opened again")
+    endif()
+
+    # A Reset starts the program again with the same command line (tests/restart/check.py says what it checks): no ROM,
+    # no window. The controls are a Reset that starts nothing and, on Windows, Turnbuckle Dive's _execv, which takes an
+    # argument with a space apart.
+    if(Python3_FOUND)
+        add_executable(test_restart tests/restart/main.c)
+        target_link_libraries(test_restart PRIVATE fm_core)
+        fm_strict(test_restart)
+        set(restart_check ${Python3_EXECUTABLE} -B ${PROJECT_SOURCE_DIR}/tests/restart/check.py
+                          $<TARGET_FILE:test_restart>)
+        add_test(NAME restart COMMAND ${restart_check})
+        add_test(NAME restart_no-restart COMMAND ${restart_check} no-restart)
+        set_tests_properties(restart_no-restart PROPERTIES PASS_REGULAR_EXPRESSION "FAIL: two Resets make three starts")
+        if(WIN32)
+            add_test(NAME restart_unquoted COMMAND ${restart_check} unquoted)
+            set_tests_properties(restart_unquoted PROPERTIES PASS_REGULAR_EXPRESSION
+                                 "FAIL: every start has the arguments of the first")
+        endif()
+    endif()
 
     # The port's Nintendo and sound functions without game code (tests/game_sdk/main.c says what it checks): no ROM
     # needed. Each of its controls plants a fault, which the test must report or the port must stop at.
@@ -677,16 +708,17 @@ if(FM_BUILD_HELLO)
 
     # What the programs that open a LibUltraShip window share: its start-up (src/context.cpp), whether OpenGL can draw
     # here (src/opengl_check.cpp), the game picture's size, matrices and read-back (src/frame.cpp), the F1 menu bar
-    # (src/debug.cpp) and its graphics settings (src/graphics_settings.cpp), the pictures between the game's frames
-    # for 60 a second (src/frame_blend.cpp), one picture from a frame's graphics tasks
-    # (src/frame_chain.cpp), a port of its own for each game pad and the pads' rumble (src/pad_ports.cpp), the window
-    # of the developer match (src/dev/match_window.cpp), its Match Inspector (src/dev/match_inspector.cpp) and the boot's
-    # splash screen (src/splash.cpp), which CI compiles here too. PUBLIC: what links fm_window also
-    # gets LibUltraShip and these settings. LibUltraShip keeps its GBI choice private; code that builds display lists
+    # (src/debug.cpp), its graphics settings (src/graphics_settings.cpp) and its log level (src/log_level.cpp), the
+    # pictures between the game's frames for 60 a second (src/frame_blend.cpp), one picture from a frame's graphics
+    # tasks (src/frame_chain.cpp), a port of its own for each game pad and the pads' rumble (src/pad_ports.cpp), the
+    # window of the developer match (src/dev/match_window.cpp), its Match Inspector (src/dev/match_inspector.cpp) and
+    # the boot's splash screen (src/splash.cpp), which CI compiles here too. PUBLIC: what links fm_window also gets
+    # LibUltraShip and these settings. LibUltraShip keeps its GBI choice private; code that builds display lists
     # must use the same one. Its headers include <windows.h> on Windows, whose min and max macros would break std::min
     # and std::max. f3d_o2r: the programs open f3d.o2r, LibUltraShip's shaders, when they start.
     add_library(fm_window STATIC src/context.cpp src/frame.cpp src/opengl_check.cpp src/debug.cpp
-                                 src/graphics_settings.cpp src/frame_blend.cpp src/frame_chain.cpp src/pad_ports.cpp
+                                 src/graphics_settings.cpp src/log_level.cpp src/frame_blend.cpp
+                                 src/frame_chain.cpp src/pad_ports.cpp
                                  src/dev/match_window.cpp src/dev/match_inspector.cpp src/splash.cpp
                                  src/audio/sound_output.cpp)
     target_link_libraries(fm_window PUBLIC libultraship PRIVATE fm_core)
@@ -740,7 +772,8 @@ if(FM_BUILD_HELLO)
             set_tests_properties(first_launch PROPERTIES SKIP_RETURN_CODE 77 TIMEOUT 900)
             foreach(control console-log:the.game.in.its.window..its.console.log.holds sigterm-unhandled:SIGTERM
                             dev-boot:no..SHIP_HOME,.started.from ship-home:the.program.in.a
-                            appimage-unset:the.AppImage.in.a.folder.it.cannot.write.to,.the.ROM.beside.it..found.there)
+                            appimage-unset:the.AppImage.in.a.folder.it.cannot.write.to,.the.ROM.beside.it..found.there
+                            log-level-wrong-name:gLogLevel.3)
                 string(REPLACE ":" ";" control ${control})
                 list(GET control 0 name)
                 list(GET control 1 message)

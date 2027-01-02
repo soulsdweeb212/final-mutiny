@@ -43,18 +43,22 @@ decompilation's baserom.z64, and without $FM_ROM unless it says so.
     with the ROM there (under a name of the player's), it is found there, every file goes into
     ~/.local/share/final-mutiny, the program says so, and nothing is written beside the AppImage or into the current
     folder.
-10 to 15 are skipped where no window can open. At the end the folders are deleted, archives and all: an archive holds
+16. The log level (F1, Debug, Log level) at Warning in the settings file, run after 11: the console log has none of
+    LibUltraShip's info lines that come after the settings are read (the log starts before that), still has the game's
+    own lines, and the settings file keeps the choice.
+10 to 16 are skipped where no window can open. At the end the folders are deleted, archives and all: an archive holds
 the game's data and is never kept.
 
 The folder is given to the program in $SHIP_HOME (but in 13 and 14), which LibUltraShip reads on Linux only, so on
 other systems the test is skipped; it is skipped too (exit code 77) when there is no ROM, as on CI.
 
-Each of 10's console log, 12, 13, 14 and 15 has a control, CONTROL below, which runs that step alone with a fault
+Each of 10's console log, 12, 13, 14, 15 and 16 has a control, CONTROL below, which runs that step alone with a fault
 planted (the function's comment says which); the check must fail it ("FAIL: ...").
 
 Usage: check.py PROGRAM FOLDER ROM [CONTROL]   ($FM_ROM, when it is set, is the ROM instead)
 Adapted from Turnbuckle Dive's tests/first_launch/check.py (MIT, Copyright (c) 2026 soulsdweeb212).
 """
+import json
 import os
 import re
 import shutil
@@ -82,11 +86,14 @@ FLASH_BYTES = 0x20000
 PAGE_BYTES = 0x80
 HEADER_NUMBER = 0x4000
 HEADER_MAGIC = 0x80721
+SETTINGS_FILE = "final-mutiny.cfg.json"
 CONSOLE_LOG = os.path.join("logs", "final-mutiny.log")
 PREVIOUS_CONSOLE_LOG = os.path.join("logs", "final-mutiny-previous.log")
 # Every file the player's game in its window writes, all in its folder.
-PLAYER_FILES = (ARCHIVE, SAVE_FILE, "final-mutiny-errors.log", "final-mutiny.cfg.json", "imgui.ini", CONSOLE_LOG)
+PLAYER_FILES = (ARCHIVE, SAVE_FILE, "final-mutiny-errors.log", SETTINGS_FILE, "imgui.ini", CONSOLE_LOG)
 NOT_WRITABLE = "cannot be written to, so the game keeps its archive, your save, its settings and its logs in"
+LEVEL_WARNING = 3  # spdlog's level "warn" (src/log_level.h)
+LATER_INFO_LINE = "[info] SDL Audio initialized"  # LibUltraShip's, after it has read the settings
 NO_WINDOW = "The game cannot start: there is no screen"
 SPLASH = "The splash screen (F1, Enhancements, Boot)"  # src/dev/dev_boot.c, as the splash starts
 
@@ -268,6 +275,26 @@ def check_previous_console_log(folder, log_before):
           and log.count("Final Mutiny log: version ") == 1)
 
 
+def check_log_level(program, folder, rom, control=None):
+    """16. The log level Warning in the settings file. The control "log-level-wrong-name" writes it under a name that the
+    program does not read, so that LibUltraShip's info lines are in the log: the check must fail."""
+    if control is not None:
+        fresh(folder)
+        run(program, folder, [rom])
+    name = "gLogLevel" if control is None else "gLogLevelWrong"
+    settings = os.path.join(folder, SETTINGS_FILE)
+    with open(settings, "w") as f:
+        json.dump({"CVars": {name: LEVEL_WARNING}}, f)
+    code, _ = run(program, folder, [], window=True)
+    log = read_text(os.path.join(folder, CONSOLE_LOG))
+    with open(settings) as f:
+        kept = json.load(f).get("CVars", {}).get(name)
+    check("gLogLevel 3 in the settings file: none of LibUltraShip's later info lines in the console log, the game's own "
+          "lines in it, and the setting kept",
+          code == 0 and LATER_INFO_LINE not in log and "Status: supported ROM" in log
+          and re.search(r"frame \d+: overlay 1 loaded", log) is not None and kept == LEVEL_WARNING)
+
+
 def check_steam_exit(program, folder, rom, control=None):
     """12. Steam's "Exit game": SIGTERM, which SDL turns into a request to quit. The window closes, the run ends, and
     the save is whole. The control "sigterm-unhandled" asks SDL to leave SIGTERM alone (SDL_NO_SIGNAL_HANDLERS), so
@@ -383,7 +410,8 @@ def check_read_only_appimage(program, folder, rom, control=None):
 
 
 CONTROLS = {"console-log": check_console_log, "sigterm-unhandled": check_steam_exit, "dev-boot": check_other_folder,
-            "ship-home": check_read_only_program, "appimage-unset": check_read_only_appimage}
+            "ship-home": check_read_only_program, "appimage-unset": check_read_only_appimage,
+            "log-level-wrong-name": check_log_level}
 
 
 def written_again(code, out, archive, why):
@@ -490,6 +518,7 @@ def main():
             check("a new version in the same folder: the archive is written again, the save is read and kept",
                   code == 0 and WRITING in out and FROM_ARCHIVE in out and f"save: read {save}" in out and kept)
             check_previous_console_log(folder, log_before)
+            check_log_level(program, folder, rom)
 
             check_steam_exit(program, folder, rom)
             check_other_folder(program, folder, rom)
@@ -505,8 +534,8 @@ def main():
     print("PASS: the player's launch writes the game's archive once, starts from it after, writes it again when it "
           "cannot be used or a new version needs it, stops when its folder cannot be written, keeps every file in its "
           "folder (beside the program, or ~/.local/share/final-mutiny when that cannot be written), writes what it "
-          "prints to its console log, finds the ROM beside the AppImage, and keeps its save across versions and "
-          "Steam's SIGTERM")
+          "prints to its console log at the log level of its settings, finds the ROM beside the AppImage, and keeps "
+          "its save across versions and Steam's SIGTERM")
     return 0
 
 

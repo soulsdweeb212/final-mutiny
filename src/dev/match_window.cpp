@@ -51,6 +51,10 @@
 // A program gives the window a function that adds its own windows (MatchWindowOptions.add_windows), which F1's
 // Enhancements menu then lists: final-mutiny's Sound Player (src/dev/sound_player.h).
 //
+// ---- Reset ----
+// F1's Reset, Ctrl+R and the console's "reset" ask for a Reset (src/restart.h) and close the window, as Quit does. The
+// run then ends as after Quit, with the save, the settings and the logs written, and main starts the program again.
+//
 // ---- The controllers ----
 // LibUltraShip's control deck reads the keyboard and the game pads, each pad on a port of its own (src/pad_ports.h).
 // The game's Rumble Pak motors (src/game_sdk.c) start and stop the rumble of the pad on the controller's port. While
@@ -66,6 +70,11 @@
 #include <cstring>
 #include <string>
 #include <vector>
+
+#ifdef _WIN32
+#define WIN32_LEAN_AND_MEAN
+#include <windows.h> // AllowSetForegroundWindow
+#endif
 
 #include <SDL3/SDL.h>
 #include <imgui.h>
@@ -85,7 +94,9 @@
 #include "libultraship/controller/controldeck/ControlDeck.h"
 #include "libultraship/libultraship.h"
 #include "libultraship/window/gui/InputEditorWindow.h"
+#include "log_level.h"
 #include "pad_ports.h"
+#include "restart.h"
 #include "ship/core/Context.h"
 #include "ship/debug/Console.h"
 #include "splash.h"
@@ -223,6 +234,31 @@ void DrawEnhancements() {
     }
     ImGui::TextDisabled("From the next start");
     ImGui::EndMenu();
+}
+
+void RequestReset() {
+    restart_ask();
+#ifdef _WIN32
+    // Windows lets a new program's window come to the front only when the program in front allows it.
+    AllowSetForegroundWindow(ASFW_ANY);
+#endif
+    sWindow->lus.window->Close();
+}
+
+int32_t ResetCommand(std::shared_ptr<Ship::Console>, std::vector<std::string>, std::string*) {
+    RequestReset();
+    return 0;
+}
+
+// LibUltraShip sends Ctrl+R to the console as "reset" (Gui::DrawMenu), so Ctrl+R resets too.
+void AddResetCommand(const fm::LibUltraShip& lus) {
+    auto console = lus.ctx->GetChildren().GetFirst<Ship::Console>();
+
+    if (console == nullptr) {
+        return;
+    }
+    console->AddCommand("reset",
+                        { ResetCommand, "Start the game again from its boot, as the F1 menu's Reset does", {} });
 }
 
 // Whether a button of the window's controllers is down, for the splash.
@@ -393,7 +429,9 @@ extern "C" int match_window_open(const MatchWindowOptions* options) {
     if (options->add_windows != nullptr) {
         options->add_windows(&enhancements);
     }
-    fm::AddDebugMenu(lus.window, debugWindows, { inputEditor }, {}, DrawSettings, enhancements.names, drawEnhancements);
+    AddResetCommand(lus);
+    fm::AddDebugMenu(lus.window, debugWindows, { inputEditor }, RequestReset, DrawSettings, enhancements.names,
+                     drawEnhancements, fm::DrawLogLevel);
     game_sdk_set_rumble(RumblePad);
     ChooseVsync();
     return 1;
@@ -599,4 +637,10 @@ extern "C" void match_window_close(void) {
     fm::StopLibUltraShip(&sWindow->lus);
     delete sWindow;
     sWindow = nullptr;
+#ifdef _WIN32
+    // The program then waits for its new start (src/restart.c), and a window left open would stand beside the new one.
+    if (restart_asked()) {
+        fm::CloseWindowLeftOpen();
+    }
+#endif
 }
