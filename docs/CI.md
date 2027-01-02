@@ -214,10 +214,10 @@ ctest --test-dir build/no-rom
 To draw on the CPU as CI's Linux runner does, with no sound device, start hello as
 `GALLIUM_DRIVER=llvmpipe SDL_AUDIO_DRIVER=dummy ./hello --check --frames 30`.
 
-**Windows**: install Visual Studio 2022 with the "Desktop development with C++" workload and, among that workload's
+**Windows**: install Visual Studio 2026 or 2022 with the "Desktop development with C++" workload and, among that workload's
 optional parts, "C++ Clang Compiler for Windows" (that is clang-cl); Git for Windows; and Python 3, for builds with the
 game's code. A Windows build needs its own clone on the Windows side: a copy inside WSL cannot be built from Windows.
-Open the "x64 Native Tools Command Prompt for VS 2022" (Start menu, Visual Studio 2022 folder; it sets up the 64-bit
+Open Visual Studio's "x64 Native Tools Command Prompt" (Start menu, Visual Studio's folder; it sets up the 64-bit
 tools, which the "Developer PowerShell" does not) and run:
 
 ```

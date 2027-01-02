@@ -64,8 +64,8 @@ the file into `.z64` order in memory, then checks the checksum.
 
 ## Building (Linux, or WSL on Windows)
 
-These steps build in Linux. To build natively on Windows, with Visual Studio 2022, see
-[Building on Windows](#building-on-windows-visual-studio-2022) below.
+These steps build in Linux. To build natively on Windows, with Visual Studio 2026 or 2022, see
+[Building on Windows](#building-on-windows-visual-studio) below.
 
 These steps were written on Ubuntu 24.04. The first build needs an internet connection: it downloads SDL3 and a few
 small libraries that LibUltraShip uses, at fixed versions.
@@ -324,7 +324,7 @@ A *preset* is a named set of build settings, kept in `CMakePresets.json`. Each o
 | `debug` | No optimisation and full debug information. Use this one while working on the code. |
 | `relwithdebinfo` | Optimised and still debuggable. |
 | `asan` | `debug` with AddressSanitizer and UndefinedBehaviorSanitizer, which report memory errors and undefined behaviour as the program runs. |
-| `windows-debug`, `windows-relwithdebinfo` | Only on Windows, compiled with clang-cl, with the whole game when the decompilation is beside the repository ([Building on Windows](#building-on-windows-visual-studio-2022)). CI and the releases build `windows-relwithdebinfo`. |
+| `windows-debug`, `windows-relwithdebinfo` | Only on Windows, compiled with clang-cl, with the whole game when the decompilation is beside the repository ([Building on Windows](#building-on-windows-visual-studio)). CI and the releases build `windows-relwithdebinfo`. |
 
 ### Debugging in an editor
 
@@ -349,12 +349,14 @@ Ctrl+Shift+B builds. The same three views and the pixel test are in the Run and 
 them under the debugger with breakpoints in the game's functions. These entries need no choice in CMake Tools. The tests
 of the game's code and the views need the decompilation and its `baserom.z64` in place, as above.
 
-**Visual Studio 2022, building in WSL**: install the "Linux and embedded development with C++" workload, run
+**Visual Studio, building in WSL**: install the "Linux and embedded development with C++" workload, run
 `sudo apt install rsync zip` in WSL as well (Visual Studio copies files with them), open the `final-mutiny` folder, and
 pick the WSL target in the toolbar. Visual Studio uses the same presets, and debugs with gdb inside WSL. To build and
 debug the Windows program itself, see the next section.
 
-## Building on Windows (Visual Studio 2022)
+## Building on Windows (Visual Studio)
+
+Visual Studio 2026 and 2022 both build it; CI and the releases use 2022.
 
 The Windows program is built by clang-cl, the Clang that comes with Visual Studio: the game's C needs GNU C and Clang's
 options, which Visual Studio's own compiler (cl) does not take. clang-cl uses Visual Studio's libraries, linker and
@@ -388,7 +390,7 @@ writes `nomercy.o2r` there, or give the ROM's path as the program's first argume
 final-mutiny.exe, `"args": [ "C:\\path\\to\\your.z64" ]`). Breakpoints in the decompilation's files (`source\src\...`)
 work as in the port's own.
 
-**From a command prompt**, the same build and the tests, in the "x64 Native Tools Command Prompt for VS 2022":
+**From a command prompt**, the same build and the tests, in Visual Studio's "x64 Native Tools Command Prompt" (Start menu):
 
 ```
 cd C:\src\final-mutiny
@@ -397,7 +399,11 @@ cmake --build --preset windows-debug
 ctest --preset windows-debug
 ```
 
-Set `FM_ROM` to your ROM's path first (`set FM_ROM=C:\path\to\your.z64`) to run the tests that need it.
+After changing to another Visual Studio, configure once with `cmake --fresh --preset windows-debug`: the build folder
+still names the old one's tools.
+
+Set `FM_ROM` to your ROM's path first (`set FM_ROM=C:\path\to\your.z64`) to run the tests that need it. Unplug game pads for
+the tests, or hide them with `set SDL_GAMECONTROLLER_IGNORE_DEVICES_EXCEPT=0x0000/0x0000`: the window tests read them.
 
 ## Continuous integration
 

@@ -58,7 +58,7 @@
         {
             "name": "windows-base",
             "hidden": true,
-            "description": "clang-cl (Clang with Visual Studio's options and linker) for 64-bit Windows; run from the x64 Native Tools Command Prompt for VS 2022 or from Visual Studio",
+            "description": "clang-cl (Clang with Visual Studio's options and linker) for 64-bit Windows; run from Visual Studio's x64 Native Tools Command Prompt or from Visual Studio",
             "generator": "Ninja",
             "binaryDir": "${sourceDir}/build/${presetName}",
             "condition": {

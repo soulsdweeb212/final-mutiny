@@ -950,7 +950,7 @@ Turnbuckle Dive's way):
    - Linux (the AppImage, the Deck, a terminal, a test's pipe): stdout and stderr write both to where they went and to
      the file (a tee), so a terminal and a pipe see what they saw before.
    - Windows, a console (a double-click, which opens the program's console window beside the game as in v0.0.1; a
-     terminal; Visual Studio 2022): `final-mutiny.exe` is a console program in every build. stdout and stderr go into
+     terminal; Visual Studio): `final-mutiny.exe` is a console program in every build. stdout and stderr go into
      a pipe, and a thread of the log's copies what comes out of it to the file and to the console, so the console shows
      the lines as they are printed. A crash report first stops the thread and copies what is still in the pipe into
      the file, so the lines printed before the crash come before the report; then it writes the report to the error

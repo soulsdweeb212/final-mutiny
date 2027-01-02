@@ -702,7 +702,7 @@ if(FM_BUILD_HELLO)
     # at once if it is the one in use.
     if(MSVC AND NOT CMAKE_SIZEOF_VOID_P EQUAL 8)
         message(FATAL_ERROR "This is Visual Studio's 32-bit compiler. Delete the build folder, open the "
-                            "\"x64 Native Tools Command Prompt for VS 2022\" and configure again.")
+                            "\"x64 Native Tools Command Prompt\" of Visual Studio and configure again.")
     endif()
     include(cmake/libultraship.cmake)
 
