@@ -1,13 +1,15 @@
 /* The names and entrance songs of the game's wrestlers (src/dev/roster.h).
  *
- * The game keeps them in three places, looked at in this order:
- * - the ROM: each row of D_80047124 has a record for each of the wrestler's costumes, with the number of his entrance
- *   song and the number of his texts in resource 2. The built-in wrestlers are read from there alone, so a name or a
- *   song that the player has given one of them in the game's editor is not seen;
+ * The game keeps them in three places. roster_wrestler looks at them in this order, as the game's own func_8000A830
+ * does with the first two:
  * - the costume table, which the menus keep on the game's heap: every wrestler's records as the save has them, the
- *   created ones' too (func_8000B4B8 says where a record is);
- * - the entrants' records, which the menus write for a match (func_8000BAD8) and which are there when the costume table
- *   is not. */
+ *   created and the edited ones' too (func_8000B4B8 says where a record is). The menus fill rows 1 to 0x53 from the ROM
+ *   (func_8000B9B0) and then from the save (func_800E347C_ovl1) before their first picture. Until then the table's names
+ *   are empty on the PC, whose heap hands out cleared blocks (src/game_heap.c);
+ * - the entrants' records, which the menus copy from it for a match (func_8000BAD8) and which are there when the costume
+ *   table is not;
+ * - the ROM, for the built-in wrestlers: each row of D_80047124 has a record for each of the wrestler's costumes, with
+ *   the number of his entrance song and the number of his texts in resource 2. roster_built_in reads only this. */
 #include "dev/roster.h"
 
 #include <stddef.h>
@@ -246,12 +248,12 @@ static const uint8_t *costume_record(int32_t row, int32_t costume) {
     return table + ((row - first_row) * ROSTER_COSTUMES + costume) * COSTUME_RECORD_SIZE;
 }
 
-/* The next two return 0 when the record has no name. */
+/* The next two return 0 when the record has neither a name nor a short one. */
 
 static int read_costume_table(int32_t row, RosterWrestler *out) {
     const uint8_t *record = costume_record(row, out->costume);
 
-    if (record == NULL || record[COSTUME_RECORD_NAME] == 0) {
+    if (record == NULL || (record[COSTUME_RECORD_NAME] == 0 && record[COSTUME_RECORD_SHORT_NAME] == 0)) {
         return 0;
     }
     copy_text(out->name, sizeof(out->name), record + COSTUME_RECORD_NAME, ROSTER_NAME_SIZE);
@@ -274,7 +276,7 @@ static int read_entrant(RosterWrestler *out) {
         return 0;
     }
     record = D_80097FE0 + i * ENTRANT_RECORD_SIZE;
-    if (record[ENTRANT_NAME] == 0) {
+    if (record[ENTRANT_NAME] == 0 && record[ENTRANT_SHORT_NAME] == 0) {
         return 0;
     }
     copy_text(out->name, sizeof(out->name), record + ENTRANT_NAME, ROSTER_NAME_SIZE);
@@ -296,8 +298,11 @@ int roster_wrestler(int32_t wrestler_id, int32_t costume, RosterWrestler *out) {
     if (row == 0) {
         return 0;
     }
-    if (row <= ROSTER_LAST_BUILT_IN) {
-        return roster_built_in(row, known_costume, out);
+    if (read_costume_table(row, out) || read_entrant(out)) {
+        return 1;
     }
-    return read_costume_table(row, out) || read_entrant(out);
+    if (row > ROSTER_LAST_BUILT_IN) {
+        return 0;
+    }
+    return roster_built_in(row, known_costume, out);
 }

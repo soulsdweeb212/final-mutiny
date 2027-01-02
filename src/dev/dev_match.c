@@ -163,6 +163,7 @@ static const char *const kFaults[] = {
     "one-core", /* a program with a window keeps to one processor core, as one without */
     "hold",     /* DevMatchOptions.hold holds the game outside the window's code */
     "reset-no-restart", /* a Reset starts nothing (src/main.c) */
+    "anim-hook", /* the Player Console hears of no animation that the game starts */
 };
 
 /* Whether the run makes this mistake. */
@@ -847,6 +848,9 @@ int dev_match_run(const Rom *rom, const DevMatchOptions *options) {
             return 1;
         }
     }
+    if (fault("anim-hook")) {
+        game_sdk_plant_anim_hook_fault();
+    }
     rom_attach(rom);
     game_vars_use_functions(game_var_functions, game_var_function_count);
     game_vars_load_main();
@@ -865,6 +869,7 @@ int dev_match_run(const Rom *rom, const DevMatchOptions *options) {
         window.full_speed = options->full_speed;
         window.pictures = options->capture != NULL;
         window.read_men = man_records_read;
+        window.players = &man_events;
         window.boot_menu = 0; /* the developer match has no boot */
         window.read_scene = frame_scene_read;
         window.forced_frame_rate = (int)options->frame_rate;

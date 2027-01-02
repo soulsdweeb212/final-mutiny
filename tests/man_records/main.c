@@ -1,51 +1,28 @@
 /* man_records: the Match Inspector's reader of the game's men (src/dev/man_records.c), on records of the test's own.
- * The test defines the game's variables that the reader reads and the two port functions it calls, and writes each
- * value at its N64 offset byte by byte, without src/dev/man_record.h, so that a field the record type puts in the wrong
- * place shows here. It checks:
+ * The game's variables that the reader reads and the functions it calls are the test's (tests/man_records/fake_game.h).
+ * The test writes each value at its N64 offset byte by byte, without src/dev/man_record.h, so that a field the record
+ * type puts in the wrong place shows here. It checks:
  *
  * - in a match (overlay 4 loaded), every field of each of the four men and the match's values;
+ * - a man's costume is the one that his model has, and not known while the model is another wrestler's; his name is the
+ *   short one that the roster has for him in that costume, or the long one when there is no short one;
  * - outside a match, where the records still hold the last match's values, every place is empty and only the game's
  *   frame is given;
  * - the names of a known state and of one that is not identified.
  *
  * man_records FAULT plants a fault in the test's records, which the test must report:
- *     shifted  man 2's health is written two bytes too far on
- *     stale    the overlay that the test says is not the match is the match after all */
+ *     shifted        man 2's health is written two bytes too far on
+ *     wrong-costume  man 0's model is in costume 1, where the test expects 0
+ *     stale          the overlay that the test says is not the match is the match after all */
 #include <stdint.h>
 #include <stdio.h>
 #include <string.h>
 
 #include "dev/man_records.h"
-#include "game.h"
-#include "overlay.h"
+#include "fake_game.h"
 
-#define MAN_SIZE 0x358
-#define MATCH_SLOT 1
-#define MATCH_OVERLAY 4
-#define MENUS_OVERLAY 1
-
-uint8_t D_80159990[INSPECTOR_MEN * MAN_SIZE];
-uint32_t D_80144CAC;
-int32_t D_801591FC;
-uint32_t D_80053780;
-int16_t D_80158F10;
-uint8_t D_80097EC0[0x100];
-int32_t D_80159628;
-int16_t D_80151EDC;
-int16_t D_80151EDE;
-
-static int32_t g_overlay;
-static uint32_t g_frame;
 static const char *g_fault = "";
 static int g_failed;
-
-int32_t port_loaded_overlay(int32_t slot) {
-    return slot == MATCH_SLOT ? g_overlay : 0;
-}
-
-uint32_t port_frame(void) {
-    return g_frame;
-}
 
 static int fault(const char *name) {
     return strcmp(g_fault, name) == 0;
@@ -63,22 +40,6 @@ static void check_man(int ok, int man, const char *field) {
 
     snprintf(what, sizeof(what), "man %d's %s", man, field);
     check(ok, what);
-}
-
-static void put(int man, uint32_t offset, const void *value, size_t size) {
-    memcpy(D_80159990 + man * MAN_SIZE + offset, value, size);
-}
-
-static void put16(int man, uint32_t offset, int16_t value) {
-    put(man, offset, &value, sizeof(value));
-}
-
-static void put32(int man, uint32_t offset, int32_t value) {
-    put(man, offset, &value, sizeof(value));
-}
-
-static void put_float(int man, uint32_t offset, float value) {
-    put(man, offset, &value, sizeof(value));
 }
 
 /* Man i's values: each one differs from man to man and from field to field. */
@@ -102,8 +63,9 @@ static void fill_man(int i) {
     put16(i, health, (int16_t)(200 + i)); /* after the upper limit, so that the shifted one overwrites it */
     put16(i, 0xAE, (int16_t)(80 + i));
     put16(i, 0xB0, (int16_t)(90 + i));
-    D_80159990[i * MAN_SIZE + 0xE9] = (uint8_t)(0x10 | (i == 1 ? 0x08 : 0));
-    D_80159990[i * MAN_SIZE + 0xEE] = (uint8_t)(i == 3 ? 0x04 : 0);
+    put8(i, 0xE9, (uint8_t)(0x10 | (i == 1 ? 0x08 : 0)));
+    put8(i, 0xEE, (uint8_t)(i == 3 ? 0x04 : 0));
+    put8(i, 0x2EC, (uint8_t)(200 + i));
     put_float(i, 0xFC, 1.5f + i);
     put_float(i, 0x100, 90.0f);
     put_float(i, 0x104, -2.5f - i);
@@ -112,6 +74,17 @@ static void fill_man(int i) {
     for (part = 0; part < INSPECTOR_BODY_VALUES; part++) {
         put_float(i, 0x2C4 + 4 * part, 50.0f - part - i);
     }
+    D_8016B920[i] = (int16_t)(100 + i);
+    D_8015961C[i] = (int16_t)i;
+}
+
+/* The costume, and the name that the roster makes up for it. */
+static void check_man_name(const InspectorMan *man, int i, int costume, char kind) {
+    char name[INSPECTOR_NAME_SIZE];
+
+    fake_name(name, kind, man->wrestler_id, costume);
+    check_man(man->costume == costume, i, "costume");
+    check_man(strcmp(man->name, name) == 0, i, "name");
 }
 
 static void check_man_values(const InspectorMan *man, int i) {
@@ -130,6 +103,9 @@ static void check_man_values(const InspectorMan *man, int i) {
     check_man(man->anim_frames_left == 60 + i, i, "animation's frames left");
     check_man(man->anim_frame == 70 + i, i, "animation's frame");
     check_man(man->anim_id == 0x2E70 + i, i, "animation");
+    check_man(man->anim_length == 200 + i, i, "animation's length");
+    check_man(man->record == D_80159990 + i * MAN_SIZE, i, "record's address");
+    check_man_name(man, i, i, 'S');
     check_man(man->health == 200 + i, i, "health");
     check_man(man->health_max == 250 + i, i, "health's upper limit");
     check_man(man->spirit == 80 + i, i, "spirit");
@@ -164,8 +140,8 @@ static void check_in_match(void) {
     int i;
     int read;
 
-    g_overlay = MATCH_OVERLAY;
-    g_frame = 777;
+    fake_overlay = MATCH_OVERLAY;
+    fake_frame = 777;
     read = man_records_read(men, &match);
     check(read == 1 && match.in_match == 1, "in a match the reader says so");
     check(match.game_frame == 777 && match.match_frame == 1234, "the frames");
@@ -179,6 +155,26 @@ static void check_in_match(void) {
     check(men[3].state_name == NULL, "state 0x54 has no name");
 }
 
+/* Men with a name or a costume that is not as usual. */
+static void check_odd_men(void) {
+    InspectorMan men[INSPECTOR_MEN];
+    InspectorMatch match;
+
+    put16(0, 0xA0, NO_SHORT_NAME_ID);
+    D_8016B920[0] = NO_SHORT_NAME_ID;
+    put16(1, 0xA0, NAMELESS_ID);
+    D_8016B920[1] = NAMELESS_ID;
+    D_8016B920[2] = 50; /* the model of the man whom man 2 takes the place of */
+    put16(3, 0xA0, INSPECTOR_NO_MAN);
+    D_8016B920[3] = INSPECTOR_NO_MAN;
+    fake_overlay = MATCH_OVERLAY;
+    man_records_read(men, &match);
+    check_man_name(&men[0], 0, 0, 'L');
+    check(men[1].name[0] == '\0' && men[1].costume == 1, "a man whom the roster does not know has no name");
+    check_man_name(&men[2], 2, INSPECTOR_NO_COSTUME, 'S');
+    check(men[3].name[0] == '\0', "an empty place has no name");
+}
+
 static void check_outside_match(void) {
     InspectorMan men[INSPECTOR_MEN];
     InspectorMatch match;
@@ -186,11 +182,12 @@ static void check_outside_match(void) {
     int i;
     int read;
 
-    g_overlay = fault("stale") ? MATCH_OVERLAY : MENUS_OVERLAY;
-    g_frame = 888;
+    fake_overlay = fault("stale") ? MATCH_OVERLAY : MENUS_OVERLAY;
+    fake_frame = 888;
     read = man_records_read(men, &match);
     for (i = 0; i < INSPECTOR_MEN; i++) {
-        empty &= men[i].wrestler_id == INSPECTOR_NO_MAN && men[i].health == 0;
+        empty &= men[i].wrestler_id == INSPECTOR_NO_MAN && men[i].health == 0 && men[i].name[0] == '\0' &&
+                 men[i].costume == INSPECTOR_NO_COSTUME;
     }
     check(read == 0 && match.in_match == 0 && empty, "outside a match every place is empty");
     check(match.game_frame == 888 && match.match_frame == 0 && match.seed == 0, "outside a match only the frame");
@@ -203,9 +200,13 @@ int main(int argc, char **argv) {
     for (i = 0; i < INSPECTOR_MEN; i++) {
         fill_man(i);
     }
+    if (fault("wrong-costume")) {
+        D_8015961C[0] = 1;
+    }
     fill_match();
     check_in_match();
     check_outside_match();
+    check_odd_men();
     printf("%s\n", g_failed ? "man_records: FAILED" : "man_records: passed");
     return g_failed;
 }

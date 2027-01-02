@@ -700,6 +700,7 @@ static int open_all(const DevBootOptions *options) {
         window.full_speed = options->full_speed;
         window.pictures = options->capture != NULL || options->splash_picture != NULL;
         window.read_men = man_records_read;
+        window.players = &man_events;
         window.boot_menu = 1;
         window.add_windows = sound_player_add_windows;
         window.read_scene = frame_scene_read;

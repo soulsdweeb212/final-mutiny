@@ -100,6 +100,17 @@ void CycleSlowMotion() {
     }
 }
 
+// "NAME (0x001)", or the id alone for a man whom nothing names.
+std::string WrestlerText(const InspectorMan& man) {
+    char id[16];
+
+    std::snprintf(id, sizeof(id), "0x%03X", static_cast<unsigned>(man.wrestler_id) & 0xFFFF);
+    if (man.name[0] == '\0') {
+        return id;
+    }
+    return std::string(man.name) + " (" + id + ")";
+}
+
 std::string RoleText(const InspectorMan& man) {
     std::string text = (man.role & INSPECTOR_ROLE_COMPUTER) != 0 ? "computer" : "player";
 
@@ -235,7 +246,14 @@ class MatchInspector : public Ship::GuiWindow {
             ImGui::TableNextColumn();
             ImGui::TextColored(kManColour[index], "man %d", index);
         }
-        Row("wrestler", men, [](const InspectorMan& man) { ImGui::Text("%d", man.wrestler_id); });
+        Row("wrestler", men, [](const InspectorMan& man) { ImGui::TextWrapped("%s", WrestlerText(man).c_str()); });
+        Row("costume", men, [](const InspectorMan& man) {
+            if (man.costume == INSPECTOR_NO_COSTUME) {
+                ImGui::TextUnformatted("?");
+            } else {
+                ImGui::Text("%d", man.costume);
+            }
+        });
         Row("plays", men, [](const InspectorMan& man) { ImGui::TextUnformatted(RoleText(man).c_str()); });
         Row("state", men, [](const InspectorMan& man) {
             const char* name = man.state_name != nullptr ? man.state_name : "";

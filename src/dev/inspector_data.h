@@ -1,9 +1,11 @@
-/* What the Match Inspector (src/dev/match_inspector.h) shows of the game: the four men and the match, as plain values.
+/* What the Match Inspector (src/dev/match_inspector.h) and the Player Console (src/dev/player_console.h) show of the
+ * game: the four men and the match, as plain values, and what happens to the men.
  * The window's code (fm_window) is built without the game's code, so it never reads the game itself: the programs that
- * have the game give it a reader (MatchWindowOptions.read_men, src/dev/man_records.h). C and C++. */
+ * have the game give it a reader (MatchWindowOptions.read_men and .players, src/dev/man_records.h). C and C++. */
 #ifndef FM_INSPECTOR_DATA_H
 #define FM_INSPECTOR_DATA_H
 
+#include <stddef.h>
 #include <stdint.h>
 
 #ifdef __cplusplus
@@ -13,6 +15,8 @@ extern "C" {
 #define INSPECTOR_MEN 4
 #define INSPECTOR_BODY_VALUES 5
 #define INSPECTOR_NO_MAN (-1) /* InspectorMan.wrestler_id of a place without a man */
+#define INSPECTOR_NO_COSTUME (-1) /* InspectorMan.costume while it is not known */
+#define INSPECTOR_NAME_SIZE 0x15
 
 /* InspectorMan.role */
 #define INSPECTOR_ROLE_MANAGER 0x02 /* a manager or a run-in */
@@ -31,6 +35,9 @@ extern "C" {
 /* One man, from his record (src/dev/man_record.h says where each value comes from). */
 typedef struct {
     int16_t wrestler_id;    /* INSPECTOR_NO_MAN for an empty place */
+    int16_t costume;        /* 0 to 3, or INSPECTOR_NO_COSTUME */
+    /* The game's short name for him, or the long one when he has no short one; "" when nothing names him. */
+    char name[INSPECTOR_NAME_SIZE];
     int16_t number;         /* 0 to 3 */
     uint8_t role;           /* INSPECTOR_ROLE_* bits */
     int32_t state;
@@ -39,6 +46,7 @@ typedef struct {
     int16_t anim_id;
     int16_t anim_frame;
     int16_t anim_frames_left;
+    uint8_t anim_length;    /* the animation's frames */
     float x;
     float y;
     float z;
@@ -55,6 +63,7 @@ typedef struct {
     int32_t second_attacker; /* (inferred) */
     float distance;         /* to the opponent */
     float body[INSPECTOR_BODY_VALUES];
+    const void *record;     /* his record in the PC's memory, for a debugger; never read through this */
 } InspectorMan;
 
 /* The match around them. */
@@ -74,6 +83,43 @@ typedef struct {
 
 /* Fills men and match. Returns 1 in a match, else 0. */
 typedef int (*InspectorReadMen)(InspectorMan men[INSPECTOR_MEN], InspectorMatch *match);
+
+/* What can happen to a man, for the Player Console's log. */
+typedef enum InspectorEventKind {
+    INSPECTOR_EVENT_ANIM,           /* the game started an animation on him (func_8012F848) */
+    INSPECTOR_EVENT_ANIM_DIRECT,    /* his animation is another one at a frame's end, without such a start */
+    INSPECTOR_EVENT_ANIM_ELSEWHERE, /* a start with his number, on a record that is not his */
+    INSPECTOR_EVENT_PLACE           /* he came into the ring or onto the apron, or left them */
+} InspectorEventKind;
+
+/* InspectorEvent.previous of an animation that the game starts again while it is the man's already, or of one before
+ * which none was known. */
+#define INSPECTOR_ANIM_RESTARTED (-1)
+
+typedef struct {
+    uint32_t match_frame;   /* InspectorMatch.match_frame when it happened */
+    InspectorEventKind kind;
+    int slot;               /* the man's number, 0 to 3 */
+    int16_t wrestler_id;    /* INSPECTOR_NO_MAN for INSPECTOR_EVENT_ANIM_ELSEWHERE, as his place is 0 then */
+    int32_t value;          /* the new animation, or the new INSPECTOR_PLACE_RING and _APRON bits */
+    int32_t previous;       /* the one before */
+    int32_t blend;          /* of an animation's start: how the game blends it in (inferred) */
+    float x;
+    float y;
+    float z;
+} InspectorEvent;
+
+/* The Player Console's way to what happens to the men. */
+typedef struct {
+    /* Starts listening to the game. */
+    void (*listen)(void);
+    /* Call it once at each frame's end, while the game stands still: notes what no one tells of, the changes of a
+     * man's place and of an animation that the game did not start with its own function. */
+    void (*frame)(void);
+    /* Moves the events since the last call, at most most of them, into events, the oldest first, and returns how many.
+     * *lost is how many were lost before them, because more came than are kept. */
+    size_t (*take)(InspectorEvent *events, size_t most, uint32_t *lost);
+} InspectorPlayers;
 
 #ifdef __cplusplus
 }

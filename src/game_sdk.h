@@ -142,6 +142,16 @@ int32_t game_sdk_song_asked(void);
  * in Turnbuckle Dive's hold, which No Mercy's layered menu songs break. */
 void game_sdk_plant_song_hold_fault(void);
 
+/* ---- The game's animations ----
+ * Who hears of each animation that the game starts on a man of the match (port_anim_started in src/game.h, which the
+ * game's func_8012F848 calls): the man's number, 0 to 3, the new and the previous animation (-1: cleared before, as the
+ * game does to start the same one again) and the blend. NULL, the default, hears nothing. The hook runs on the game's
+ * thread in the middle of its frame, so it may only take notes. The Player Console sets it (src/dev/man_records.h).
+ * Adapted from Turnbuckle Dive's src/game_sdk.h (MIT, Copyright (c) 2026 soulsdweeb212). */
+void game_sdk_set_anim_hook(void (*hook)(int slot, int anim, int previous, int blend));
+/* For the tests (final-mutiny-match --fault anim-hook): the hook hears nothing. */
+void game_sdk_plant_anim_hook_fault(void);
+
 /* ---- The save file (src/game_saves.c) ----
  * The cartridge's 128 KiB flash chip kept in one file: the chip's bytes in the N64's order, as the game writes them.
  * A program that wants one calls game_saves_use_file before the game runs, and game_saves_flush at each frame's end

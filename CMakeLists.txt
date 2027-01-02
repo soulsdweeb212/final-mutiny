@@ -434,6 +434,7 @@ if(BUILD_TESTING)
     fm_control(game_sdk unheld "FAIL: a hold stops the motors")
     fm_control(game_sdk songs-free "FAIL: a screen's request waits while the songs are held")
     fm_control(game_sdk song-hold "FAIL: a screen's request waits while the songs are held")
+    fm_control(game_sdk anim-hook "FAIL: the hook hears of the animation")
     fm_control(sound_bank flip "FAIL: the checksum of the decoded samples")
     fm_control(sound_bank tune "FAIL: the tunes")
     fm_control(sound_synth no-loop "FAIL: loop")
@@ -481,14 +482,22 @@ if(BUILD_TESTING)
     fm_control(retrace_clock not-slow "FAIL: 30 retraces a second in slow motion 2: 60")
 
     # The Match Inspector's reader of the game's men (tests/man_records/main.c says what it checks), on records of the
-    # test's own: it is compiled alone, with the game's variables and the two port functions it calls given by the test.
-    # Each control plants a fault in the test's records, which the test must report.
-    add_executable(man_records tests/man_records/main.c src/dev/man_records.c)
+    # test's own: it is compiled alone, with the game's variables and the functions it calls given by the test
+    # (tests/man_records/fake_game.c). Each control plants a fault in the test's records, which the test must report.
+    add_executable(man_records tests/man_records/main.c tests/man_records/fake_game.c src/dev/man_records.c)
     target_include_directories(man_records PRIVATE src)
     fm_strict(man_records)
     add_test(NAME man_records COMMAND man_records)
     fm_control(man_records shifted "FAIL: man 2's health")
     fm_control(man_records stale "FAIL: outside a match every place is empty")
+    fm_control(man_records wrong-costume "FAIL: man 0's name")
+    # What the Player Console hears of the men (tests/man_events/main.c says what it checks), built in the same way.
+    add_executable(man_events tests/man_events/main.c tests/man_records/fake_game.c src/dev/man_records.c)
+    target_include_directories(man_events PRIVATE src tests/man_records)
+    fm_strict(man_events)
+    add_test(NAME man_events COMMAND man_events)
+    fm_control(man_events previous "FAIL: man 1's animation start")
+    fm_control(man_events stale "FAIL: outside a match nothing is logged")
 
     # The capture of single frames (tests/frame_capture/main.c says what it checks) on display lists of the test's own,
     # into a folder of the build folder: a list that is whole, the control, and broken ones that it must refuse. It
@@ -674,6 +683,7 @@ if(BUILD_TESTING)
         add_test(NAME roster COMMAND test_roster)
         set_tests_properties(roster PROPERTIES SKIP_RETURN_CODE 77)
         foreach(control "shifted|the names' checksum"
+                        "rom-first|a renamed wrestler has his new name"
                         "entrant-zero|a wrestler who is not an entrant took entrant 0's name")
             string(REPLACE "|" ";" control "${control}")
             list(GET control 0 name)
@@ -738,7 +748,8 @@ if(FM_BUILD_HELLO)
     # pictures between the game's frames for 60 a second (src/frame_blend.cpp), one picture from a frame's graphics
     # tasks (src/frame_chain.cpp), a port of its own for each game pad and the pads' rumble (src/pad_ports.cpp), the
     # window of the developer match (src/dev/match_window.cpp), its Match Inspector (src/dev/match_inspector.cpp), its
-    # Sound Test (src/dev/sound_test.cpp) and the boot's splash screen (src/splash.cpp), which CI compiles here too.
+    # Player Console (src/dev/player_console.cpp), its Sound Test (src/dev/sound_test.cpp) and the boot's splash screen
+    # (src/splash.cpp), which CI compiles here too.
     # PUBLIC: what links fm_window also gets LibUltraShip and these settings. LibUltraShip keeps its GBI choice private;
     # code that builds display lists must use the same one. Its headers include <windows.h> on Windows, whose min and
     # max macros would break std::min and std::max. f3d_o2r: the programs open f3d.o2r, LibUltraShip's shaders, when they
@@ -746,7 +757,8 @@ if(FM_BUILD_HELLO)
     add_library(fm_window STATIC src/context.cpp src/frame.cpp src/opengl_check.cpp src/debug.cpp
                                  src/graphics_settings.cpp src/log_level.cpp src/frame_blend.cpp
                                  src/frame_chain.cpp src/pad_ports.cpp
-                                 src/dev/match_window.cpp src/dev/match_inspector.cpp src/dev/sound_test.cpp
+                                 src/dev/match_window.cpp src/dev/match_inspector.cpp
+                                 src/dev/player_console.cpp src/dev/sound_test.cpp
                                  src/splash.cpp
                                  src/audio/sound_output.cpp)
     target_link_libraries(fm_window PUBLIC libultraship PRIVATE fm_core)

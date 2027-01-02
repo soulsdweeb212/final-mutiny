@@ -388,8 +388,8 @@ class SoundPlayer : public Ship::GuiWindow {
         ImGui::Separator();
     }
 
-    // The entrance song of each built-in wrestler in each costume, by song: made once, when the game's data can be
-    // read. Called only while the window is drawn, so a hidden Sound Player never reads it.
+    // The wrestlers who enter to each song, by their short names, from each built-in one in each costume: made once,
+    // when the game's data can be read. Called only while the window is drawn, so a hidden Sound Player never reads it.
     void FillEntrances() {
         int named = 0;
         int unlisted = 0;
@@ -419,15 +419,19 @@ class SoundPlayer : public Ship::GuiWindow {
     void AddEntrance(int row, int costume) {
         RosterWrestler wrestler;
 
-        if (!roster_built_in(row, costume, &wrestler) || wrestler.name[0] == '\0') {
+        if (!roster_built_in(row, costume, &wrestler)) {
+            return;
+        }
+        const char* name = roster_shown_name(&wrestler);
+        if (name[0] == '\0') {
             return;
         }
         if (wrestler.entrance_song < 0 || wrestler.entrance_song >= SP_SONGS) {
             return;
         }
         std::vector<std::string>& names = mEntrances[wrestler.entrance_song];
-        if (std::find(names.begin(), names.end(), wrestler.name) == names.end()) {
-            names.push_back(wrestler.name);
+        if (std::find(names.begin(), names.end(), name) == names.end()) {
+            names.push_back(name);
         }
     }
 

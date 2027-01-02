@@ -38,7 +38,7 @@ extern "C" {
 typedef enum RosterSource {
     ROSTER_FROM_NOWHERE,
     ROSTER_FROM_ROM,           /* a built-in wrestler as the ROM has him: the same on every screen */
-    ROSTER_FROM_COSTUME_TABLE, /* the table that the menus keep, created wrestlers included */
+    ROSTER_FROM_COSTUME_TABLE, /* the table that the menus keep: as the save has him, created or edited */
     ROSTER_FROM_ENTRANT        /* the record of a match's entrant */
 } RosterSource;
 
@@ -58,13 +58,22 @@ typedef struct RosterWrestler {
 int roster_ready(void);
 
 /* The wrestler with this id in this costume (0 to 3; -1, a costume not known, is taken as 0): several ids are another
- * person in another costume. A built-in wrestler has the ROM's names and song, also when the player has changed them in
- * the game's editor. Returns 1, or 0 when nothing names him; out then has empty texts and ROSTER_FROM_NOWHERE. */
+ * person in another costume. He has the names and the song that the game has for him now, so the edited ones when the
+ * player has changed them in the game's editor; a built-in wrestler whom the game has loaded nowhere has the ROM's.
+ * Returns 1, or 0 when nothing names him; out then has empty texts and ROSTER_FROM_NOWHERE. */
 int roster_wrestler(int32_t wrestler_id, int32_t costume, RosterWrestler *out);
 
-/* The built-in wrestler of a row, ROSTER_FIRST_BUILT_IN to ROSTER_LAST_BUILT_IN, in a costume, 0 to 3. Returns as
- * roster_wrestler does. */
+/* The built-in wrestler of a row, ROSTER_FIRST_BUILT_IN to ROSTER_LAST_BUILT_IN, in a costume, 0 to 3, as the ROM has
+ * him. Returns as roster_wrestler does. */
 int roster_built_in(int row, int costume, RosterWrestler *out);
+
+/* The name that the port's windows show: the game's short one, or the long one when there is no short one. */
+static inline const char *roster_shown_name(const RosterWrestler *wrestler) {
+    if (wrestler->short_name[0] != '\0') {
+        return wrestler->short_name;
+    }
+    return wrestler->name;
+}
 
 /* The name that create-a-wrestler's list gives an entrance song, or NULL for a song that it does not offer. */
 const char *roster_theme_name(int32_t song);

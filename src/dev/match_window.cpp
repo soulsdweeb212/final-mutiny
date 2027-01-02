@@ -31,6 +31,10 @@
 // then has the Match Inspector (src/dev/match_inspector.h). Its pause holds the frame in match_window_task as the Gfx
 // Debugger does, and its slow motion makes the retraces come slower (src/dev/retrace_clock.h).
 //
+// ---- The Player Console ----
+// So does the Player Console (src/dev/player_console.h, MatchWindowOptions.players). It takes what has happened to the
+// men once a frame, at the frame's last task, before the frame is drawn.
+//
 // ---- The Sound Test ----
 // F1's Debug menu also has the Sound Test (src/dev/sound_test.h), which plays the sound banks' samples on the port's
 // synthesizer.
@@ -87,6 +91,7 @@
 #include "context.h"
 #include "debug.h"
 #include "dev/match_inspector.h"
+#include "dev/player_console.h"
 #include "dev/retrace_clock.h"
 #include "dev/sound_test.h"
 #include "fast/Fast3dWindow.h"
@@ -425,6 +430,10 @@ extern "C" int match_window_open(const MatchWindowOptions* options) {
         fm::AddMatchInspector(lus.window, options->read_men);
         debugWindows.push_back(fm::kMatchInspectorWindow);
     }
+    if (options->read_men != nullptr && options->players != nullptr) {
+        fm::AddPlayerConsole(lus.window, options->read_men, options->players);
+        debugWindows.push_back(fm::kPlayerConsoleWindow);
+    }
     fm::AddSoundTest(lus.window);
     debugWindows.push_back(fm::kSoundTestWindow);
     std::function<void()> drawEnhancements;
@@ -458,6 +467,7 @@ extern "C" int match_window_task(const GameSdkTask* task, const char* picture) {
         sWindow->frame.Clear();
         return 1;
     }
+    fm::PlayerConsoleGameFrame();
     if (WindowIsRunning()) {
         Gfx* list = sWindow->frame.List();
 
@@ -637,6 +647,13 @@ extern "C" void match_window_close(void) {
         std::printf("dev-match: window: the Match Inspector showed in %u pictures, %u of them in a match\n",
                     inspectorPictures, inMatch);
     }
+    const fm::PlayerConsoleCounts console = fm::GetPlayerConsoleCounts();
+    if (console.picturesShown != 0) {
+        std::printf("dev-match: window: the Player Console showed in %u pictures; it heard %u animation starts, %u set "
+                    "directly, %u from another record\n",
+                    console.picturesShown, console.animations, console.setDirectly, console.elsewhere);
+    }
+    fm::ClosePlayerLog();
     // The game's motors are let go first, so that none is started again; StopLibUltraShip stops the pads.
     game_sdk_set_rumble_paks(0);
     game_sdk_set_rumble(nullptr);

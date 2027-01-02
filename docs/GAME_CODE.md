@@ -225,8 +225,9 @@ up.
 
 **In the window.** F1 shows and hides the menu bar (`src/debug.cpp`, Turnbuckle Dive's). Its Settings menu opens the
 Input Editor (below) and the graphics settings ([below](#graphics-settings)); its Debug menu the Match Inspector
-([below](#the-match-inspector)), the Sound Test ([below](#the-sound-test)), LibUltraShip's Console, Stats and Gfx
-Debugger, as in the asset viewer ([VIEWER.md](VIEWER.md)), and the log level ([below](#the-players-launch)). Its
+([below](#the-match-inspector)), the Player Console ([below](#the-player-console)), the Sound Test
+([below](#the-sound-test)), LibUltraShip's Console, Stats and Gfx Debugger, as in the asset viewer
+([VIEWER.md](VIEWER.md)), and the log level ([below](#the-players-launch)). Its
 Enhancements menu, for what the port adds to the game, has the Boot setting ([below](#the-splash-screen)) and the Sound
 Player ([below](#the-sound-player)) in the game's program, `final-mutiny`; the developer match has nothing there, so it
 shows no Enhancements menu. At the right end, Reset starts the game again ([below](#reset)) and Quit ends the program,
@@ -398,7 +399,8 @@ gdb, except that its place is the body's, +0x120); an empty place stays blank:
 
 | Row | What it shows | Offset |
 | :-- | :-- | :-- |
-| wrestler | the wrestler's id (1 The Rock, 2 Steve Austin...) | +0xA0 |
+| wrestler | the game's short name for him ([below](#the-names-of-the-men)) and, in brackets, his id in hexadecimal | +0xA0 |
+| costume | 0 to 3, or ? while it is not known: for a man who runs in, until the game has loaded him, and in some kinds of match for good | `D_8015961C` |
 | plays | the computer or a player; a referee, a manager or run-in, the other team | +0xE9 |
 | state, step | the state in hexadecimal, with a name for the few that are identified (`src/dev/man_states.h`), and the step in it | +0x14, +0x18 |
 | animation, frames left | the animation's id in hexadecimal and its frame; the frames it has left | +0xA6, +0xA4, +0xA2 |
@@ -434,8 +436,60 @@ the last match's values, so the reader then gives nothing but the frame.
   the music go on as before, but make too little sound a second to play without breaks. At full speed (the tests'
   `--full-speed`) there is no clock to slow.
 
-Not brought over from Turnbuckle Dive: its draw switches and draw order, which belong to Revenge's scene system, and its
-Player Console.
+Not brought over from Turnbuckle Dive: its draw switches and draw order, which belong to Revenge's scene system.
+
+### The Player Console
+
+F1, Debug, Player Console shows each of the four men, live, and keeps a log of what happens to them
+(`src/dev/player_console.cpp`, adapted from Turnbuckle Dive's). It is in the same programs as the Match Inspector. It is
+opened with the mouse or the keyboard; no game pad button opens it. Only whether it shows is saved
+(`gPlayerConsoleShown`).
+
+The table has a row for each man: his name, his wrestler id in hexadecimal, his costume, where he is (the ring, the
+apron, or the record's number for a place that has no name yet), x y z, his animation with its frame and its length
+(+0x2EC), and his state, as in the Match Inspector. Memory, below it, lists where these lie: the N64's address of each
+man's record (`D_80159990` + 0x358 for each man) and the one it has in the PC's memory, for a debugger, and the N64's
+addresses of his id (+0xA0 in the record) and his costume (`D_8015961C` + 2 for each man).
+
+The log has a line for each of these, with the match's frame, the man and where he stood:
+
+| Line | What happened |
+| :-- | :-- |
+| `anim 0x2E70 <- 0x2E6F  blend 0` | The game started an animation on him with its own function, `func_8012F848`: the new one and the one it replaces. The blend is the function's third argument, which the game keeps in `D_801593D8`: how the new animation is blended in (inferred). |
+| `anim 0x2E70 restart  blend 0` | The game started the animation that he has already from its start, as it does at each round of one that loops. It clears his animation first (`func_8012F83C`), so the port is told of none; where it then starts another one, the line has the one he had. |
+| `anim 0x2E70 <- 0x2E6F  set directly` | At the frame's end he has another animation, and the game did not start it with that function. |
+| `... from another record` | The function was called with his number for a record that is not his. None has been seen. |
+| `now on the apron (was in the ring)` | He went into or out of the ring or onto or off the apron (the bits 1 and 2 of +0x82; the other bits have no name yet and give no line). |
+
+It listens from the program's start, shown or not, so the log has what came before the window was opened; it keeps the
+last 5,000 lines. While a match loads, the game runs each man through some 37 animations, and the empty places too; the
+log has the men's at match frame 0 and leaves out those of a place without a man. The boxes above the log choose which
+lines show: by kind, and by man. Clear empties the log, Copy takes the lines that show, and Save writes them to
+`player_console.txt`, beside the settings file. Follow keeps the newest line in view while the log stands at its end.
+
+**How it works.** The game says itself when it starts an animation: the decompilation's `func_8012F848` has a call of
+`port_anim_started` in it, on the PC only, at the point where its table `D_801593A0` still holds the animation that is
+replaced. `src/game_sdk.c` passes the call to `man_events` in `src/dev/man_records.c`, which only notes it (at most
+1,024 between two pictures; the log says how many were lost beyond that). At the frame's last graphics task, while the
+game stands still, `man_events` looks at the four records for what nobody told it of, and the window takes the events
+and makes the lines. So the Player Console only reads: a match with it showing writes the same log as without it.
+Without a window nothing listens.
+
+The console (F1, Debug, Console) also takes `player_log PATH`, for the tests: every line from then on goes to that file
+too, behind the number of the game's frame. `dev_match_window_player_log` holds that file against the men's records at
+each frame's end ([below](#tests)).
+
+### The names of the men
+
+The Match Inspector and the Player Console show a wrestler by the game's short name, or by the long one if he has no
+short one. `roster_wrestler` (`src/dev/roster.c`) looks for him where the game does: in the costume table that the menus
+keep (`D_80047E90`, which has every wrestler as the save has him), then, in a match, when that table is gone, among the
+match's entrants (`D_80097FE0`, copied from the table before the match), and for one of the game's own wrestlers in the
+ROM at last. So a wrestler who was renamed in the game's editor, a built-in one too, has his new name here. The Sound
+Player shows the short names too, but always the ROM's ([below](#the-sound-player)).
+
+A name belongs to a wrestler in a costume, as some of the game's wrestlers are another person in another costume. While
+the costume is not known, the name is the first costume's.
 
 ### Reset
 
@@ -504,16 +558,18 @@ number (`func_8000AAF4`), 0 to 57:
   (`func_8011B760_ovl5`). That is the window's Name; the other songs have none, and show their kind there.
 - A row of `D_80047124` has a record for each of a wrestler's four costumes, with his entrance number at +0x4 and, at
   +0x10, the number of his texts in resource 2: his name, a short name and a title (`func_8000B834`, `func_8000B780`).
-  Where it plays lists the 64 built-in wrestlers so, a name for each costume, as some rows are another person in another
-  costume. Songs 36 and 76 are none of theirs: a wrestler gets them only in the game's editor. The editor can also give
-  a built-in wrestler another name and another song, which the save keeps; the list shows them as the ROM has them.
+  Where it plays lists the 64 built-in wrestlers so, by the short name of each costume, as some rows are another person
+  in another costume. Songs 36 and 76 are none of theirs: a wrestler gets them only in the game's editor. The editor can
+  also give a built-in wrestler another name and another song, which the save keeps; the list shows them as the ROM has
+  them.
 - Song 65 has an entrance's number too, but no wrestler has it and the list does not offer it. Overlay 2 asks for it on
   four screens around a match (`func_8010B5BC_ovl2`).
 
 The reader takes its own copy of the two resources (`res_copy` in `src/resources.c`), without the game's loader and
 heap, so the resource log and the game stay as they are, and it reads only when the window is drawn, while the game
-stands still. It also finds created wrestlers, in the menus' costume table or among a match's entrants, for the
-developer windows that show a match's men; the Sound Player lists only the built-in ones, the same on every screen. The
+stands still. It also finds created and renamed wrestlers, in the menus' costume table or among a match's entrants, for
+the developer windows that show a match's men ([above](#the-names-of-the-men)); the Sound Player lists only the built-in
+ones, as the ROM has them, the same on every screen. The
 test `roster` (`tests/roster`) checks it against checksums of the names, which a separate reader gave, and that reading
 changes nothing of the game's.
 
@@ -932,6 +988,8 @@ CTest lists them as skipped.
 | `dev_match_window_speed`, `..._detects_full_speed` | Ten seconds of a match at 60 retraces a second, within 1%. With `--full-speed` the check must fail. Linux only, and not in the asan build, which is too slow for it. |
 | `dev_match_window_slow_motion`, `..._detects_normal_speed` | The Match Inspector's slow motion 2 gives 30 retraces a second, within 1%; at 1 the check must fail. Linux only, as the speed check it shares, and not in the asan build. |
 | `dev_match_window_inspector`, `..._inspector_same_match`, `..._detects_hidden_inspector` | With a settings file of its own (in `$SHIP_HOME`) that shows the Match Inspector, it shows in every picture and reads the match in each, and the two matches write the same log as without a window. A settings file that does not show it must fail the check. Linux only, where LibUltraShip reads `$SHIP_HOME`. |
+| `dev_match_window_player_console`, `..._player_console_same_match`, `..._detects_hidden_player_console` | The same for the Player Console. Linux only, for the same reason. |
+| `dev_match_window_player_log`, `..._detects_unheard_animations`, `..._detects_missing_start`, `..._detects_late_hook` | The Player Console's log of two matches, held against the men's records at each frame's end (`--men-log`, `tests/dev_match/player_log.py`): every new animation of a man has its start in the log, the last one that the log has in a frame is the one in his record, each start names the animation that he had before it, and no start came from another record. A run in which the window hears of no start (`--fault anim-hook`), the log without one of the starts, and the log read as if the game told of a start only after it had noted the new animation, must fail. Linux only. |
 | `dev_match_window_sixty`, `..._sixty_same_match`, `..._detects_thirty` | At 60 pictures a second (`--frame-rate 60`), a picture halfway between every two frames, nine in ten of them blended, and the two matches write the same log as without a window. At 30 the check must fail. On Windows too, where LibUltraShip draws with DirectX 11. |
 | `dev_match_window_sixty_setting`, `..._detects_setting_30` | F1's Frame rate at 60, from a settings file of its own (in `$SHIP_HOME`), at the N64's speed for ten seconds: the halfway pictures, 60 retraces a second within 1%, as at 30, and the clock never started again. The setting at 30 must fail the check. Linux only, and not in the asan build. |
 | `dev_match_window_pause`, `..._detects_no_pause` | The Match Inspector's `step 100` lets the match run 100 frames, then holds it while the program goes on; asked to end then, it ends with exit code 0. Without the pause the check must fail. Linux only: the check asks the program to end by a signal (SIGTERM), and on Windows Python's `send_signal` ends it at once (TerminateProcess). |
@@ -943,19 +1001,20 @@ CTest lists them as skipped.
 | `dev_match_window_no_screen`, `..._detects_no_archive` | Without a screen the program says so and ends with 77, as on a machine without a screen or without OpenGL, where CTest lists the window tests as skipped. A fault of the program's own, a missing `f3d.o2r`, must fail instead. |
 
 The window tests show no window: SDL draws out of sight (`SDL_VIDEO_DRIVER=offscreen`). A test gives the Match
-Inspector's commands with `--window-command`, for the tests only, which runs one command of the window's console when
-the window opens. They make no sound either:
+Inspector's and the Player Console's commands with `--window-command`, for the tests only, which runs one command of the
+window's console when the window opens. They make no sound either:
 they set `SDL_AUDIO_DRIVER=dummy`, as CI and the Windows host build do, which only LibUltraShip's SDL sound player
 obeys. So whenever `SDL_AUDIO_DRIVER` is set, `StartLibUltraShip` (`src/context.cpp`) starts the SDL player, on
 Windows too, where LibUltraShip would otherwise play through WASAPI, and leaves the settings file naming the player
 it named before (`Window.AudioBackend`, or none); a player who never sets the variable gets LibUltraShip's own
 choice. The test `sound_backend` checks it. The window tests that run at full speed or capture frames also start
 with the graphics settings' starting values ([above](#graphics-settings)), whatever the build folder's settings file
-holds. `tests/dev_match/window.py` makes those checks that look at the program from outside. Five tests need no ROM:
+holds. `tests/dev_match/window.py` makes those checks that look at the program from outside. Six tests need no ROM:
 `retrace_clock` runs the clock with a time of its own, on displays of several refresh rates and in slow motion,
-`man_records` reads made-up men's records as the Match Inspector does, `frame_blend` blends made-up frames for 60
-pictures a second, `frame_chain` chains made-up lists, and `frame_capture` captures made-up lists, among them broken
-ones that it must refuse: one that leads into a segment that is not set, and one that never ends.
+`man_records` reads made-up men's records as the Match Inspector does, `man_events` makes up what the Player Console
+hears of, `frame_blend` blends made-up frames for 60 pictures a second, `frame_chain` chains made-up lists, and
+`frame_capture` captures made-up lists, among them broken ones that it must refuse: one that leads into a segment that
+is not set, and one that never ends.
 
 ## The player's launch
 

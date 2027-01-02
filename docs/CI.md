@@ -105,7 +105,8 @@ The steps below have the same names as on GitHub.
    match with the original game, on made-up files), `console_log` (the player's console log in each of this system's
    ways of copying the output into it, and a crash report in it even while the console holds its writers back),
    `restart` (Reset's new start: the same command line, and its exit code passed on),
-   `man_records` (the Match Inspector's reader of the game's men, on made-up records), `graphics_settings` (the
+   `man_records` and `man_events` (the Match Inspector's reader of the game's men, and what the Player Console hears of
+   them, on made-up records), `graphics_settings` (the
    graphics settings' values in the settings file), `sound_backend` (the tests' silence: with `SDL_AUDIO_DRIVER` set,
    LibUltraShip's SDL player) and `pad_ports` (the game pads on the controller ports, with SDL's virtual pads), with a
    test for each mistake that these must report (those that open a window are skipped where none can open),

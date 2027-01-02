@@ -24,6 +24,9 @@ typedef struct {
     /* The Match Inspector's reader of the game (src/dev/man_records.h), in a program that has the game's code: with it,
      * F1's Debug menu has the Match Inspector (src/dev/match_inspector.h). NULL: no inspector. */
     InspectorReadMen read_men;
+    /* What happens to the men (src/dev/man_records.h): with it and read_men, F1's Debug menu has the Player Console
+     * (src/dev/player_console.h). NULL: no Player Console. */
+    const InspectorPlayers *players;
     /* 1: F1's Enhancements menu has the Boot setting (match_window_boot_screen), in the program that boots the game */
     int boot_menu;
     /* Adds the program's own windows to F1's Enhancements menu, such as the Sound Player (src/dev/sound_player.h):

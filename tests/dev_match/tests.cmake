@@ -224,14 +224,41 @@ if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
     dev_match_window(detects_hidden_inspector ${expect} 1 "FAIL: the Match Inspector showed in every picture" ${look}
                                               inspector-hidden ${log}_inspector_hidden ${window} --full-speed
                                               --stop-after 30)
-    # Its pause: the step command lets the match run 100 frames, then holds it until the program is asked to end. The
-    # control does not pause, so the match runs on to its end. Linux only: the check ends the held program by a signal
-    # (SIGTERM, which SDL turns into the window's close), and on Windows Python's send_signal is TerminateProcess.
+    # The Player Console (src/dev/player_console.h), in the same way.
+    dev_match_window(player_console ${look} player-console ${log}_player_console ${window} --full-speed
+                                    --match-file ${twice})
+    set_tests_properties(dev_match_window_player_console PROPERTIES FIXTURES_SETUP dev_match_window_player_console)
+    dev_match_window(player_console_same_match ${compare} ${log}_a.log ${log}_player_console/match.log)
+    set_tests_properties(dev_match_window_player_console_same_match PROPERTIES
+        FIXTURES_REQUIRED "dev_match_logs;dev_match_window_player_console")
+    dev_match_window(detects_hidden_player_console ${expect} 1 "FAIL: the Player Console showed in every picture"
+                                                   ${look} player-console-hidden ${log}_player_console_hidden ${window}
+                                                   --full-speed --stop-after 30)
+    # Its log against the men's records at each frame's end (--men-log): every new animation of a man must have a start
+    # in the log, and each start must name the animation he had. The controls are a run in which the window hears of no
+    # start (--fault anim-hook), the good run's log without one of them, and that log as the game would give it if it
+    # told of a start only after it had noted the new animation.
+    set(player_log ${Python3_EXECUTABLE} -B ${CMAKE_CURRENT_LIST_DIR}/player_log.py)
+    dev_match_window(player_log ${player_log} ${log}_player_log --run ${window} --full-speed --match-file ${twice})
+    set_tests_properties(dev_match_window_player_log PROPERTIES FIXTURES_SETUP dev_match_window_player_log)
+    dev_match_window(detects_unheard_animations ${expect} 1 "FAIL: no animation start heard" ${player_log}
+                                                ${log}_player_log_unheard --run ${window} --full-speed
+                                                --stop-after 200 --fault anim-hook)
+    dev_match_window(detects_missing_start ${expect} 1 "FAIL: frame [0-9]+ man [0-3]: animation 0x.... without a start"
+                                           ${player_log} ${log}_player_log --drop 7)
+    dev_match_window(detects_late_hook ${expect} 1 "FAIL: frame [0-9]+ man [0-3]: animation 0x.... replaced 0x...."
+                                       ${player_log} ${log}_player_log --late)
+    set_tests_properties(dev_match_window_detects_missing_start dev_match_window_detects_late_hook PROPERTIES
+        FIXTURES_REQUIRED dev_match_window_player_log)
+    # The inspector's pause: the step command lets the match run 100 frames, then holds it until the program is asked to
+    # end. The control does not pause, so the match runs on to its end. Linux only: the check ends the held program by a
+    # signal (SIGTERM, which SDL turns into the window's close), and on Windows Python's send_signal is TerminateProcess.
     dev_match_window(pause ${look} pause ${log}_pause ${window} --window-command "step 100" --stop-after 400)
     dev_match_window(detects_no_pause ${expect} 1 "FAIL: the match holds at frame" ${look} pause ${log}_pause
                                       ${window} --window-command "slowmo 1" --stop-after 150)
     if(FM_SANITIZE)
-        set_tests_properties(dev_match_window_inspector PROPERTIES TIMEOUT 120)
+        set_tests_properties(dev_match_window_inspector dev_match_window_player_console dev_match_window_player_log
+            PROPERTIES TIMEOUT 120)
     endif()
     if(NOT FM_SANITIZE)
         # The N64's speed, for ten seconds (the sanitizers make the drawing too slow for it). The control does not wait.

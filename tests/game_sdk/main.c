@@ -19,6 +19,7 @@
  *   unheld     the program lets the motors go where it should hold them: "FAIL: a hold stops the motors"
  *   songs-free the Sound Player does not take the hold on the songs: "FAIL: a screen's request waits while the songs
  *              are held"
+ *   anim-hook  the hook hears of no animation (game_sdk_plant_anim_hook_fault): "FAIL: the hook hears of the animation"
  *   song-hold  the hold lets the game's requests go on, as Turnbuckle Dive's does (game_sdk_plant_song_hold_fault):
  *              "FAIL: a screen's request waits while the songs are held"
  * Exit code: 0 passed, 1 failed, 2 wrong arguments, 3 the port stopped the program. */
@@ -627,10 +628,28 @@ static void test_sound(void) {
     game_sdk_run(sound_main, NULL);
 }
 
+/* ---- The animations that the game starts ---- */
+
+static void fake_anim(int slot, int anim, int previous, int blend) {
+    note("man %d: %d after %d, blend %d|", slot, anim, previous, blend);
+}
+
+static void test_anim_hook(void) {
+    port_anim_started(1, 0x2E70, 0x2E71, 2);
+    game_sdk_set_anim_hook(fake_anim);
+    if (control("anim-hook")) {
+        game_sdk_plant_anim_hook_fault();
+    }
+    port_anim_started(3, 7, -1, 6);
+    game_sdk_set_anim_hook(NULL);
+    port_anim_started(1, 0x2E70, 0x2E71, 2);
+    expect_log("man 3: 7 after -1, blend 6|", "the hook hears of the animation that starts while it is set");
+}
+
 int main(int argc, char **argv) {
     static const char *const controls[] = { "swap",  "deadlock", "no-queue", "endless", "short",
                                             "classes", "started", "dropped", "idle", "stick", "no-pak",
-                                            "kept",    "unheld", "songs-free", "song-hold" };
+                                            "kept",    "unheld", "songs-free", "song-hold", "anim-hook" };
     size_t i;
 
     exit_on_abort();
@@ -644,7 +663,8 @@ int main(int argc, char **argv) {
     if (argc > 2 || (argc == 2 && g_control[0] == '\0')) {
         fprintf(stderr,
                 "usage: game_sdk [swap | deadlock | no-queue | endless | short | classes | started | dropped | idle | "
-                "stick | no-pak | kept | unheld | songs-free | song-hold]\n");
+                "stick | no-pak | kept | unheld | songs-free | song-hold | "
+                "anim-hook]\n");
         return 2;
     }
     if (control("no-queue")) {
@@ -656,6 +676,7 @@ int main(int argc, char **argv) {
     test_pads();
     test_rumble();
     test_sound();
+    test_anim_hook();
     printf("game_sdk: %s\n", g_failures == 0 ? "passed" : "FAILED");
     return g_failures == 0 ? 0 : 1;
 }

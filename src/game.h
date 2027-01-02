@@ -80,6 +80,11 @@ void port_heap_release_freed(void);
  * Sound Player holds the songs and the call is the game's own: the requester then returns at once (src/game_sdk.c,
  * game_sdk_hold_songs). */
 int32_t port_song_asked(int32_t song);
+/* func_8012F848, which starts an animation on a man of the match, calls this each time it changes his animation: his
+ * number (0 to 3), the new animation, the one that it replaces (-1 when the game has cleared that one first, as it does
+ * to start the same one again) and how the new one is blended in. It only passes the news on (src/game_sdk.c,
+ * game_sdk_set_anim_hook). */
+void port_anim_started(int32_t slot, int16_t anim, int16_t previous, int32_t blend);
 
 /* How many times the game has called port_res_loaded since the program started (src/port.c). */
 uint32_t port_res_loaded_count(void);

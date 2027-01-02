@@ -1159,6 +1159,24 @@ int32_t port_song_asked(int32_t song) {
     return 1;
 }
 
+static void (*g_anim_hook)(int slot, int anim, int previous, int blend);
+static int g_anim_hook_fault; /* game_sdk_plant_anim_hook_fault */
+
+void game_sdk_set_anim_hook(void (*hook)(int slot, int anim, int previous, int blend)) {
+    g_anim_hook = hook;
+}
+
+void game_sdk_plant_anim_hook_fault(void) {
+    g_anim_hook_fault = 1;
+}
+
+void port_anim_started(int32_t slot, int16_t anim, int16_t previous, int32_t blend) {
+    if (g_anim_hook == NULL || g_anim_hook_fault) {
+        return;
+    }
+    g_anim_hook(slot, anim, previous, blend);
+}
+
 /* Whether a libmus call of the game's own is held back. */
 static int held_back(void) {
     return g_songs.hold && !g_songs.player_calls;

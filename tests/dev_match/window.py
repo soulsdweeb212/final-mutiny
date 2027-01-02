@@ -18,6 +18,8 @@ CHECK:
              picture of the run and reads the match in each, and the run's match log is the same as without it:
              FOLDER/match.log.
              inspector-hidden: the control, the same with a settings file that does not show it.
+  player-console  the same for the Player Console (player_log.py checks what it hears).
+             player-console-hidden: the control, as above.
   sixty      60 pictures a second, asked for by the options (--frame-rate 60): a picture halfway between every two
              frames, MOST_BLENDED of them moving something, and the run's match log in FOLDER/match.log (CTest
              compares it with the one without a window). sixty-off: the control, the same with --frame-rate 30.
@@ -37,6 +39,7 @@ Exit code: 0 passed, 1 failed, 77 skipped: without the ROM, without a screen for
 a single core where the cores are looked at.
 """
 import glob
+import json
 import os
 import re
 import shutil
@@ -192,12 +195,29 @@ def check_pause(program, folder):
                                                                              time.monotonic() - start))
 
 
-def check_inspector(program, folder, shown):
+def use_settings(folder, cvars):
+    """Gives the program a settings file of its own, in FOLDER/home, with these CVars."""
     home = os.path.join(folder, 'home')
     os.makedirs(home)
     with open(os.path.join(home, 'final-mutiny.cfg.json'), 'w') as f:
-        f.write('{"CVars": {"gMatchInspectorShown": 1}}\n' if shown else '{"CVars": {}}\n')
+        json.dump({'CVars': cvars}, f)
     os.environ['SHIP_HOME'] = home
+
+
+def check_player_console(program, folder, shown):
+    use_settings(folder, {'gPlayerConsoleShown': 1} if shown else {})
+    code, text = run(program, '--match-log', os.path.join(folder, 'match.log'))
+    expect(code == 0, 'exit code %d' % code)
+    pictures = re.search(r'^dev-match: window: (\d+) pictures;', text, re.M)
+    console = re.search(r'^dev-match: window: the Player Console showed in (\d+) pictures; it heard \d+ animation '
+                        r'starts, \d+ set directly, \d+ from another record$', text, re.M)
+    expect(pictures is not None and console is not None and console.group(1) == pictures.group(1),
+           'the Player Console showed in every picture (%s of %s)' % (console and console.group(1),
+                                                                      pictures and pictures.group(1)))
+
+
+def check_inspector(program, folder, shown):
+    use_settings(folder, {'gMatchInspectorShown': 1} if shown else {})
     code, text = run(program, '--match-log', os.path.join(folder, 'match.log'))
     expect(code == 0, 'exit code %d' % code)
     pictures = re.search(r'^dev-match: window: (\d+) pictures;', text, re.M)
@@ -225,11 +245,7 @@ def window_counts(text):
 
 def check_sixty(program, folder, setting):
     if setting is not None:
-        home = os.path.join(folder, 'home')
-        os.makedirs(home)
-        with open(os.path.join(home, 'final-mutiny.cfg.json'), 'w') as f:
-            f.write('{"CVars": {"gFrameRate": %d}}\n' % setting)
-        os.environ['SHIP_HOME'] = home
+        use_settings(folder, {'gFrameRate': setting})
     code, text = run(program, '--match-log', os.path.join(folder, 'match.log'))
     expect(code == 0, 'exit code %d' % code)
     frames, halfway, blended, late = window_counts(text)
@@ -331,6 +347,8 @@ def main():
         check_pause(program, folder)
     elif check in ('inspector', 'inspector-hidden'):
         check_inspector(program, folder, check == 'inspector')
+    elif check in ('player-console', 'player-console-hidden'):
+        check_player_console(program, folder, check == 'player-console')
     elif check in ('sixty', 'sixty-off'):
         check_sixty(program, folder, None)
     elif check in ('sixty-setting', 'sixty-setting-30'):

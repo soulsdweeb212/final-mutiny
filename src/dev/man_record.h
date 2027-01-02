@@ -61,7 +61,9 @@ typedef struct {
     float body[5];           /* 0x2C4 five values, 50 at the start, that hits lower; which part is which is unknown */
     uint8_t pad2D8[0x2E4 - 0x2D8];
     uint32_t handle2E4;      /* 0x2E4 an address, a handle on the PC */
-    uint8_t pad2E8[0x310 - 0x2E8];
+    uint8_t pad2E8[0x2EC - 0x2E8];
+    uint8_t anim_length;     /* 0x2EC the animation's frames (func_8012F848.c) */
+    uint8_t pad2ED[0x310 - 0x2ED];
     uint32_t handle310;      /* 0x310 an address, a handle on the PC */
     uint8_t pad314[0x344 - 0x314];
     uint32_t handles344[5];  /* 0x344 addresses, handles on the PC; 0x348 a place on the wall or the ring's edge (inferred) */
@@ -92,6 +94,7 @@ _Static_assert(offsetof(ManRecord, body_position) == 0x120, "ManRecord.body_posi
 _Static_assert(offsetof(ManRecord, distance) == 0x2B8, "ManRecord.distance");
 _Static_assert(offsetof(ManRecord, body) == 0x2C4, "ManRecord.body");
 _Static_assert(offsetof(ManRecord, handle2E4) == 0x2E4, "ManRecord.handle2E4");
+_Static_assert(offsetof(ManRecord, anim_length) == 0x2EC, "ManRecord.anim_length");
 _Static_assert(offsetof(ManRecord, handle310) == 0x310, "ManRecord.handle310");
 _Static_assert(offsetof(ManRecord, handles344) == 0x344, "ManRecord.handles344");
 _Static_assert(sizeof(ManRecord) == MAN_RECORD_SIZE, "ManRecord's size");

@@ -8,16 +8,20 @@
  * - themes: 50 entrance songs have a name, and the 8 that create-a-wrestler does not offer have none;
  * - checksums of all the names and of who enters to which song, against the ones that a separate reader, written in
  *   Python from the format, gave (this file holds none of the game's texts);
- * - lookups: a built-in wrestler comes from the ROM; a costume that is not known is taken as the first; a created one
- *   is nobody until the costume table or a match's entrants have him, and then has the name planted there; an id that
- *   the game does not have, or one past the end of its table, is nobody;
+ * - lookups: a built-in wrestler comes from the ROM while the game has him nowhere else; a costume that is not known is
+ *   taken as the first; a created one is nobody until the costume table or a match's entrants have him, and then has the
+ *   name planted there; an id that the game does not have, or one past the end of its table, is nobody;
+ * - renamed: a built-in wrestler has the name that the costume table has for him, or else a match's entrant; an empty
+ *   record there, as in a table that the game has not filled yet, leaves him the ROM's;
+ * - the shown name is the short one, or the long one when there is no short one;
  * - texts: a text's number or place outside the resource gives an empty text, a full field ends where it must, and a
  *   byte that is no printable ASCII is a '?'.
  *
- * Usage: roster [shifted | entrant-zero]. Both are the test's controls:
+ * Usage: roster [shifted | entrant-zero | rom-first]. They are the test's controls:
  *   shifted       each record's number of its texts is taken two bytes too early: "FAIL: the names' checksum"
  *   entrant-zero  a wrestler is looked up among the entrants as the game's func_8000A690 does, which answers the first
  *                 entrant for one who is none: "FAIL: a wrestler who is not an entrant took entrant 0's name"
+ *   rom-first     a built-in wrestler is read from the ROM alone: "FAIL: a renamed wrestler has his new name"
  * Exit code: 0 passed, 1 failed, 2 wrong arguments, 77 skipped (no ROM). */
 #include <stdint.h>
 #include <stdio.h>
@@ -189,6 +193,7 @@ static void check_built_in(void) {
     uint64_t names = FNV_START;
     uint64_t songs = FNV_START;
     int nameless = 0;
+    int without_short_name = 0;
     int songless = 0;
     int row;
     int costume;
@@ -200,6 +205,7 @@ static void check_built_in(void) {
 
             check(roster_built_in(row, costume, &wrestler), "every built-in row is a wrestler");
             nameless += wrestler.name[0] == '\0';
+            without_short_name += wrestler.short_name[0] == '\0';
             songless += wrestler.entrance_song == ROSTER_NO_SONG;
             names = fnv_text(names, wrestler.name);
             names = fnv_text(names, wrestler.short_name);
@@ -210,7 +216,8 @@ static void check_built_in(void) {
             songs = fnv_bytes(songs, entrance, sizeof(entrance));
         }
     }
-    printf("wrestlers: %d rows, %d costumes without a name\n", ROSTER_LAST_BUILT_IN, nameless);
+    printf("wrestlers: %d rows, %d costumes without a name, %d without a short one\n", ROSTER_LAST_BUILT_IN, nameless,
+           without_short_name);
     check(nameless == 0, "every built-in wrestler has a name in every costume");
     check(songless == 0, "every built-in wrestler has an entrance song in every costume");
     check_checksum(names, NAMES_CHECKSUM, "the names'");
@@ -260,8 +267,12 @@ static void check_themes(void) {
 
 /* ---- Lookups ---- */
 
-/* How the game itself would look a wrestler up among the entrants, for the control. */
+/* roster_wrestler, or what a control has in its place: the way the game itself would look a wrestler up among the
+ * entrants, and the ROM alone for the built-in ones (FIRST_ROW_ID stands for them). */
 static int look_up(int32_t id, int32_t costume, RosterWrestler *out) {
+    if (is_control("rom-first") && id == FIRST_ROW_ID) {
+        return roster_built_in(ROSTER_FIRST_BUILT_IN, costume, out);
+    }
     if (is_control("entrant-zero")) {
         const int32_t entrant = func_8000A690(id, costume);
 
@@ -378,6 +389,50 @@ static void check_costume_table(void) {
     no_entrants();
 }
 
+/* The player has given the built-in wrestler FIRST_ROW_ID another name in the game's editor. */
+static void check_renamed(void) {
+    uint8_t *table = calloc(1, COSTUME_TABLE_SIZE);
+    uint8_t *record;
+    RosterWrestler original;
+    RosterWrestler wrestler;
+
+    if (table == NULL) {
+        printf("FAIL: no memory\n");
+        exit(1);
+    }
+    roster_built_in(ROSTER_FIRST_BUILT_IN, 0, &original);
+    plant_entrant(2, FIRST_ROW_ID, 0, "NEW NAME", ROSTER_FIRST_ENTRANCE_SONG + 51);
+    check(look_up(FIRST_ROW_ID, 0, &wrestler) && strcmp(wrestler.name, "NEW NAME") == 0 &&
+              wrestler.source == ROSTER_FROM_ENTRANT,
+          "a renamed wrestler has his new name in a match");
+    check(roster_wrestler(FIRST_ROW_ID, 1, &wrestler) && wrestler.source == ROSTER_FROM_ROM,
+          "his other costumes, which are no entrants, have the ROM's");
+
+    D_80047E90 = table;
+    check(roster_wrestler(FIRST_ROW_ID, 0, &wrestler) && wrestler.source == ROSTER_FROM_ENTRANT,
+          "an empty record of the costume table leaves him the entrant's name");
+    no_entrants();
+    check(roster_wrestler(FIRST_ROW_ID, 0, &wrestler) && memcmp(&wrestler, &original, sizeof(original)) == 0,
+          "without an entrant it leaves him the ROM's");
+
+    record = costume_record(table, ROSTER_FIRST_BUILT_IN, 0);
+    memcpy(record, "EDITED NAME", sizeof("EDITED NAME"));
+    check(look_up(FIRST_ROW_ID, 0, &wrestler) && strcmp(wrestler.name, "EDITED NAME") == 0 &&
+              wrestler.source == ROSTER_FROM_COSTUME_TABLE,
+          "a renamed wrestler has his new name in the menus");
+    check(strcmp(roster_shown_name(&wrestler), "EDITED NAME") == 0, "without a short name the long one is shown");
+    memcpy(record + 0x15, "EDITED", sizeof("EDITED"));
+    roster_wrestler(FIRST_ROW_ID, 0, &wrestler);
+    check(strcmp(roster_shown_name(&wrestler), "EDITED") == 0, "the short name is shown");
+    record[0] = '\0';
+    roster_wrestler(FIRST_ROW_ID, 0, &wrestler);
+    check(strcmp(roster_shown_name(&wrestler), "EDITED") == 0, "the short name is shown without a long one too");
+    check(roster_built_in(ROSTER_FIRST_BUILT_IN, 0, &wrestler) && memcmp(&wrestler, &original, sizeof(original)) == 0,
+          "roster_built_in still gives the ROM's");
+    D_80047E90 = NULL;
+    free(table);
+}
+
 /* ---- Texts ---- */
 
 static void check_texts(void) {
@@ -427,6 +482,7 @@ static void check_roster(void) {
     check_lookups();
     check_entrants();
     check_costume_table();
+    check_renamed();
     check_texts();
     after = loader_state();
     check(same_state(&before, &after),
@@ -442,8 +498,8 @@ int main(int argc, char **argv) {
 
     if (argc > 1) {
         g_control = argv[1];
-        if (!is_control("shifted") && !is_control("entrant-zero")) {
-            printf("usage: roster [shifted | entrant-zero]\n");
+        if (!is_control("shifted") && !is_control("entrant-zero") && !is_control("rom-first")) {
+            printf("usage: roster [shifted | entrant-zero | rom-first]\n");
             return 2;
         }
     }
