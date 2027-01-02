@@ -18,7 +18,8 @@ CHECK:
              picture of the run and reads the match in each, and the run's match log is the same as without it:
              FOLDER/match.log.
              inspector-hidden: the control, the same with a settings file that does not show it.
-  player-console  the same for the Player Console (player_log.py checks what it hears).
+  player-console  the same for the Player Console (player_log.py checks what it hears), which also opens whole in the
+             game's window.
              player-console-hidden: the control, as above.
   sixty      60 pictures a second, asked for by the options (--frame-rate 60): a picture halfway between every two
              frames, MOST_BLENDED of them moving something, and the run's match log in FOLDER/match.log (CTest
@@ -29,6 +30,15 @@ CHECK:
              sixty-setting-30: the control, with the setting at 30.
   capture    frames 100 and 130 are captured with the window and without one: the display lists are the same text, and
              the two pictures show something, and not the same. capture-white: the same with the frames 1 and 130.
+  draw-switches  frame DRAWN_FRAME without a switch, with each draw group hidden (--hide-group), with the HUD hidden
+             (--hide-hud), with every group hidden, and then with one group more at a time, in the order in which the
+             game draws them. Hiding a part changes the picture, and a group, but for MOST_UNSEEN, only where it paints
+             itself: where adding it to the groups drawn before it changes their picture. The display list without a
+             switch is the one of a match without a window.
+             draw-switches-ignored: the picture without group 0 only, for the control --fault ignore-switches.
+  hud-setting  F1's "Hide the HUD" in a settings file of its own, in FOLDER/home, given in $SHIP_HOME: the program says
+             that the HUD was hidden. hud-setting-off: the control, with a settings file that does not ask for it.
+             hud-setting-test-run: with --full-speed in the options the program does not read it.
   no-screen  where no window can open, the program says so and ends with exit code 77, which CTest reports as a skipped
              test: the window tests are skipped on a machine without a screen or without OpenGL.
   no-archive the control of no-screen: a fault of the program's own is no reason to skip. Where the program plays in its
@@ -53,7 +63,13 @@ import zlib
 EXIT_SKIP = 77
 PLAYING = 40  # frames in the match log after which the match plays
 MOST_BLENDED = 0.9  # the share of the halfway pictures that must move something: the others come after a camera cut
+GAME_WINDOW = (640, 480)  # the size of the game's window the first time it opens
 MOST_LATE = 0.05  # the share of the frames that may be drawn once at the N64's speed, because they came behind the clock
+DRAW_GROUPS = (0, 1, 2, 3, 4, 5, 6)  # the draw groups of a match
+DRAWN_FRAME = 300  # a frame in the fight that draws the HUD and the groups of DRAW_ORDER
+DRAW_ORDER = (0, 6, 3, 4, 5)  # as the game draws them (func_80002730); 1 and 2 are for a wrestler at the ropes
+LEAST_CHANGED = 200  # the pixels that hiding a part must change at least
+MOST_UNSEEN = 0.01  # the share of them that a group may paint in the colour that is there already
 g_failed = 0
 
 
@@ -214,6 +230,20 @@ def check_player_console(program, folder, shown):
     expect(pictures is not None and console is not None and console.group(1) == pictures.group(1),
            'the Player Console showed in every picture (%s of %s)' % (console and console.group(1),
                                                                       pictures and pictures.group(1)))
+    if shown:
+        place = place_in_settings(folder, 'Player Console')
+        whole = place is not None and place[0] >= 0 and place[1] >= 0 and \
+            place[0] + place[2] <= GAME_WINDOW[0] and place[1] + place[3] <= GAME_WINDOW[1]
+        expect(whole, 'the Player Console opens whole in a game window of %dx%d (x, y, width, height: %s)'
+               % (*GAME_WINDOW, place))
+
+
+def place_in_settings(folder, window):
+    """Where one of F1's windows was at the run's end, as ImGui keeps it beside the settings file: x, y, width, height."""
+    with open(os.path.join(folder, 'home', 'imgui.ini')) as f:
+        found = re.search(r'^\[Window\]\[%s\]\nPos=(-?\d+),(-?\d+)\nSize=(\d+),(\d+)$' % re.escape(window), f.read(),
+                          re.M)
+    return tuple(map(int, found.groups())) if found else None
 
 
 def check_inspector(program, folder, shown):
@@ -304,6 +334,75 @@ def check_capture(program, folder, first):
     expect(pictures[0] != pictures[1], 'the two pictures differ')
 
 
+def capture_frame(program, folder, name, *options):
+    """Captures DRAWN_FRAME into FOLDER/NAME and returns its display list and, with a window, its pixels."""
+    place = os.path.join(folder, name)
+    os.makedirs(place)
+    frame = str(DRAWN_FRAME)
+    code, _ = run(program, '--capture', place, '--capture-frames', frame, '--stop-after', frame, *options)
+    if code != 0:
+        sys.exit('FAIL: exit code %d of the run "%s"' % (code, name))
+    with open(os.path.join(place, 'dl_%05d.txt' % DRAWN_FRAME)) as f:
+        commands = f.read()
+    picture = os.path.join(place, 'port_%05d.png' % DRAWN_FRAME)
+    return commands, read_png(picture) if os.path.exists(picture) else None
+
+
+def different_pixels(a, b):
+    """The places of the pixels in which two pictures of the same size differ."""
+    return {at for at in range(0, len(a), 3) if a[at:at + 3] != b[at:at + 3]}
+
+
+def hide_groups(groups):
+    return [word for group in groups for word in ('--hide-group', str(group))]
+
+
+def pixels_of_group(program, folder, whole, group):
+    """The pixels that hiding GROUP changes in the whole picture, which must be some."""
+    _, without = capture_frame(program, folder, 'without_%d' % group, *hide_groups([group]))
+    changed = different_pixels(whole, without)
+    expect(len(changed) >= LEAST_CHANGED, 'hiding group %d changed %d pixels' % (group, len(changed)))
+    return changed
+
+
+def check_draw_switches(program, folder, ignored):
+    commands, whole = capture_frame(program, folder, 'whole')
+    if ignored:
+        pixels_of_group(program, folder, whole, 0)
+        return
+    headless_commands, _ = capture_frame(program, folder, 'headless', '--headless')
+    expect(commands == headless_commands, 'without a switch the display list is the one of a match without a window')
+    _, nothing = capture_frame(program, folder, 'nothing', *hide_groups(DRAW_GROUPS))
+    expect(nothing.count(0) == len(nothing), 'with every group hidden the picture is black')
+    before = nothing
+    for place, group in enumerate(DRAW_ORDER):
+        changed = pixels_of_group(program, folder, whole, group)
+        # Nothing is drawn after the group here, so what it changes is what it paints itself, its shadows too. The
+        # near turnbuckles cover the ends of the ropes, which are drawn among them, partly in the black of the arena.
+        up_to_group = DRAW_ORDER[:place + 1]
+        later = [other for other in DRAW_GROUPS if other not in up_to_group]
+        _, after = capture_frame(program, folder, 'up_to_%d' % group, *hide_groups(later))
+        unseen = changed - different_pixels(before, after)
+        expect(len(unseen) <= MOST_UNSEEN * len(changed), 'group %d paints them itself, all but %d'
+               % (group, len(unseen)))
+        before = after
+    _, without_hud = capture_frame(program, folder, 'without_hud', '--hide-hud')
+    hud = different_pixels(whole, without_hud)
+    expect(len(hud) >= LEAST_CHANGED, 'hiding the HUD changed %d pixels' % len(hud))
+
+
+def check_hud_setting(program, folder, hide, test_run):
+    use_settings(folder, {'gHideHud': 1} if hide else {})
+    code, text = run(program)
+    expect(code == 0, 'exit code %d' % code)
+    found = re.search(r'^dev-match: draw switches: the HUD was hidden in (\d+) frames$', text, re.M)
+    hidden = int(found.group(1)) if found else 0
+    if test_run:
+        expect(hidden == 0, 'the HUD was hidden in no frame (%d)' % hidden)
+    else:
+        expect(hidden > 0, 'the HUD was hidden in some frames (%d)' % hidden)
+
+
 def check_no_screen(program):
     done = subprocess.run(program, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, errors='replace')
     sys.stdout.write(done.stdout)
@@ -355,6 +454,10 @@ def main():
         check_sixty(program, folder, 60 if check == 'sixty-setting' else 30)
     elif check in ('capture', 'capture-white'):
         check_capture(program, folder, 100 if check == 'capture' else 1)
+    elif check in ('draw-switches', 'draw-switches-ignored'):
+        check_draw_switches(program, folder, check == 'draw-switches-ignored')
+    elif check in ('hud-setting', 'hud-setting-off', 'hud-setting-test-run'):
+        check_hud_setting(program, folder, check != 'hud-setting-off', check == 'hud-setting-test-run')
     elif check == 'no-screen':
         check_no_screen(program)
     elif check == 'no-archive':

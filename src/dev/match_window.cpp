@@ -55,6 +55,11 @@
 // the splash before the game starts (match_window_splash) and then has the game's first frames made unseen
 // (match_window_unseen), as Turnbuckle Dive's inspector leaves out the frames it skips.
 //
+// ---- Hide the HUD ----
+// F1's Enhancements menu also has "Hide the HUD", which the draw switches do (src/draw_switches.h,
+// MatchWindowOptions.draw_switches). It is saved as gHideHud and takes effect with the next frame. The tests' runs start
+// without it, whatever the settings file says.
+//
 // ---- The Enhancements ----
 // A program gives the window a function that adds its own windows (MatchWindowOptions.add_windows), which F1's
 // Enhancements menu then lists: final-mutiny's Sound Player (src/dev/sound_player.h).
@@ -142,6 +147,9 @@ const fm::Matrices kOwnMatrices;
 // The settings file's name for the Boot setting (match_window_boot_screen), Turnbuckle Dive's name.
 constexpr const char* kBootScreen = "gBootScreen";
 
+// The settings file's name for "Hide the HUD".
+constexpr const char* kHideHud = "gHideHud";
+
 // The time spent in one part of the program's work, in nanoseconds.
 struct Part {
     uint64_t sum = 0;
@@ -228,8 +236,8 @@ void DrawSettings() {
     }
 }
 
-// The F1 menu's Enhancements menu, in the program that boots the game: how it boots, read when the program starts.
-void DrawEnhancements() {
+// The Boot submenu: how the game boots, read when the program starts.
+void DrawBootMenu() {
     if (!ImGui::BeginMenu("Boot")) {
         return;
     }
@@ -244,6 +252,33 @@ void DrawEnhancements() {
     }
     ImGui::TextDisabled("From the next start");
     ImGui::EndMenu();
+}
+
+bool HideHudWanted() {
+    return CVarGetInteger(kHideHud, 0) != 0;
+}
+
+// Hides the HUD of a match from the picture (src/draw_switches.h), from the next frame on.
+void DrawHideHud() {
+    const InspectorDrawSwitches* switches = sWindow->options.draw_switches;
+
+    if (switches == nullptr) {
+        return;
+    }
+    bool hide = HideHudWanted();
+    if (ImGui::MenuItem("Hide the HUD", nullptr, &hide)) {
+        CVarSetInteger(kHideHud, hide ? 1 : 0);
+        CVarSave();
+        switches->set_hud_setting(hide);
+    }
+    ImGui::SetItemTooltip("In a match: the meters, portraits, names, timer and messages.\n"
+                          "The pause menu and the fades stay.");
+}
+
+// The F1 menu's Enhancements menu, in the program that boots the game.
+void DrawEnhancements() {
+    DrawBootMenu();
+    DrawHideHud();
 }
 
 void RequestReset() {
@@ -427,7 +462,7 @@ extern "C" int match_window_open(const MatchWindowOptions* options) {
         "gInputEditorShown", inputEditor, lus.ctx->GetChildren().GetFirst<LUS::ControlDeck>(), lus.window));
     std::vector<std::string> debugWindows;
     if (options->read_men != nullptr) {
-        fm::AddMatchInspector(lus.window, options->read_men);
+        fm::AddMatchInspector(lus.window, options->read_men, options->draw_switches);
         debugWindows.push_back(fm::kMatchInspectorWindow);
     }
     if (options->read_men != nullptr && options->players != nullptr) {
@@ -436,6 +471,10 @@ extern "C" int match_window_open(const MatchWindowOptions* options) {
     }
     fm::AddSoundTest(lus.window);
     debugWindows.push_back(fm::kSoundTestWindow);
+    // A test's run does not read it, like the graphics settings.
+    if (options->draw_switches != nullptr && !testRun) {
+        options->draw_switches->set_hud_setting(HideHudWanted());
+    }
     std::function<void()> drawEnhancements;
     if (options->boot_menu) {
         drawEnhancements = DrawEnhancements;

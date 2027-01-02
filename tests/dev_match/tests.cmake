@@ -95,6 +95,48 @@ add_test(NAME dev_match_detects_hang COMMAND ${expect} 1 "the game hangs: no new
 set_tests_properties(dev_match_detects_hang PROPERTIES SKIP_RETURN_CODE 77 TIMEOUT 120)
 set_tests_properties(dev_match_detects_no-frame PROPERTIES TIMEOUT 120)
 
+# The draw switches (src/draw_switches.h; tests/dev_match/draw_switches.py says what each check looks at): two matches
+# without them, and the same two with each draw group hidden, with the HUD hidden and with everything hidden. The switch
+# must hide its part in every frame, and the match must go as without it. For the HUD also a match in which the player
+# opens the pause menu, which must stay.
+set(draw_switches ${Python3_EXECUTABLE} -B ${CMAKE_CURRENT_LIST_DIR}/draw_switches.py)
+set(paused ${match} --players 1 --pad-script ${PROJECT_SOURCE_DIR}/tests/pads/pause.txt --stop-after 800)
+function(dev_match_draw name base)
+    add_test(NAME dev_match_${name} COMMAND ${ARGN})
+    set_tests_properties(dev_match_${name} PROPERTIES SKIP_RETURN_CODE 77 FIXTURES_REQUIRED ${base})
+    if(FM_SANITIZE)
+        set_tests_properties(dev_match_${name} PROPERTIES TIMEOUT 120)
+    endif()
+endfunction()
+foreach(base base base-paused)
+    set(matches ${match} --match-file ${twice})
+    if(base STREQUAL "base-paused")
+        set(matches ${paused})
+    endif()
+    add_test(NAME dev_match_draw_${base} COMMAND ${draw_switches} ${base} ${log}_draw_${base} --run ${matches})
+    set_tests_properties(dev_match_draw_${base} PROPERTIES SKIP_RETURN_CODE 77 FIXTURES_SETUP dev_match_draw_${base})
+endforeach()
+foreach(group 0 1 2 3 4 5 6)
+    dev_match_draw(hide_group_${group} dev_match_draw_base ${draw_switches} ${group} ${log}_hide_group_${group}
+                   ${log}_draw_base --run ${match} --match-file ${twice})
+endforeach()
+dev_match_draw(hide_hud dev_match_draw_base ${draw_switches} hud ${log}_hide_hud ${log}_draw_base
+               --run ${match} --match-file ${twice})
+dev_match_draw(hide_hud_paused dev_match_draw_base-paused ${draw_switches} hud ${log}_hide_hud_paused
+               ${log}_draw_base-paused --run ${paused})
+dev_match_draw(hide_all dev_match_draw_base ${draw_switches} all ${log}_hide_all ${log}_draw_base
+               --run ${match} --match-file ${twice})
+# The controls: another group hidden than the one asked for, nodes that stay hidden in the game, and a frame with
+# everything hidden that sends no graphics task, so that the port draws no picture and F1's menu would be gone.
+dev_match_draw(detects_wrong_group dev_match_draw_base ${expect} 1 "FAIL: group 3 is still drawn at match 1 frame"
+               ${draw_switches} 3 ${log}_hide_wrong_group ${log}_draw_base
+               --run ${match} --match-file ${twice} --fault hide-other-group)
+dev_match_detects(kept_hidden "the draw switches left [0-9]+ nodes hidden" --hide-group 3 --fault keep-hidden
+                  --match-file ${twice})
+dev_match_draw(detects_no_empty_picture dev_match_draw_base ${expect} 1
+               "dev-match: FAIL: .*the game goes on without drawing a frame" ${draw_switches} all
+               ${log}_hide_no_empty ${log}_draw_base --run ${match} --match-file ${twice} --fault no-empty-picture)
+
 if(NOT WIN32)
     # A file of matches can also be a pipe, which can be read only once.
     add_test(NAME dev_match_pipe COMMAND ${expect} 0 "passed: 2 matches" sh -c "cat '${twice}' | \"$@\"" sh
@@ -203,6 +245,15 @@ if(NOT WIN32)
 endif()
 dev_match_window(detects_no_archive ${look} no-archive ${log}_no_archive ${window})
 
+# The draw switches in the picture (window.py's draw-switches says what it checks): one frame in the fight, with each
+# draw group, the HUD and everything hidden, and with everything but each group hidden. The control hides nothing.
+dev_match_window(draw_switches ${look} draw-switches ${log}_draw_switches ${window} --full-speed)
+dev_match_window(detects_no_hiding ${expect} 1 "FAIL: hiding group 0 changed 0 pixels" ${look} draw-switches-ignored
+                                   ${log}_no_hiding ${window} --full-speed --fault ignore-switches)
+if(FM_SANITIZE)
+    set_tests_properties(dev_match_window_draw_switches PROPERTIES TIMEOUT 900)
+endif()
+
 if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
     # Only a match without a window keeps to one processor core. Each control is a match that does the other.
     dev_match_window(all_cores ${look} all-cores ${log}_cores ${window})
@@ -260,6 +311,15 @@ if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
         set_tests_properties(dev_match_window_inspector dev_match_window_player_console dev_match_window_player_log
             PROPERTIES TIMEOUT 120)
     endif()
+    # F1's "Hide the HUD" from a settings file of its own: the HUD is hidden at the N64's speed, and not in a run at full
+    # speed, as the tests' are, whose pictures a player's settings must not change. Each control is the other way round.
+    dev_match_window(hud_setting ${look} hud-setting ${log}_hud_setting ${window} --stop-after 60)
+    dev_match_window(detects_hud_shown ${expect} 1 "FAIL: the HUD was hidden in some frames" ${look} hud-setting-off
+                                       ${log}_hud_shown ${window} --stop-after 60)
+    dev_match_window(hud_setting_test_run ${look} hud-setting-test-run ${log}_hud_test_run ${window} --full-speed
+                                          --stop-after 60)
+    dev_match_window(detects_hud_hidden ${expect} 1 "FAIL: the HUD was hidden in no frame" ${look}
+                                        hud-setting-test-run ${log}_hud_hidden ${window} --stop-after 60)
     if(NOT FM_SANITIZE)
         # The N64's speed, for ten seconds (the sanitizers make the drawing too slow for it). The control does not wait.
         dev_match_window(speed ${look} speed ${log}_speed ${window} --stop-after 300)

@@ -130,8 +130,8 @@ The steps below have the same names as on GitHub.
    and at last `Game code: final-mutiny is the player's program, with the whole game (N game files)`. The step fails
    when that last line is missing.
 5. *Build*: `final-mutiny`, the whole game, and `final-mutiny-match`, the developer match, among the rest.
-6. *Run the tests*: every test that needs no ROM, those of the first job and those that need game code but no ROM;
-   the tests that need the ROM are listed as skipped.
+6. *Run the tests*: every test that needs no ROM, those of the first job and those that need game code but no ROM, such
+   as `draw_switches`; the tests that need the ROM are listed as skipped.
 
 **The decompilation's kept lists.** The game files a program compiles are worked out by the decompilation's
 `tools/port_filelist.py`, from data that the decompilation's own build extracts from the ROM. A clone has no such data,

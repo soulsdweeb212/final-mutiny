@@ -85,6 +85,11 @@ int32_t port_song_asked(int32_t song);
  * to start the same one again) and how the new one is blended in. It only passes the news on (src/game_sdk.c,
  * game_sdk_set_anim_hook). */
 void port_anim_started(int32_t slot, int16_t anim, int16_t previous, int32_t blend);
+/* func_80003138, the render thread, calls these just before and just after it chooses which of the scene's chains a
+ * frame draws (func_80002730), for the draw switches. They only pass the call on (src/game_sdk.c,
+ * game_sdk_set_scene_choosing). */
+void port_scene_choose_begin(void);
+void port_scene_choose_end(void);
 
 /* How many times the game has called port_res_loaded since the program started (src/port.c). */
 uint32_t port_res_loaded_count(void);

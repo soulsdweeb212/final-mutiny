@@ -11,7 +11,7 @@ import shutil
 import subprocess
 import sys
 
-OPTIONS = ('--match-log', '--men-log', '--res-log', '--record-pads')  # every option that writes a file
+OPTIONS = ('--match-log', '--men-log', '--draw-log', '--res-log', '--record-pads')  # every option that writes a file
 TEXT = b'match 1 was the best one\nframe 1 of the film: a resource\n'
 g_failed = 0
 

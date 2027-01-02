@@ -19,6 +19,7 @@
  *   unheld     the program lets the motors go where it should hold them: "FAIL: a hold stops the motors"
  *   songs-free the Sound Player does not take the hold on the songs: "FAIL: a screen's request waits while the songs
  *              are held"
+ *   scene-choosing  the program sets no hooks around the scene's choice: "FAIL: the two hooks around the scene's choice"
  *   anim-hook  the hook hears of no animation (game_sdk_plant_anim_hook_fault): "FAIL: the hook hears of the animation"
  *   song-hold  the hold lets the game's requests go on, as Turnbuckle Dive's does (game_sdk_plant_song_hold_fault):
  *              "FAIL: a screen's request waits while the songs are held"
@@ -646,10 +647,35 @@ static void test_anim_hook(void) {
     expect_log("man 3: 7 after -1, blend 6|", "the hook hears of the animation that starts while it is set");
 }
 
+/* ---- The hooks around the scene's choice ---- */
+
+static void fake_choose_begin(void) {
+    note("begin|");
+}
+
+static void fake_choose_end(void) {
+    note("end|");
+}
+
+static void test_scene_choosing(void) {
+    port_scene_choose_begin();
+    port_scene_choose_end();
+    if (!control("scene-choosing")) {
+        game_sdk_set_scene_choosing(fake_choose_begin, fake_choose_end);
+    }
+    port_scene_choose_begin();
+    port_scene_choose_end();
+    game_sdk_set_scene_choosing(NULL, NULL);
+    port_scene_choose_begin();
+    port_scene_choose_end();
+    expect_log("begin|end|", "the two hooks around the scene's choice run while they are set");
+}
+
 int main(int argc, char **argv) {
     static const char *const controls[] = { "swap",  "deadlock", "no-queue", "endless", "short",
                                             "classes", "started", "dropped", "idle", "stick", "no-pak",
-                                            "kept",    "unheld", "songs-free", "song-hold", "anim-hook" };
+                                            "kept",    "unheld", "songs-free", "song-hold", "anim-hook",
+                                            "scene-choosing" };
     size_t i;
 
     exit_on_abort();
@@ -664,7 +690,7 @@ int main(int argc, char **argv) {
         fprintf(stderr,
                 "usage: game_sdk [swap | deadlock | no-queue | endless | short | classes | started | dropped | idle | "
                 "stick | no-pak | kept | unheld | songs-free | song-hold | "
-                "anim-hook]\n");
+                "anim-hook | scene-choosing]\n");
         return 2;
     }
     if (control("no-queue")) {
@@ -677,6 +703,7 @@ int main(int argc, char **argv) {
     test_rumble();
     test_sound();
     test_anim_hook();
+    test_scene_choosing();
     printf("game_sdk: %s\n", g_failures == 0 ? "passed" : "FAILED");
     return g_failures == 0 ? 0 : 1;
 }

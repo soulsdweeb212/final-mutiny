@@ -19,6 +19,7 @@ typedef struct {
     int no_idle_random;   /* 1: without the random number of each frame (game_sdk_set_idle_random) */
     const char *match_log; /* write the match log to this file, or NULL */
     const char *men_log;   /* write the men's log (src/dev/men_log.h) to this file, or NULL */
+    const char *draw_log;  /* for the tests: write the draw log (src/dev/draw_log.h) to this file, or NULL */
     const char *res_log;   /* write the resource log (src/res_log.h) to this file, or NULL */
     int window;            /* 1: play them in a window, at the N64's speed; 0: without one, at full speed */
     int full_speed;        /* 1: at full speed in the window too, for tests */
@@ -32,6 +33,9 @@ typedef struct {
     const char *replay_pads; /* give the game the reads of this pad file instead, or NULL */
     const char *pad_script;  /* a pad script that presses the buttons, or NULL */
     uint32_t pad_bot;        /* the pad bot plays the players' controllers, from this seed; 0: no bot */
+    /* The draw switches (src/draw_switches.h): */
+    uint32_t hide_groups;  /* bit n hides draw group n from the picture */
+    int hide_hud;          /* 1: hides the HUD from the picture, but not the pause menu or the fades */
     uint32_t hold;         /* for the tests: hold the window for so many milliseconds at frame HOLD_FRAME */
     const char *fault;     /* for the tests: make this mistake on purpose (kFaults in dev_match.c), or NULL */
     /* for the tests: run this command of the window's console when the window opens, such as the Match Inspector's

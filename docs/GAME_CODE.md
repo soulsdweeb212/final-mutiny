@@ -228,10 +228,10 @@ Input Editor (below) and the graphics settings ([below](#graphics-settings)); it
 ([below](#the-match-inspector)), the Player Console ([below](#the-player-console)), the Sound Test
 ([below](#the-sound-test)), LibUltraShip's Console, Stats and Gfx Debugger, as in the asset viewer
 ([VIEWER.md](VIEWER.md)), and the log level ([below](#the-players-launch)). Its
-Enhancements menu, for what the port adds to the game, has the Boot setting ([below](#the-splash-screen)) and the Sound
-Player ([below](#the-sound-player)) in the game's program, `final-mutiny`; the developer match has nothing there, so it
-shows no Enhancements menu. At the right end, Reset starts the game again ([below](#reset)) and Quit ends the program,
-as does closing the window or Ctrl+C in the terminal. The program then ends with exit code 0 if no check has failed. The
+Enhancements menu, for what the port adds to the game, has the Boot setting ([below](#the-splash-screen)), Hide the HUD
+([below](#draw-groups)) and the Sound Player ([below](#the-sound-player)) in the game's program, `final-mutiny`; the
+developer match has nothing there, so it shows no Enhancements menu. At the right end, Reset starts the game again
+([below](#reset)) and Quit ends the program, as does closing the window or Ctrl+C in the terminal. The program then ends with exit code 0 if no check has failed. The
 window's settings (`final-mutiny.cfg.json`) and LibUltraShip's log (`logs/final-mutiny.log`) lie beside the program; in
 the player's launch that log is the console log ([below](#the-players-launch)).
 
@@ -370,9 +370,9 @@ never sees any of it: only the drawing changes, so the game plays exactly the sa
 ### The Match Inspector
 
 F1, Debug, Match Inspector shows the match as data: the four men in a table, the match's own values and a map of the
-ring from above. It can also pause the game, run it a frame at a time and slow it down (`src/dev/match_inspector.cpp`,
-adapted from Turnbuckle Dive's). It is in both programs that show the game, `final-mutiny-match --dev-match` and the
-player's `final-mutiny`, where the table fills whenever a match is played: the attract demo, an exhibition, a
+ring from above. It can also pause the game, run it a frame at a time and slow it down, and hide parts of the picture
+([below](#draw-groups)) (`src/dev/match_inspector.cpp`, adapted from Turnbuckle Dive's). It is in both programs that
+show the game, `final-mutiny-match --dev-match` and the player's `final-mutiny`, where the table fills whenever a match is played: the attract demo, an exhibition, a
 championship. Elsewhere it says that there is no match, and its pause and step still work.
 
 | Key | What it does |
@@ -436,14 +436,76 @@ the last match's values, so the reader then gives nothing but the frame.
   the music go on as before, but make too little sound a second to play without breaks. At full speed (the tests'
   `--full-speed`) there is no clock to slow.
 
-Not brought over from Turnbuckle Dive: its draw switches and draw order, which belong to Revenge's scene system.
+### Draw groups
+
+Everything that a match draws is a *node* of its scene, and each node has a draw group (`SceneNode.unk18`), which
+decides when it is drawn. Under the ring map the Match Inspector has a box for each group that a match uses. A group
+without its tick is left out of the picture, and the match plays on as before.
+
+| Group | What it holds |
+| :-- | :-- |
+| 0 | The arena: the crowd with its signs, the stage, the floor, the barricades; the steel steps on the far side; the parts of a man who is outside the ring on its far side |
+| 6 | The ring mat (`func_8001B548`) |
+| 3 | The ring posts, the turnbuckles and their cables, and the steel cage of a cage match (`func_8001B548`), and the sprites of the hits (`func_80023E9C`, inferred) |
+| 4 | The men in the ring, with their shadows, the ropes (`func_80022B98`), and steel steps on the near side |
+| 1, 2 | The parts of a man who stands on the apron or climbs over the ropes, with their shadows: 1 on the far side, 2 on the near side |
+| 5 | The HUD, the pause menu and the fades; the lens flares of the arena's lights; the parts of a man who is outside the ring on its near side |
+
+This is what the pictures show with each group hidden, and with each one alone. The groups of a man's parts come from the
+code: `func_800151A0` chooses one for each part at every frame, by where it is, and whether a side of the ring is the far
+or the near one comes from `func_800231A4` (0 or 5, in `D_80084620`). So one box does not always hide a whole man, and
+without group 5 a man outside the ring can lose parts too. Backstage the men are always in group 4, and the room and its
+furniture are split between groups 0 and 4. Group 7 is not used.
+
+The game draws without a depth buffer: what is drawn later covers what was drawn before. Each frame it sorts the
+scene's chains of work blocks by their depth (`func_80002400`) and then picks them in eight passes (`func_80002730`):
+group 0's lists, group 0's meshes, group 6, group 3, group 4's meshes, group 4's lists, group 5's meshes, group 5's
+lists. The meshes of groups 1, 2, 3 and 6 go with group 4's (the table `D_80043618`), and lists of groups 1, 2 and 7
+would never be drawn; a box counts by the node's own group. "Draw order (depth sort)", under the boxes, lists the
+chains in the order of that sort:
+
+| Column | What it shows |
+| :-- | :-- |
+| # | the chain's place in the order |
+| group | its node's draw group |
+| kind | `mesh` or `list` (a display list); `2D` when it is placed straight in the picture, without perspective |
+| depth | what the game sorts by |
+| z | its centre's distance in front of the camera |
+| drawn | `yes`; `hidden`, when the game itself does not draw it; `switched off`, when a box or "Hide the HUD" hides it |
+
+A chain that is listed with `yes` can still be out of the camera's view: the game leaves such a mesh out as it picks.
+
+**The HUD.** "HUD only" hides the meters, the portraits, the names, the timer and the big messages: the flat nodes of
+group 5, but not the pause menu (`D_80151F00`), which would go on taking the buttons unseen, nor the fades to black and
+white (`D_80158F18`). "Hide the HUD" in F1's Enhancements menu does the same in the player's `final-mutiny`, and is saved
+(`gHideHud`). The boxes of the inspector are not: each start shows everything. So that a player's choice never reaches
+a test's pictures, the runs at full speed and those that save pictures do not read `gHideHud`. Outside a match nothing
+is hidden.
+
+On the command line `final-mutiny-match --dev-match` takes `--hide-group N`, once for each group to hide, and
+`--hide-hud`. A box, the setting and `--hide-hud` each hide the HUD on their own; the inspector says so when one of the
+other two does.
+
+**How it works** (`src/draw_switches.c`, adapted from Turnbuckle Dive's `src/dev/dev_records.c`). The game leaves out a
+node whose group has the bit 0x80. The render thread (`func_80003138`) picks what a frame draws in one call, of
+`func_80002730`, and the decompilation has a call of `port_scene_choose_begin` just before it and one of
+`port_scene_choose_end` just after, on the PC only. The first sets the bit in the nodes that are switched off, and the
+second gives each of them its own byte back. No other thread of the game runs in between, and what `func_80002730`
+writes only the render thread reads, so the game never sees the bit: the match log and the men's log are those of a
+match without a switch, but for the columns `main` and `draw`, which have what is drawn in them. With no switch on,
+nothing of the game is read or written. A change takes effect with the next frame, so press F7 to see it while the game
+is paused.
+
+With everything hidden the game would send no graphics task at all. The port draws a picture when one comes, so F1's
+menu would stand still and nothing could be switched on again. `port_scene_choose_end` then puts one empty work block in
+the frame, whose task only clears the picture.
 
 ### The Player Console
 
 F1, Debug, Player Console shows each of the four men, live, and keeps a log of what happens to them
 (`src/dev/player_console.cpp`, adapted from Turnbuckle Dive's). It is in the same programs as the Match Inspector. It is
-opened with the mouse or the keyboard; no game pad button opens it. Only whether it shows is saved
-(`gPlayerConsoleShown`).
+opened with the mouse or the keyboard; no game pad button opens it. The first time, it opens whole, its close box too,
+in a game window of 640x480. Only whether it shows is saved (`gPlayerConsoleShown`).
 
 The table has a row for each man: his name, his wrestler id in hexadecimal, his costume, where he is (the ring, the
 apron, or the record's number for a place that has no name yet), x y z, his animation with its frame and its length
@@ -714,6 +776,7 @@ program may use all cores.
 | `--match-log FILE` | Writes one line for each frame (below). |
 | `--men-log FILE` | Writes the whole records of the four men at each frame, for a comparison with the original game ([below](#comparing-with-the-original-game)). A whole match takes some 70 MB. |
 | `--res-log FILE` | Writes one line for each resource that the game loads ([below](#finding-a-fault-in-a-match)). |
+| `--hide-group N`, `--hide-hud` | Leave a draw group, or the HUD, out of the picture ([above](#draw-groups)): in a window, or in captured frames. |
 
 Only one of `--pad-script`, `--pad-bot` and `--replay-pads` at a time.
 
@@ -975,6 +1038,8 @@ CTest lists them as skipped.
 | `dev_match_detects_...` | Each check above must see a mistake made for it: a low frame cap, a wrong file of matches, or `--fault NAME`, which makes one of the mistakes listed in `src/dev/dev_match.c`. |
 | `dev_match_pipe` | A file of matches that comes through a pipe. |
 | `dev_match_keeps_files`, `dev_match_no_name` | The options that write a file leave other files alone, also under a second name or a link, and need a name. |
+| `dev_match_draw_base`, `dev_match_hide_group_0` to `..._6`, `dev_match_hide_hud`, `dev_match_hide_all`, `dev_match_detects_wrong_group`, `..._kept_hidden`, `..._no_empty_picture` | Two matches without a draw switch, and the same two with each draw group, the HUD and everything hidden (`tests/dev_match/draw_switches.py`). Each frame must draw nothing of what is hidden and all else as often as without the switch (the tests' `--draw-log FILE`, `src/dev/draw_log.c`), the men's log must be the same byte for byte, and the match log in the columns of the game. Another group hidden than the one asked for, nodes that stay hidden in the game, and a frame with everything hidden that sends no graphics task must be reported. |
+| `dev_match_draw_base-paused`, `dev_match_hide_hud_paused` | The same for the HUD in a match whose player opens the pause menu: the menu stays. |
 | `pads_bot`, `pads_replay`, `pads_replay_same`, `pads_detects_other_options` | One player, played by the pad bot to a pinfall or a submission, with every read recorded; the replay gives the same log. Replayed with other players, the file is out of step. |
 | `pads_replay_plain`, `..._again`, `..._changed`, `pads_plain_same`, `pads_detects_changed_byte`, `pads_detects_end` | A pad file of plain inputs replayed twice gives the same log; with one byte of read 1001 changed, the log differs first at frame 1001. A file that ends too soon fails. |
 | `pads_two_matches`, `pads_second_match`, `pads_detects_second_match_rest` | Two default matches from one seed; the second goes as the first, but for the variables listed above. |
@@ -988,7 +1053,7 @@ CTest lists them as skipped.
 | `dev_match_window_speed`, `..._detects_full_speed` | Ten seconds of a match at 60 retraces a second, within 1%. With `--full-speed` the check must fail. Linux only, and not in the asan build, which is too slow for it. |
 | `dev_match_window_slow_motion`, `..._detects_normal_speed` | The Match Inspector's slow motion 2 gives 30 retraces a second, within 1%; at 1 the check must fail. Linux only, as the speed check it shares, and not in the asan build. |
 | `dev_match_window_inspector`, `..._inspector_same_match`, `..._detects_hidden_inspector` | With a settings file of its own (in `$SHIP_HOME`) that shows the Match Inspector, it shows in every picture and reads the match in each, and the two matches write the same log as without a window. A settings file that does not show it must fail the check. Linux only, where LibUltraShip reads `$SHIP_HOME`. |
-| `dev_match_window_player_console`, `..._player_console_same_match`, `..._detects_hidden_player_console` | The same for the Player Console. Linux only, for the same reason. |
+| `dev_match_window_player_console`, `..._player_console_same_match`, `..._detects_hidden_player_console` | The same for the Player Console, which also opens whole, its close box too, in a game window of 640x480. Linux only, for the same reason. |
 | `dev_match_window_player_log`, `..._detects_unheard_animations`, `..._detects_missing_start`, `..._detects_late_hook` | The Player Console's log of two matches, held against the men's records at each frame's end (`--men-log`, `tests/dev_match/player_log.py`): every new animation of a man has its start in the log, the last one that the log has in a frame is the one in his record, each start names the animation that he had before it, and no start came from another record. A run in which the window hears of no start (`--fault anim-hook`), the log without one of the starts, and the log read as if the game told of a start only after it had noted the new animation, must fail. Linux only. |
 | `dev_match_window_sixty`, `..._sixty_same_match`, `..._detects_thirty` | At 60 pictures a second (`--frame-rate 60`), a picture halfway between every two frames, nine in ten of them blended, and the two matches write the same log as without a window. At 30 the check must fail. On Windows too, where LibUltraShip draws with DirectX 11. |
 | `dev_match_window_sixty_setting`, `..._detects_setting_30` | F1's Frame rate at 60, from a settings file of its own (in `$SHIP_HOME`), at the N64's speed for ten seconds: the halfway pictures, 60 retraces a second within 1%, as at 30, and the clock never started again. The setting at 30 must fail the check. Linux only, and not in the asan build. |
@@ -997,6 +1062,8 @@ CTest lists them as skipped.
 | `dev_match_window_close`, `..._detects_no_close` | Closing the window ends the program with exit code 0. A program without a window must fail the check. Linux only (a signal closes it). |
 | `dev_match_window_all_cores`, `..._detects_one_core`, `..._headless_one_core` | Every thread may use every core in a window, and not without one. Linux only. |
 | `dev_match_window_capture`, `..._detects_white`, `..._detects_no_frame`, `..._detects_list` | Captured frames: the same lists with and without a window, and pictures that show something. The first frame, which is white, must fail. So must a frame that never comes, and a wrong list. |
+| `dev_match_window_draw_switches`, `..._detects_no_hiding` | Frame 300 in the window with each draw group, the HUD and everything hidden: each changes the picture, and a group, but for 1%, only where it paints itself: where it changes the picture of the groups that the game draws before it. Without a switch the lists are the same as without a window. With switches that hide nothing the check must fail. |
+| `dev_match_window_hud_setting`, `..._detects_hud_shown`, `..._hud_setting_test_run`, `..._detects_hud_hidden` | Hide the HUD from a settings file of its own (in `$SHIP_HOME`): the HUD is hidden at the N64's speed, and shown at full speed, as the tests run. Each control is the other way round. Linux only. |
 | `dev_match_window_crash` | The crash report also works with a window. Linux only, and not in the asan build. |
 | `dev_match_window_no_screen`, `..._detects_no_archive` | Without a screen the program says so and ends with 77, as on a machine without a screen or without OpenGL, where CTest lists the window tests as skipped. A fault of the program's own, a missing `f3d.o2r`, must fail instead. |
 
@@ -1009,8 +1076,9 @@ Windows too, where LibUltraShip would otherwise play through WASAPI, and leaves 
 it named before (`Window.AudioBackend`, or none); a player who never sets the variable gets LibUltraShip's own
 choice. The test `sound_backend` checks it. The window tests that run at full speed or capture frames also start
 with the graphics settings' starting values ([above](#graphics-settings)), whatever the build folder's settings file
-holds. `tests/dev_match/window.py` makes those checks that look at the program from outside. Six tests need no ROM:
-`retrace_clock` runs the clock with a time of its own, on displays of several refresh rates and in slow motion,
+holds. `tests/dev_match/window.py` makes those checks that look at the program from outside. Seven tests need no ROM:
+`draw_switches` hides nodes of a made-up scene and looks for every byte afterwards (only with game code), `retrace_clock`
+runs the clock with a time of its own, on displays of several refresh rates and in slow motion,
 `man_records` reads made-up men's records as the Match Inspector does, `man_events` makes up what the Player Console
 hears of, `frame_blend` blends made-up frames for 60 pictures a second, `frame_chain` chains made-up lists, and
 `frame_capture` captures made-up lists, among them broken ones that it must refuse: one that leads into a segment that

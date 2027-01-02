@@ -42,6 +42,7 @@
 #include "crash_report.h"
 #include "dev/dev_memory.h"
 #include "dev/dev_pads.h"
+#include "dev/draw_log.h"
 #include "dev/frame_capture.h"
 #include "dev/match_log.h"
 #include "dev/match_setup.h"
@@ -50,6 +51,7 @@
 #include "dev/match_window.h"
 #endif
 #include "dev/men_log.h"
+#include "draw_switches.h"
 #include "game.h"
 #include "game_sdk.h"
 #include "game_vars.h"
@@ -164,6 +166,10 @@ static const char *const kFaults[] = {
     "hold",     /* DevMatchOptions.hold holds the game outside the window's code */
     "reset-no-restart", /* a Reset starts nothing (src/main.c) */
     "anim-hook", /* the Player Console hears of no animation that the game starts */
+    "hide-other-group", /* --hide-group hides the group after the one it names */
+    "keep-hidden",      /* what the draw switches hide stays hidden in the game */
+    "ignore-switches",  /* the draw switches hide nothing */
+    "no-empty-picture", /* a frame with everything switched off sends no graphics task */
 };
 
 /* Whether the run makes this mistake. */
@@ -594,6 +600,34 @@ static void say_players(void) {
     printf("\n");
 }
 
+/* Whether the draw switches have put back everything that they hid for the frame, and nobody wrote to it meanwhile. */
+static int draw_switches_kept_game(void) {
+    const uint32_t left = draw_switches_left_hidden();
+    const uint32_t changed = draw_switches_counts().changed;
+    char what[96];
+
+    if (left != 0) {
+        snprintf(what, sizeof(what), "the draw switches left %u nodes hidden", left);
+        fail(what);
+    }
+    if (changed != 0) {
+        snprintf(what, sizeof(what), "%u nodes changed while the draw switches hid them", changed);
+        fail(what);
+    }
+    return left == 0 && changed == 0;
+}
+
+static void say_draw_switches(void) {
+    const DrawSwitchCounts counts = draw_switches_counts();
+
+    if (counts.frames != 0 && !g.failed) {
+        printf("dev-match: draw switches: hid %u nodes in %u frames, all put back\n", counts.nodes, counts.frames);
+    }
+    if (counts.hud_frames != 0) {
+        printf("dev-match: draw switches: the HUD was hidden in %u frames\n", counts.hud_frames);
+    }
+}
+
 /* A frame has been handed over and drawn; the game stands still where it has handed it over. */
 static void area_name(int32_t area, char *name, size_t size);
 
@@ -606,6 +640,7 @@ static void on_frame(void) {
     g.first_frames += g.number == 1;
     match_log_frame(g.frames);
     men_log_frame(g.number, g.frames);
+    draw_log_frame(g.number, g.frames);
     port_set_frame(g.frames + 1); /* the one that the game makes next */
     if (g.frames == 1) {
         say_players();
@@ -661,7 +696,9 @@ static void on_frame(void) {
     if (fault("leak")) {
         g_lost = malloc(1024);
     }
-    if (g.number == 1 && g.frames == g.options->stop_after && !g.stopped) {
+    if (!draw_switches_kept_game()) {
+        game_sdk_stop();
+    } else if (g.number == 1 && g.frames == g.options->stop_after && !g.stopped) {
         printf("dev-match: match 1 (%s): stopped after %u frames, as asked\n", g.match.name, g.frames);
         g.stopped = 1;
         game_sdk_stop();
@@ -834,6 +871,23 @@ static int fail_before_run(void) {
     return 1;
 }
 
+/* The planted mistake that is the draw switches' own, if there is one. */
+static DrawSwitchFault draw_switch_fault(void) {
+    if (fault("hide-other-group")) {
+        return DRAW_SWITCH_HIDE_OTHER_GROUP;
+    }
+    if (fault("keep-hidden")) {
+        return DRAW_SWITCH_KEEP_HIDDEN;
+    }
+    if (fault("ignore-switches")) {
+        return DRAW_SWITCH_IGNORE;
+    }
+    if (fault("no-empty-picture")) {
+        return DRAW_SWITCH_NO_EMPTY_PICTURE;
+    }
+    return DRAW_SWITCH_NO_FAULT;
+}
+
 int dev_match_run(const Rom *rom, const DevMatchOptions *options) {
     const GameSdkHooks hooks = { NULL, on_draw, on_retrace, read_pads };
     struct timespec start, end;
@@ -851,6 +905,9 @@ int dev_match_run(const Rom *rom, const DevMatchOptions *options) {
     if (fault("anim-hook")) {
         game_sdk_plant_anim_hook_fault();
     }
+    draw_switches_plant_fault(draw_switch_fault());
+    draw_switches_set_groups(options->hide_groups);
+    draw_switches_set_hud_option(options->hide_hud);
     rom_attach(rom);
     game_vars_use_functions(game_var_functions, game_var_function_count);
     game_vars_load_main();
@@ -870,6 +927,7 @@ int dev_match_run(const Rom *rom, const DevMatchOptions *options) {
         window.pictures = options->capture != NULL;
         window.read_men = man_records_read;
         window.players = &man_events;
+        window.draw_switches = &draw_switches_for_window;
         window.boot_menu = 0; /* the developer match has no boot */
         window.read_scene = frame_scene_read;
         window.forced_frame_rate = (int)options->frame_rate;
@@ -910,6 +968,10 @@ int dev_match_run(const Rom *rom, const DevMatchOptions *options) {
         printf("dev-match: FAIL: %s: %s\n", options->men_log, log_file_error());
         return fail_before_run();
     }
+    if (options->draw_log != NULL && !draw_log_open(options->draw_log)) {
+        printf("dev-match: FAIL: %s: %s\n", options->draw_log, log_file_error());
+        return fail_before_run();
+    }
     if (options->res_log != NULL && !res_log_open(options->res_log)) {
         printf("dev-match: FAIL: %s: %s\n", options->res_log, log_file_error());
         return fail_before_run();
@@ -920,6 +982,7 @@ int dev_match_run(const Rom *rom, const DevMatchOptions *options) {
     res_log_watch(on_load, NULL);
     port_overlay_set_hook(on_overlay);
     game_sdk_set_hooks(&hooks);
+    game_sdk_set_scene_choosing(draw_switches_choose_begin, draw_switches_choose_end);
     game_sdk_set_idle_random(options->no_idle_random ? NULL : func_80036110);
     if (!watchdog_start()) {
         port_fatal("dev-match: the system gives no thread for the watchdog");
@@ -936,6 +999,7 @@ int dev_match_run(const Rom *rom, const DevMatchOptions *options) {
     atomic_store(&g_watch_ends, 1);
     watchdog_join();
     game_sdk_set_idle_random(NULL);
+    game_sdk_set_scene_choosing(NULL, NULL);
     game_sdk_set_hooks(NULL);
     port_overlay_set_hook(NULL);
     res_log_watch(NULL, NULL);
@@ -947,6 +1011,9 @@ int dev_match_run(const Rom *rom, const DevMatchOptions *options) {
     }
     if (!men_log_close()) {
         fail("the men's log could not be written");
+    }
+    if (!draw_log_close()) {
+        fail("the draw log could not be written");
     }
     if (!dev_pads_close()) {
         fail("the pad file could not be written");
@@ -962,6 +1029,7 @@ int dev_match_run(const Rom *rom, const DevMatchOptions *options) {
     }
     frame_capture_close();
     free(g.list);
+    say_draw_switches();
     seconds = (double)(end.tv_sec - start.tv_sec) + (double)(end.tv_nsec - start.tv_nsec) / 1e9;
     printf("dev-match: %s: %u matches, %u frames in %.1f seconds, %u handles in use\n",
            g.failed ? "FAILED" : "passed", g.number, g.all_frames, seconds, port_slot_count());

@@ -1,7 +1,8 @@
 /* What the Match Inspector (src/dev/match_inspector.h) and the Player Console (src/dev/player_console.h) show of the
  * game: the four men and the match, as plain values, and what happens to the men.
  * The window's code (fm_window) is built without the game's code, so it never reads the game itself: the programs that
- * have the game give it a reader (MatchWindowOptions.read_men and .players, src/dev/man_records.h). C and C++. */
+ * have the game give it a reader (MatchWindowOptions.read_men and .players, src/dev/man_records.h), and the draw switches
+ * (MatchWindowOptions.draw_switches, src/draw_switches.h). C and C++. */
 #ifndef FM_INSPECTOR_DATA_H
 #define FM_INSPECTOR_DATA_H
 
@@ -120,6 +121,30 @@ typedef struct {
      * *lost is how many were lost before them, because more came than are kept. */
     size_t (*take)(InspectorEvent *events, size_t most, uint32_t *lost);
 } InspectorPlayers;
+
+/* One chain of the scene, for the Match Inspector's table of the order in which the game draws them. */
+typedef struct {
+    uint8_t group;      /* its draw group */
+    int hidden_by_game; /* the game itself does not draw it */
+    int switched_off;   /* a draw switch hides it */
+    int flat;           /* it is placed straight in the picture, without perspective */
+    int mesh;           /* 1: a mesh, 0: a display list */
+    float depth;        /* what the game sorts by */
+    float z;            /* its centre's distance in front of the camera */
+} InspectorDrawBlock;
+
+/* The window's way to the draw switches. */
+typedef struct {
+    void (*set_groups)(uint32_t groups); /* bit n hides draw group n */
+    uint32_t (*groups)(void);
+    /* "Hide the HUD", of the Match Inspector and of F1's Enhancements menu; either of them hides it. */
+    void (*set_hud_inspector)(int hide);
+    int (*hud_inspector)(void);
+    void (*set_hud_setting)(int hide);
+    int (*hud_elsewhere)(void); /* 1: something other than the inspector hides the HUD */
+    /* Fills blocks with at most most of the scene's chains, the farthest first; returns how many the scene has. */
+    size_t (*read_blocks)(InspectorDrawBlock *blocks, size_t most);
+} InspectorDrawSwitches;
 
 #ifdef __cplusplus
 }

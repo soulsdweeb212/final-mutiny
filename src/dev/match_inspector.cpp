@@ -12,6 +12,7 @@
 // Adapted from Turnbuckle Dive's src/dev/inspector.cpp (MIT, Copyright (c) 2026 soulsdweeb212).
 #include "dev/match_inspector.h"
 
+#include <algorithm>
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
@@ -59,6 +60,26 @@ constexpr float kTwoPi = 6.2831853f;
 // Where "PAUSED" shows, from the window's top left corner, in pixels.
 constexpr float kPausedX = 20.0f;
 constexpr float kPausedY = 20.0f;
+
+// The scene's draw groups in the order in which the game draws them (4, 1 and 2 together), and what each one holds: seen
+// by hiding each one at a time (docs/GAME_CODE.md, "Draw groups").
+struct DrawGroup {
+    int group;
+    const char* what;
+};
+constexpr DrawGroup kDrawGroups[] = {
+    { 0, "arena, men outside on the far side" },
+    { 6, "ring mat" },
+    { 3, "ring posts, turnbuckles, cage" },
+    { 4, "men in the ring, ropes" },
+    { 1, "men at the ropes, far side" },
+    { 2, "men at the ropes, near side" },
+    { 5, "HUD, lens flares, men outside on the near side" },
+};
+
+// The table of the draw order: at most as many chains as the game's list of the scene holds, and its height in pixels.
+constexpr size_t kMostDrawBlocks = 900;
+constexpr float kDrawOrderHeight = 240.0f;
 
 // The colours of the four men, in the table's headers and on the map.
 const ImVec4 kManColour[INSPECTOR_MEN] = { { 1.0f, 0.85f, 0.2f, 1.0f },
@@ -141,10 +162,10 @@ std::string PlaceText(uint16_t place) {
 class MatchInspector : public Ship::GuiWindow {
   public:
     MatchInspector(std::shared_ptr<Ship::ConsoleVariable> cvars, std::shared_ptr<Fast::Fast3dWindow> window,
-                   InspectorReadMen read)
+                   InspectorReadMen read, const InspectorDrawSwitches* drawSwitches)
         : Ship::GuiWindow(std::move(cvars), window, kMatchInspectorShown, false, kMatchInspectorWindow, kWindowSize,
                           ImGuiWindowFlags_None),
-          mGameWindow(std::move(window)), mRead(read) {
+          mGameWindow(std::move(window)), mRead(read), mDrawSwitches(drawSwitches) {
     }
 
   protected:
@@ -188,6 +209,10 @@ class MatchInspector : public Ship::GuiWindow {
         DrawMatchLines(match);
         DrawTable(men);
         DrawRing(men, match);
+        if (mDrawSwitches != nullptr) {
+            DrawGroups(*mDrawSwitches);
+            DrawOrder(*mDrawSwitches);
+        }
     }
 
   private:
@@ -323,8 +348,92 @@ class MatchInspector : public Ship::GuiWindow {
         }
     }
 
+    // A box for each draw group, ticked while it shows, and one for the HUD alone.
+    static void DrawGroups(const InspectorDrawSwitches& switches) {
+        ImGui::SeparatorText("Draw groups");
+        uint32_t hidden = switches.groups();
+        for (const DrawGroup& entry : kDrawGroups) {
+            const uint32_t bit = 1u << entry.group;
+            const std::string label = std::to_string(entry.group) + ": " + entry.what;
+            bool shown = (hidden & bit) == 0;
+            if (ImGui::Checkbox(label.c_str(), &shown)) {
+                hidden ^= bit;
+                switches.set_groups(hidden);
+            }
+        }
+        bool hudShown = switches.hud_inspector() == 0;
+        if (ImGui::Checkbox("HUD only (keeps the pause menu and fades)", &hudShown)) {
+            switches.set_hud_inspector(hudShown ? 0 : 1);
+        }
+        if (switches.hud_elsewhere() != 0) {
+            ImGui::TextDisabled("The HUD is hidden by F1, Enhancements or --hide-hud.");
+        }
+        ImGui::TextDisabled("From the next frame; F7 shows it while paused.");
+    }
+
+    static const char* KindText(const InspectorDrawBlock& block) {
+        if (block.mesh != 0) {
+            return block.flat != 0 ? "mesh 2D" : "mesh";
+        }
+        return block.flat != 0 ? "list 2D" : "list";
+    }
+
+    static const char* DrawnText(const InspectorDrawBlock& block) {
+        if (block.hidden_by_game != 0) {
+            return "hidden";
+        }
+        return block.switched_off != 0 ? "switched off" : "yes";
+    }
+
+    static void DrawOrderRow(int number, const InspectorDrawBlock& block) {
+        ImGui::TableNextRow();
+        ImGui::TableNextColumn();
+        ImGui::Text("%d", number);
+        ImGui::TableNextColumn();
+        ImGui::Text("%u", static_cast<unsigned>(block.group));
+        ImGui::TableNextColumn();
+        ImGui::TextUnformatted(KindText(block));
+        ImGui::TableNextColumn();
+        ImGui::Text("%.0f", block.depth);
+        ImGui::TableNextColumn();
+        ImGui::Text("%.0f", block.z);
+        ImGui::TableNextColumn();
+        ImGui::TextUnformatted(DrawnText(block));
+    }
+
+    // The scene's chains in the order that the game has sorted them in. A match has no depth buffer, so this order,
+    // within the order of the draw groups, decides what covers what.
+    static void DrawOrder(const InspectorDrawSwitches& switches) {
+        static InspectorDrawBlock blocks[kMostDrawBlocks];
+        const ImGuiTableFlags flags = ImGuiTableFlags_Borders | ImGuiTableFlags_RowBg | ImGuiTableFlags_ScrollY;
+
+        if (!ImGui::CollapsingHeader("Draw order (depth sort)")) {
+            return;
+        }
+        const size_t inScene = switches.read_blocks(blocks, kMostDrawBlocks);
+        const int count = static_cast<int>(std::min(inScene, kMostDrawBlocks));
+        ImGui::Text("%d chains of work blocks, farthest first", count);
+        if (!ImGui::BeginTable("order", 6, flags, ImVec2(0.0f, kDrawOrderHeight))) {
+            return;
+        }
+        ImGui::TableSetupScrollFreeze(0, 1); // the headers stay in view
+        for (const char* name : { "#", "group", "kind", "depth", "z", "drawn" }) {
+            ImGui::TableSetupColumn(name);
+        }
+        ImGui::TableHeadersRow();
+        ImGuiListClipper clipper;
+        clipper.Begin(count);
+        while (clipper.Step()) {
+            for (int index = clipper.DisplayStart; index < clipper.DisplayEnd; index++) {
+                DrawOrderRow(index, blocks[index]);
+            }
+        }
+        ImGui::EndTable();
+    }
+
     std::shared_ptr<Fast::Fast3dWindow> mGameWindow;
     InspectorReadMen mRead;
+    const InspectorDrawSwitches* mDrawSwitches;
 };
 
 // The number after a console command, or fallback when it has none. Returns false for a number out of least..most.
@@ -390,10 +499,11 @@ void AddConsoleCommands(const std::shared_ptr<Fast::Fast3dWindow>& window) {
 
 } // namespace
 
-void AddMatchInspector(const std::shared_ptr<Fast::Fast3dWindow>& window, InspectorReadMen read) {
+void AddMatchInspector(const std::shared_ptr<Fast::Fast3dWindow>& window, InspectorReadMen read,
+                       const InspectorDrawSwitches* drawSwitches) {
     auto cvars = window->GetContext()->GetChildren().GetFirst<Ship::ConsoleVariable>();
 
-    window->GetGui()->AddGuiWindow(std::make_shared<MatchInspector>(cvars, window, read));
+    window->GetGui()->AddGuiWindow(std::make_shared<MatchInspector>(cvars, window, read, drawSwitches));
     AddConsoleCommands(window);
 }
 

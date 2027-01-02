@@ -32,8 +32,10 @@ namespace fm {
 
 namespace {
 
-// The window's size the first time it shows.
+// The window's size the first time it shows, and its place from the game window's top left corner: below F1's menu bar
+// and whole, its close box too, in a game window of 640x480, its first size. ImGui's own first place is 60 pixels in.
 const ImVec2 kWindowSize(600.0f, 420.0f);
+const ImVec2 kWindowPlace(20.0f, 30.0f);
 
 constexpr size_t kMostLines = 5000;
 constexpr size_t kEventsAtOnce = 256;
@@ -246,6 +248,15 @@ class PlayerConsole : public Ship::GuiWindow {
     PlayerConsole(std::shared_ptr<Ship::ConsoleVariable> cvars, const std::shared_ptr<Ship::Window>& window)
         : Ship::GuiWindow(std::move(cvars), window, kPlayerConsoleShown, false, kPlayerConsoleWindow, kWindowSize,
                           ImGuiWindowFlags_None) {
+    }
+
+    void Draw() override {
+        if (IsVisible()) {
+            const ImVec2 corner = ImGui::GetMainViewport()->Pos;
+            const ImVec2 place(corner.x + kWindowPlace.x, corner.y + kWindowPlace.y);
+            ImGui::SetNextWindowPos(place, ImGuiCond_FirstUseEver);
+        }
+        Ship::GuiWindow::Draw();
     }
 
   protected:

@@ -1,11 +1,13 @@
 // The Match Inspector (src/dev/match_inspector.cpp): a window of F1's Debug menu that shows the match as data, the four
 // men and the match's own values, with a map of the ring, and that can pause the game, run it a frame at a time and slow
-// it down. It reads the game only through the reader its program gives it (src/dev/inspector_data.h). C++ only.
+// it down. Its draw groups hide parts of the scene from the picture, and its draw order lists what the scene draws. It
+// reads the game only through the functions its program gives it (src/dev/inspector_data.h). C++ only.
 //
 // Keys, keyboard only (no game pad button opens or drives it): F5 shows and hides it, F6 pauses and resumes, F7 runs one
 // frame and pauses, F8 changes the slow motion (1, 2, 4 and 8 times as long). They work with the window hidden too. The
 // Console (F1, Debug, Console) takes the commands pause, step [frames] and slowmo [1 to 16]. None of it is saved: each
-// start is at normal speed and not paused. Only whether the window shows is saved, in gMatchInspectorShown.
+// start is at normal speed and not paused, with every draw group shown. Only whether the window shows is saved, in
+// gMatchInspectorShown.
 //
 // Adapted from Turnbuckle Dive's src/dev/inspector.cpp (MIT, Copyright (c) 2026 soulsdweeb212).
 #ifndef FM_MATCH_INSPECTOR_H
@@ -29,7 +31,9 @@ constexpr const char* kMatchInspectorShown = "gMatchInspectorShown";
 
 // Adds the window, hidden unless the settings file says otherwise, and its console commands. Call it once, after
 // StartLibUltraShip and before AddDebugMenu (src/debug.h), and list kMatchInspectorWindow in the Debug menu.
-void AddMatchInspector(const std::shared_ptr<Fast::Fast3dWindow>& window, InspectorReadMen read);
+// drawSwitches: the draw switches (src/draw_switches.h), or NULL for an inspector without its draw groups and draw order.
+void AddMatchInspector(const std::shared_ptr<Fast::Fast3dWindow>& window, InspectorReadMen read,
+                       const InspectorDrawSwitches* drawSwitches);
 
 // Call it after each frame is drawn, with the frame's display list, while the game stands still. While the game is
 // paused, it keeps drawing that frame, without returning, until the pause ends, a step is asked for or the window

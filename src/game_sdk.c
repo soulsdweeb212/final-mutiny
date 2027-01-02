@@ -1177,6 +1177,26 @@ void port_anim_started(int32_t slot, int16_t anim, int16_t previous, int32_t ble
     g_anim_hook(slot, anim, previous, blend);
 }
 
+static void (*g_scene_choose_begin)(void);
+static void (*g_scene_choose_end)(void);
+
+void game_sdk_set_scene_choosing(void (*begin)(void), void (*end)(void)) {
+    g_scene_choose_begin = begin;
+    g_scene_choose_end = end;
+}
+
+void port_scene_choose_begin(void) {
+    if (g_scene_choose_begin != NULL) {
+        g_scene_choose_begin();
+    }
+}
+
+void port_scene_choose_end(void) {
+    if (g_scene_choose_end != NULL) {
+        g_scene_choose_end();
+    }
+}
+
 /* Whether a libmus call of the game's own is held back. */
 static int held_back(void) {
     return g_songs.hold && !g_songs.player_calls;

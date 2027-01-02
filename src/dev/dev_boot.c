@@ -74,6 +74,7 @@
 #include "splash_faces.h"
 #include "dev/sound_player.h"
 #endif
+#include "draw_switches.h"
 #include "error_log.h"
 #include "game.h"
 #include "game_sdk.h"
@@ -701,6 +702,7 @@ static int open_all(const DevBootOptions *options) {
         window.pictures = options->capture != NULL || options->splash_picture != NULL;
         window.read_men = man_records_read;
         window.players = &man_events;
+        window.draw_switches = &draw_switches_for_window;
         window.boot_menu = 1;
         window.add_windows = sound_player_add_windows;
         window.read_scene = frame_scene_read;
@@ -823,6 +825,7 @@ int dev_boot_run(const Rom *rom, const DevBootOptions *options) {
     res_log_watch(on_load, NULL);
     port_overlay_set_hook(on_overlay);
     game_sdk_set_hooks(&hooks);
+    game_sdk_set_scene_choosing(draw_switches_choose_begin, draw_switches_choose_end);
     game_sdk_set_idle_random(options->no_idle_random ? NULL : func_80036110);
     if (!options->play) {
         printf("dev-boot: the boot, %u frames%s\n", options->frames, options->frames == 0 ? " (no limit)" : "");
@@ -840,6 +843,7 @@ int dev_boot_run(const Rom *rom, const DevBootOptions *options) {
     game_saves_flush(); /* the writes of a frame that the run did not finish */
 
     game_sdk_set_idle_random(NULL);
+    game_sdk_set_scene_choosing(NULL, NULL);
     game_sdk_set_hooks(NULL);
     game_sdk_set_plugged(ALL_CONTROLLERS);
     port_overlay_set_hook(NULL);

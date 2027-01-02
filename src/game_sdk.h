@@ -152,6 +152,12 @@ void game_sdk_set_anim_hook(void (*hook)(int slot, int anim, int previous, int b
 /* For the tests (final-mutiny-match --fault anim-hook): the hook hears nothing. */
 void game_sdk_plant_anim_hook_fault(void);
 
+/* ---- The scene's choice ----
+ * What runs just before and just after the game's render thread chooses what a frame draws (port_scene_choose_begin and
+ * _end in src/game.h, which the game's func_80003138 calls). NULL, the default: nothing. The draw switches use them
+ * (src/draw_switches.h). Both run on the render thread, and no other thread of the game runs between them. */
+void game_sdk_set_scene_choosing(void (*begin)(void), void (*end)(void));
+
 /* ---- The save file (src/game_saves.c) ----
  * The cartridge's 128 KiB flash chip kept in one file: the chip's bytes in the N64's order, as the game writes them.
  * A program that wants one calls game_saves_use_file before the game runs, and game_saves_flush at each frame's end

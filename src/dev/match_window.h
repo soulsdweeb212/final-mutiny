@@ -27,6 +27,9 @@ typedef struct {
     /* What happens to the men (src/dev/man_records.h): with it and read_men, F1's Debug menu has the Player Console
      * (src/dev/player_console.h). NULL: no Player Console. */
     const InspectorPlayers *players;
+    /* The draw switches (src/draw_switches.h): with them, the Match Inspector has its draw groups, and F1's Enhancements
+     * menu, where there is one, "Hide the HUD", whose setting is then read when the window opens. NULL: none. */
+    const InspectorDrawSwitches *draw_switches;
     /* 1: F1's Enhancements menu has the Boot setting (match_window_boot_screen), in the program that boots the game */
     int boot_menu;
     /* Adds the program's own windows to F1's Enhancements menu, such as the Sound Player (src/dev/sound_player.h):

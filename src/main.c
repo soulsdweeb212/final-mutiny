@@ -50,6 +50,7 @@
 #endif
 #define VERSION_LINE_BYTES 128
 #define RESET_LINE_BYTES 64
+#define LAST_DRAW_GROUP 7 /* src/draw_switches.h */
 
 static const char USAGE[] =
     "Usage: final-mutiny [--headless --frames N] [--no-splash] [ROM]\n"
@@ -66,10 +67,14 @@ static const char USAGE[] =
     "                    [--random-pads SEED] [--frame-cap N] [--stop-after N] [--no-idle-randoms] [--full-speed]\n"
     "                    [--match-log FILE] [--men-log FILE] [--res-log FILE]\n"
     "                    [--players N] [--pad-script FILE] [--pad-bot SEED] [--record-pads FILE] [--replay-pads FILE]\n"
-    "                    [--capture FOLDER --capture-frames N,N-N,...] [--sound-wav FILE] [ROM]\n"
+    "                    [--capture FOLDER --capture-frames N,N-N,...] [--sound-wav FILE]\n"
+    "                    [--hide-group N]... [--hide-hud] [ROM]\n"
     "With no developer option, final-mutiny starts the game in its window, from its archive, which the first launch\n"
     "writes from the ROM; --headless runs it without the window for N frames (--frames N), for the tests.\n"
-    "--no-splash boots with the original's logos, whatever F1's Enhancements, Boot says.\n";
+    "--no-splash boots with the original's logos, whatever F1's Enhancements, Boot says.\n"
+    "--hide-group N leaves a draw group out of the picture (0 the arena, 3 the ring posts and the cage, 4 the men and\n"
+    "ropes, 1 and 2 the men at the ropes, 5 the HUD and more, 6 the ring mat), and --hide-hud the HUD alone; the match\n"
+    "plays the same.\n";
 
 /* Reads a resource id written in hex with 0x (0x4C02) or in decimal (19458). Returns 0 if the text is not one. */
 static uint32_t parse_res_id(const char *text) {
@@ -192,6 +197,23 @@ static int match_option(int argc, char **argv, int *i, DevMatchOptions *match, i
         match->no_idle_random = 1;
         return 1;
     }
+    if (strcmp(option, "--hide-hud") == 0) {
+        match->hide_hud = 1;
+        return 1;
+    }
+    if (strcmp(option, "--hide-group") == 0) {
+        uint32_t group = 0;
+
+        if (!option_number(argc, argv, i, 0, &group)) {
+            return -1;
+        }
+        if (group > LAST_DRAW_GROUP) {
+            fprintf(stderr, "--hide-group %u: from 0 to %d\n", group, LAST_DRAW_GROUP);
+            return -1;
+        }
+        match->hide_groups |= 1u << group;
+        return 1;
+    }
     if (strcmp(option, "--seed") == 0) {
         match->has_seed = 1;
         return option_number(argc, argv, i, 0, &match->seed) ? 1 : -1;
@@ -241,6 +263,8 @@ static int match_option(int argc, char **argv, int *i, DevMatchOptions *match, i
         text = &match->match_log;
     } else if (strcmp(option, "--men-log") == 0) {
         text = &match->men_log;
+    } else if (strcmp(option, "--draw-log") == 0) { /* for the tests (src/dev/draw_log.h), so it is not in USAGE */
+        text = &match->draw_log;
     } else if (strcmp(option, "--res-log") == 0) {
         text = &match->res_log;
     } else if (strcmp(option, "--record-pads") == 0) {
@@ -282,7 +306,8 @@ static int boot_options(const DevMatchOptions *match, int players, uint32_t fram
     const int match_only = match->match_file != NULL || match->matches != 0 || match->has_seed ||
                            match->frame_cap != 0 || match->stop_after != 0 || match->match_log != NULL ||
                            match->men_log != NULL || players || match->pad_bot != 0 || match->hold != 0 ||
-                           match->window_command != NULL ||
+                           match->window_command != NULL || match->hide_groups != 0 || match->hide_hud ||
+                           match->draw_log != NULL ||
                            (match->fault != NULL && !boot_fault);
 
     if (match_only) {

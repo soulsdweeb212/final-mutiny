@@ -278,6 +278,12 @@ if(FM_GAME_CODE)
     target_include_directories(fm_frame_scene PRIVATE src)
     target_compile_options(fm_frame_scene PRIVATE ${FM_GAME_WARNINGS})
 
+    # The draw switches (src/draw_switches.h), which write to the game's records by their types, in the same way.
+    add_library(fm_draw_switches OBJECT src/draw_switches.c)
+    fm_game_code(fm_draw_switches)
+    target_include_directories(fm_draw_switches PRIVATE src)
+    target_compile_options(fm_draw_switches PRIVATE ${FM_GAME_WARNINGS})
+
     # Our code that calls the game's loader, used by the program and the rom_loader test. WHOLE_ARCHIVE: every game
     # file in fm_game goes into each program that uses game code, even a file that nothing calls yet, so the link names
     # every function or variable that a game file needs and the build does not have yet. From a plain static library
@@ -308,10 +314,12 @@ if(FM_GAME_CODE)
         # The match's game files (src/dev/dev_match.c). The game's ROM loader is among those files, so it must not link
         # fm_resources as well, only the code that calls the loader.
         target_sources(final-mutiny-match PRIVATE src/resources.c src/dev/dev_match.c src/dev/dev_memory.c
-                                                  src/dev/dev_pads.c src/dev/frame_capture.c src/dev/man_records.c
+                                                  src/dev/dev_pads.c src/dev/draw_log.c src/dev/frame_capture.c
+                                                  src/dev/man_records.c
                                                   src/dev/match_log.c src/dev/match_setup.c src/dev/men_log.c
                                                   src/dev/roster.c
-                                                  $<TARGET_OBJECTS:fm_frame_scene>)
+                                                  $<TARGET_OBJECTS:fm_frame_scene>
+                                                  $<TARGET_OBJECTS:fm_draw_switches>)
         target_link_libraries(final-mutiny-match PRIVATE fm_match)
         target_compile_definitions(final-mutiny-match PRIVATE FM_GAME_CODE FM_MATCH)
     else()
@@ -435,6 +443,7 @@ if(BUILD_TESTING)
     fm_control(game_sdk songs-free "FAIL: a screen's request waits while the songs are held")
     fm_control(game_sdk song-hold "FAIL: a screen's request waits while the songs are held")
     fm_control(game_sdk anim-hook "FAIL: the hook hears of the animation")
+    fm_control(game_sdk scene-choosing "FAIL: the two hooks around the scene's choice")
     fm_control(sound_bank flip "FAIL: the checksum of the decoded samples")
     fm_control(sound_bank tune "FAIL: the tunes")
     fm_control(sound_synth no-loop "FAIL: loop")
@@ -691,6 +700,23 @@ if(BUILD_TESTING)
             add_test(NAME roster_${name} COMMAND test_roster ${name})
             set_tests_properties(roster_${name} PROPERTIES SKIP_RETURN_CODE 77
                                  PASS_REGULAR_EXPRESSION "FAIL: ${message}")
+        endforeach()
+
+        # The draw switches (tests/draw_switches/main.c says what it checks), on a scene of the test's own and with the
+        # game's variables given by the test: no ROM needed. Each control plants a fault, which the test must report.
+        add_executable(test_draw_switches tests/draw_switches/main.c $<TARGET_OBJECTS:fm_draw_switches>)
+        fm_game_code(test_draw_switches)
+        target_include_directories(test_draw_switches PRIVATE src)
+        target_compile_options(test_draw_switches PRIVATE ${FM_GAME_WARNINGS})
+        add_test(NAME draw_switches COMMAND test_draw_switches)
+        foreach(control "fault|a node changed while hidden" "other|group 0 hides its own nodes only"
+                        "keep|every node has its group back"
+                        "no-empty|with nothing left to draw, the frame draws one empty chain")
+            string(REPLACE "|" ";" control "${control}")
+            list(GET control 0 name)
+            list(GET control 1 message)
+            add_test(NAME draw_switches_detects_${name} COMMAND test_draw_switches ${name})
+            set_tests_properties(draw_switches_detects_${name} PROPERTIES PASS_REGULAR_EXPRESSION "FAIL: ${message}")
         endforeach()
 
         # The resources' byte order (src/res_convert.c).
